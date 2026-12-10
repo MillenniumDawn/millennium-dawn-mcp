@@ -147,9 +147,16 @@ def _load_style_scan_patterns(mod_root: Path) -> tuple[str, ...]:
 
 
 def _load_workflow(mod_root: Path):
-    return yaml.safe_load(
-        (mod_root / ".github/workflows/test-suite.yml").read_text(encoding="utf-8")
-    )
+    workflow_path = mod_root / ".github/workflows/test-suite.yml"
+    workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    if "validate-paths" in jobs:
+        return workflow
+
+    target = jobs["repository"]["uses"]
+    assert target.startswith("./") and Path(target).parent == Path(".github/workflows"), target
+    assert jobs["fork"]["uses"] == target, "fork and repository PRs must run the same checks"
+    return yaml.safe_load((mod_root / target).read_text(encoding="utf-8"))
 
 
 def _probe(pattern: str) -> str:

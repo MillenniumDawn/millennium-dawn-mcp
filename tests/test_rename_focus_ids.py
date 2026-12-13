@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from stat import S_ISDIR
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
@@ -1037,6 +1038,8 @@ def _tree_signatures(mod_root: Path, names: tuple[str, ...]) -> dict[str, tuple[
 
     `__pycache__` is left out: under xdist, other workers import the mod's
     `tools/` scripts from this same checkout while the snapshot is open (#369).
+    A directory keeps no mtime, because creating its `__pycache__` bumps it;
+    files appearing or vanishing still change the key set.
     `test_subprocess_run_leaves_no_bytecode_in_the_mod` covers the tool's own
     bytecode on a tree nothing else touches.
     """
@@ -1051,6 +1054,9 @@ def _tree_signatures(mod_root: Path, names: tuple[str, ...]) -> dict[str, tuple[
             try:
                 stat = path.stat()
             except OSError:
+                continue
+            if S_ISDIR(stat.st_mode):
+                signatures[path.relative_to(mod_root).as_posix()] = (0, 0)
                 continue
             signatures[path.relative_to(mod_root).as_posix()] = (
                 stat.st_size,

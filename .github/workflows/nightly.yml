@@ -7,7 +7,8 @@ name: Nightly integration
 
 on:
   schedule:
-    - cron: "30 4 * * *"
+    # Monday, Wednesday and Friday. Upstream drift lands within two days.
+    - cron: "30 4 * * 1,3,5"
   workflow_dispatch:
 
 permissions:

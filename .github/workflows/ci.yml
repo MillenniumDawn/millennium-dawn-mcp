@@ -74,15 +74,37 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A PR's HEAD is the merge commit, so HEAD^1 is the base it diffs against.
+          fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      # The job stays so its required check reports, but a PR that leaves the
+      # cache, path and process code alone skips the work.
+      - name: Decide whether the portable paths changed
+        id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = pull_request ]; then
+            changed="$(git diff --name-only HEAD^1 HEAD)"
+            if ! grep -qE '^(src/md_mcp/(indexes|paradox|util)/|tests/(support/|test_index_reload\.py|test_ast_cache\.py|test_process\.py|test_find_unreferenced\.py)|src/md_mcp/config\.py|src/md_mcp/analysis/(unreferenced|refs|text_cache)\.py|pyproject\.toml|uv\.lock|\.github/workflows/ci\.yml)' <<< "$changed"; then
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.14'
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: pip install -e '.[dev]'
-      - run: pytest -q tests/test_index_reload.py tests/test_ast_cache.py tests/test_process.py
-      - run: pytest -q tests/test_find_unreferenced.py -k "windows_index_paths or native_index_paths_work_after_cache_reload or scripted_effect_counts_calls_only or scripted_trigger_uses_its_own_index"
+      - if: steps.scope.outputs.run == 'true'
+        run: pip install -e '.[dev]'
+      - if: steps.scope.outputs.run == 'true'
+        run: pytest -q tests/test_index_reload.py tests/test_ast_cache.py tests/test_process.py
+      - if: steps.scope.outputs.run == 'true'
+        run: pytest -q tests/test_find_unreferenced.py -k "windows_index_paths or native_index_paths_work_after_cache_reload or scripted_effect_counts_calls_only or scripted_trigger_uses_its_own_index"
 
   runtime-install:
     runs-on: ubuntu-latest

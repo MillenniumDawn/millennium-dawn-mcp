@@ -26,9 +26,9 @@ from .nodes import Token
 # symbols, unsigned hex. Details and vanilla examples in docs/parser.md.
 #
 SYMBOL_PATTERN = (
-    r"-\[\?[\w:\._@\-\?\^\/\u00A0-\u024F|]+\]"
+    r"-\[\??[\w:\._@\-\^\/\u00A0-\u024F|][\w:\._@\-\?\^\/\u00A0-\u024F|]*\]"
     r"|(?:(?!0x[0-9a-fA-F])\d+|(?:\d+\.)?)"
-    r"[a-zA-Z_@\[\]\u00B4][\w:\._@\[\]\-\?\^\/\u00A0-\u024F|]*"
+    r"[a-zA-Z_@\[\]\u00B4][\w:\._@\[\]\-\?\^\/\u00A0-\u024F|']*"
 )
 
 _TOKEN_TYPES: list[tuple[str, str]] = [

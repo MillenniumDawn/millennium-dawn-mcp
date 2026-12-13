@@ -886,6 +886,27 @@ def test_negated_variable_invalidates_persisted_parse_error(
     assert historical.load_data() == payload
 
 
+def test_meta_effect_parameter_rebuilds_previous_parser_generation(fake_mod_root, cache_dir):
+    relpath = "common/scripted_effects/test_effects.txt"
+    path = fake_mod_root / relpath
+    path.write_text(
+        "TST_meta = { meta_effect = { text = { add_political_power = -[PP] } PP = 1 } }\n"
+        "TST_d'x = { add_political_power = 1 }",
+        encoding="utf-8",
+    )
+    sig = file_signature(path)
+    assert sig is not None
+    payload = {"files": {}, "parse_errors": {relpath: "Invalid token"}}
+    stale = IndexCache(cache_dir, "scripted_effect-parser326", ScriptedEffectIndex.cache_version)
+    stale.save_manifest({relpath: sig})
+    stale.save_data(payload)
+    index = ScriptedEffectIndex(fake_mod_root, cache_dir)
+    index.ensure_fresh()
+    assert index._cache.data_path != stale.data_path
+    assert {"TST_meta", "TST_d'x"} <= set(index.list_keys())
+    assert index.parse_errors() == []
+
+
 @pytest.mark.integration
 def test_real_mod_negated_variable_effect_index(real_mod_root, cache_dir):
     path = real_mod_root / "common/scripted_effects/99_UKR_scripted_effects.txt"

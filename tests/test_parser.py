@@ -525,6 +525,28 @@ def test_negated_bracketed_variable_is_one_symbol():
     assert [node.value for node in values] == [-1, -0.5, SymbolNode("-10%")]
 
 
+def test_negated_meta_effect_parameter_is_one_symbol():
+    source = "text = { add_political_power = -[PP] navy_experience = -[XP] }"
+    tokens = [token for token in _tokens(source) if token.value.startswith("-[")]
+    assert [(token.type, token.value) for token in tokens] == [
+        ("symbol", "-[PP]"),
+        ("symbol", "-[XP]"),
+    ]
+    pp, xp = parse_string(source).children()[0].children()
+    assert (pp.value, xp.value) == (SymbolNode("-[PP]"), SymbolNode("-[XP]"))
+    values = parse_string("a = -1 b = -.5 c = -10% d = -[x|0]").children()
+    assert [node.value for node in values] == [-1, -0.5, SymbolNode("-10%"), SymbolNode("-[x|0]")]
+
+
+def test_apostrophe_inside_symbol():
+    source = "FRA_d'estienne_d'orves_class = { name = d'x }"
+    design = parse_string(source).children()[0]
+    assert design.name == "FRA_d'estienne_d'orves_class"
+    assert design.children()[0].value == SymbolNode("d'x")
+    with pytest.raises(ParseError):
+        parse_string("'leading = 1")
+
+
 def test_digit_leading_definition_and_negated_variable_parse_together():
     source = "10_percent_x = { amount = -[?value] fraction = -0.5 mask = 0xff }"
     definition = parse_string(source).children()[0]
@@ -538,7 +560,7 @@ def test_digit_leading_definition_and_negated_variable_parse_together():
     )
 
 
-@pytest.mark.parametrize("value", ["-[?]", "-[?foo", "-[foo]", "-foo"])
+@pytest.mark.parametrize("value", ["-[?]", "-[]", "-[??x]", "-[?foo", "-[foo", "-foo"])
 def test_malformed_negated_bracketed_variable_is_rejected(value):
     with pytest.raises(ParseError):
         parse_string("amount = " + value)

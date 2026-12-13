@@ -8,6 +8,10 @@
 
 ### Fixed
 
+- The parser accepts a negated `meta_effect` parameter (`add_political_power = -[PP]`)
+  and an apostrophe inside a name (`FRA_d'estienne_d'orves_class`), so
+  `common/decisions/Ukraine.txt` and `common/ai_equipment/FRA_naval.txt` reach the
+  indexes again. Parser-backed caches rebuild once.
 - `find_unreferenced(kind="idea")` scans a warm corpus in about a second instead of a
   minute: the reference loop skips files and lines that cannot hold a reference
   and matches whole tokens instead of an alternation of every idea name. Counts

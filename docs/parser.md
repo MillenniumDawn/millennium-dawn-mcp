@@ -64,7 +64,7 @@ From `lexer.py`:
 | `comment` | `#.*(?:[\r\n]|$)` | `# this is a comment` |
 | `operator` | `>=`, `<=`, `!=` first, then `[={}<>;,]` | `=`, `{`, `}`, `>=` |
 | `string` | `"[^"\\]*(?:\\[\s\S][^"\\]*)*"` | `"localised key"` |
-| `symbol` | `-\[\?[\w:\._@\-\?\^\/\u00A0-\u024F\|]+\]` or `(?:(?!0x[0-9a-fA-F])\d+|(?:\d+\.)?)[a-zA-Z_@\[\]\u00B4][\w:\._@\[\]\-\?\^\/\u00A0-\u024F\|]*` | `ISR_idf`, `[VAR]`, `5.cycle_var`, `10_percent_x`, `´45`, `-[?var]` |
+| `symbol` | `-\[\??[\w:\._@\-\^\/\u00A0-\u024F\|][\w:\._@\-\?\^\/\u00A0-\u024F\|]*\]` or `(?:(?!0x[0-9a-fA-F])\d+|(?:\d+\.)?)[a-zA-Z_@\[\]\u00B4][\w:\._@\[\]\-\?\^\/\u00A0-\u024F\|']*` | `ISR_idf`, `[VAR]`, `5.cycle_var`, `10_percent_x`, `´45`, `-[?var]`, `-[PP]`, `FRA_d'estienne` |
 | `date` | `\d+(?:\.\d+){2,}` | `1936.1.1`, `2030.1.1.12` |
 | `unitnumber` | `(?:[+-]?\d*\.\d+|[+-]?\d+)(?:%%?)` | `5%`, `42%%`, `-3%`, `+2%` |
 | `number` | `0x[0-9a-fA-F]+|[+-]?\d*\.\d+|[+-]?\d+\.?` | `42`, `-3.5`, `+0.10`, `1.`, `2030.1`, `0xffffffff` |
@@ -162,7 +162,8 @@ offers only the `closeBlocksAtEof` option of these):
    (added upstream with the same default-false semantics). Used only for vanilla-root
    files during indexing/resolution; mod files keep strict diagnostics.
 
-5. **Negated bracketed variables.** Script values such as `-[?ukr_btr60_amount]`
+5. **Negated bracketed values.** Script values such as `-[?ukr_btr60_amount]`
+   and the `meta_effect` parameter form `-[PP]` (`common/decisions/Ukraine.txt`)
    are one symbol, preserving the full expression and its source span. This narrowly
    admits the bracketed form without changing negative number tokenization.
 
@@ -171,7 +172,11 @@ offers only the `closeBlocksAtEof` option of these):
    A hexadecimal prefix keeps its existing numeric precedence, and dates, decimal
    numbers, and percentages retain their existing tokenization.
 
-These changes widen acceptance; nothing about malformed input outside these six
+7. **Apostrophes inside symbols.** `common/ai_equipment/FRA_naval.txt` names a
+   design `FRA_d'estienne_d'orves_class`. A `'` is accepted after a symbol's first
+   character, never as its first character.
+
+These changes widen acceptance; nothing about malformed input outside these seven
 shapes fails later or more quietly than before. Index persist caches were version-
 bumped (idea/gfx/focus/event/decision/definitions-based to force a rebuild) exactly
 because previously-failing files now parse and must not be served stale errors.

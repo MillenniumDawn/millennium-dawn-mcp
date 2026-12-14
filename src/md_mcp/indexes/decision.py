@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
+from pathlib import Path
 
 from ..paradox import parse_string
-from ..paradox.schema import extract_decision_records
+from ..paradox.nodes import Node
+from ..paradox.schema import extract_decision_records, summarize_fields
 from ..util.encoding import read_text
 from .base import FILE_NOT_FOUND, ParsedTxtIndex, ParseResult
+from .definitions import parse_named_blocks_file
 
 logger = logging.getLogger(__name__)
 
@@ -31,13 +35,30 @@ def _parse_decision_file(
         return ParseResult.failed("parse", e)
 
 
+def _decision_file(path: Path) -> bool:
+    return "/common/decisions/categories/" not in f"/{path.as_posix()}"
+
+
 class DecisionIndex(ParsedTxtIndex):
-    # v3: parser acceptance widened (+ numbers, acute symbols, anonymous blocks,
-    # vanilla EOF recovery); cached parse errors rebuild.
-    cache_version = 4
+    cache_version = 5
+    file_predicate = staticmethod(_decision_file)
     cache_name = "decision"
     subdir = "common/decisions"
     parser_fn = staticmethod(_parse_decision_file)
     missing_result = FILE_NOT_FOUND
     track_parse_errors = True
     tag_indexed = True
+
+
+def _category_fields(node: Node, text: str) -> dict:
+    return {"parsed": summarize_fields(node, text, "allowed", "visible", "icon")}
+
+
+class DecisionCategoryIndex(ParsedTxtIndex):
+    cache_name = "decision_category"
+    subdir = "common/decisions/categories"
+    parser_fn = staticmethod(
+        partial(parse_named_blocks_file, kind="decision_category", project=_category_fields)
+    )
+    missing_result = FILE_NOT_FOUND
+    track_parse_errors = True

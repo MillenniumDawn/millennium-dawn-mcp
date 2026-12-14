@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Optional
+from typing import Callable, Optional
 
 from ..paradox import parse_string
 from ..paradox.nodes import Node, node_line, symbol_or_str
@@ -169,6 +169,7 @@ def parse_named_blocks_file(
     *,
     kind: str,
     wrapper: str | None = None,
+    project: Callable[[Node, str], dict] | None = None,
 ) -> ParseResult:
     """Index named top-level blocks, optionally inside one named container."""
     parsed = _parse_root(abs_path, relpath, close_blocks_at_eof)
@@ -181,11 +182,12 @@ def parse_named_blocks_file(
     candidates = (
         [child for parent in parents for child in parent.children()] if wrapper else root.children()
     )
-    records.extend(
-        _record(node, relpath, starts, kind=kind)
-        for node in candidates
-        if node.name and isinstance(node.value, list)
-    )
+    for node in candidates:
+        if node.name and isinstance(node.value, list):
+            record = _record(node, relpath, starts, kind=kind)
+            if project is not None:
+                record.update(project(node, text))
+            records.append(record)
     return ParseResult(records)
 
 

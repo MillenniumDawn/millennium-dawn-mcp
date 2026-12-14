@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 import pytest
 
+from md_mcp.analysis import refs as refs_module
 from md_mcp.analysis.refs import (
     _character_pattern,
     _country_tag_pattern,
@@ -22,6 +24,7 @@ from md_mcp.analysis.refs import (
     find_references,
 )
 from md_mcp.paradox.schema import EVENT_KINDS
+from md_mcp.util.response import enforce_budget, fit_prefix, mcp_result_size
 
 
 def test_event_pattern_matches_every_canonical_event_kind():
@@ -256,6 +259,26 @@ def test_find_references_respects_limit(fake_mod_root):
     assert r["returned"] == 1
     assert r["truncated"] is True
     assert r["total"] >= 2
+
+
+@pytest.mark.parametrize(
+    ("files_only", "list_key", "count_key", "total_key"),
+    [(False, "matches", "returned", "total"), (True, "files", "files_returned", "total_files")],
+)
+def test_find_references_keeps_a_prefix_over_budget(
+    fake_mod_root, monkeypatch, files_only, list_key, count_key, total_key
+):
+    budget = 700
+    monkeypatch.setattr(refs_module, "fit_prefix", partial(fit_prefix, budget=budget))
+    monkeypatch.setattr(refs_module, "enforce_budget", partial(enforce_budget, budget=budget))
+
+    r = find_references(fake_mod_root, "loc", "TST_root", limit=1000, files_only=files_only)
+
+    assert mcp_result_size(r) <= budget
+    assert f"{list_key}_dropped" not in r
+    assert r[count_key] == len(r[list_key]) > 0
+    assert r[count_key] < r[total_key]
+    assert r["truncated"] is True
 
 
 def test_find_references_offset_paginates(fake_mod_root):

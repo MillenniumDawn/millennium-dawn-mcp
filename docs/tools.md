@@ -684,7 +684,9 @@ scripted trigger / AI strategy / scripted GUI is referenced.
   smaller for hot loc keys; default cap is 100 KB scan budget — see source).
 
 Returns `{ok, kind, target, total, returned, truncated, scan_truncated, matches}` or, with
-`files_only`, `{..., mode: "files_only", total_files, files_returned, files}`.
+`files_only`, `{..., mode: "files_only", total_files, files_returned, files}`. A page over
+the response budget keeps the matches (or files) that fit; `returned` and `truncated`
+describe what was sent, so continue at `offset + returned`.
 
 **Performance.** Each call re-walks the kind's scan directories (so added and
 removed files are always seen) but reads file contents through a stat-keyed

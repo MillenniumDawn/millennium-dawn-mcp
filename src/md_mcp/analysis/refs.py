@@ -24,7 +24,7 @@ from ..content_registry import (
 )
 from ..util.line_numbers import line_and_column, line_starts
 from ..util.pathing import roots_for
-from ..util.response import enforce_budget
+from ..util.response import enforce_budget, fit_prefix
 from .text_cache import read_text
 
 logger = logging.getLogger(__name__)
@@ -164,36 +164,41 @@ def find_references(
         ]
         total = len(files_list)
         sliced = files_list[offset : offset + limit]
-        return enforce_budget(
-            {
+
+        def files_page(n: int) -> dict:
+            return {
                 "ok": True,
                 "kind": kind,
                 "target": target,
                 "mode": "files_only",
                 "total_files": total,
-                "files_returned": len(sliced),
-                "truncated": (offset + limit) < total,
+                "files_returned": n,
+                "truncated": offset + n < total,
                 "scan_truncated": scan_truncated,
-                "files": sliced,
-            },
-            heavy_keys=("files",),
+                "files": sliced[:n],
+            }
+
+        return enforce_budget(
+            fit_prefix(files_page(len(sliced)), len(sliced), files_page), heavy_keys=("files",)
         )
 
     total = len(matches)
     sliced = matches[offset : offset + limit]
-    return enforce_budget(
-        {
+
+    def page(n: int) -> dict:
+        return {
             "ok": True,
             "kind": kind,
             "target": target,
             "total": total,
-            "returned": len(sliced),
-            "truncated": (offset + limit) < total,
+            "returned": n,
+            "truncated": offset + n < total,
             "scan_truncated": scan_truncated,
-            "matches": sliced,
-        },
-        heavy_keys=("matches",),
-    )
+            "matches": sliced[:n],
+        }
+
+    # A large limit or snippet_chars keeps the matches that fit rather than none.
+    return enforce_budget(fit_prefix(page(len(sliced)), len(sliced), page), heavy_keys=("matches",))
 
 
 _SCRIPT_TOKEN_RE = re.compile(r'(?P<comment>\#.*)|(?P<string>"(?:\\.|[^"\\])*")')

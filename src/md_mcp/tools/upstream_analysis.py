@@ -9,7 +9,7 @@ from typing import Optional
 from ..analysis.focus_scenario import check_completed, check_country, check_date
 from ..util.pathing import PathAccessError, roots_for, validate_user_path
 from ..util.process import run_in_group
-from ..util.response import bounded_text, coerce_int, enforce_budget
+from ..util.response import bounded_text, coerce_int, enforce_budget, fit_prefix
 
 _FOCUS_OVERLAP_TIMEOUT = 120
 _RENAME_FOCUS_TIMEOUT = 300
@@ -63,8 +63,10 @@ def tick_audit_tool(
     node_limit: int = 100,
     limit: int = 20,
     offset: int = 0,
+    flamegraph: bool = False,
+    cache_dir: Path | None = None,
 ) -> dict:
-    """Summarize recurring tick work; list= returns rows; tree= adds the call tree."""
+    """Summarize recurring tick work and optionally render the full call tree."""
     try:
         limit = coerce_int(limit, name="limit", default=20)
         offset = coerce_int(offset, name="offset", default=0)
@@ -80,6 +82,8 @@ def tick_audit_tool(
         return enforce_budget(
             {"ok": False, "error": "tree must be a boolean"}, heavy_keys=("hooks",)
         )
+    if not isinstance(flamegraph, bool) or (flamegraph and cache_dir is None):
+        return {"ok": False, "error": "flamegraph must be a boolean and requires a cache dir"}
     result = _run_shim(
         mod_root,
         "tick_audit",
@@ -91,6 +95,7 @@ def tick_audit_tool(
             "cadence": cadence,
             "tree": tree,
             "node_limit": node_limit,
+            "flamegraph_cache": str(cache_dir) if flamegraph else None,
         },
         timeout=_TICK_TIMEOUT,
     )
@@ -201,6 +206,7 @@ def game_log_summary_tool(
     countries: Optional[list[str]] = None,
     since: Optional[str] = None,
     until: Optional[str] = None,
+    uploads_dir: Path | None = None,
 ) -> dict:
     """Summarize one absolute game log path without modifying it."""
     try:
@@ -220,6 +226,7 @@ def game_log_summary_tool(
             "countries": countries,
             "since": since,
             "until": until,
+            "uploads_dir": str(uploads_dir) if uploads_dir is not None else None,
         },
         timeout=120,
     )
@@ -272,6 +279,34 @@ def ai_path_report_tool(
     return enforce_budget(
         result, heavy_keys=("pagination", "matrix", "graph", "plans", "mechanics")
     )
+
+
+def focus_reward_audit_tool(
+    mod_root: Path, tag: str, section: str = "branches", limit: int = 10, offset: int = 0
+) -> dict:
+    """Page static reward ranges per branch or the rewards of individual focuses."""
+    try:
+        tag = check_country(tag, "tag")
+        limit = max(0, coerce_int(limit, name="limit", default=10))
+        offset = max(0, coerce_int(offset, name="offset", default=0))
+    except ValueError as exc:
+        return enforce_budget({"ok": False, "error": str(exc)})
+    if section not in ("branches", "focuses"):
+        return {"ok": False, "error": "section must be branches or focuses"}
+    result = _run_shim(
+        mod_root,
+        "focus_reward_audit",
+        {"tag": tag, "section": section, "limit": limit, "offset": offset},
+        timeout=120,
+    )
+    if result.get("ok"):
+        rows = result["rows"]
+        result = fit_prefix(
+            result,
+            len(rows),
+            lambda n: {**result, "rows": rows[:n], "returned": n, "truncated": True},
+        )
+    return enforce_budget(result, heavy_keys=("rows",))
 
 
 def focus_overlap_scenarios_tool(

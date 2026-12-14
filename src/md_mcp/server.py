@@ -48,6 +48,7 @@ from .resources import (
     sprite_resource,
 )
 from .tools.analysis_tools import find_focuses_tool, find_indexed_tool
+from .tools.changelog import changelog_preflight
 from .tools.content_transforms import transform_tool
 from .tools.equipment_variant_tools import EquipmentVariantChecker, check_equipment_variant_tool
 from .tools.lint_fixers import fix_lint_tool
@@ -76,6 +77,7 @@ from .tools.upstream_analysis import (
     estimate_gdp_tool,
     event_load_tool,
     focus_overlap_scenarios_tool,
+    focus_reward_audit_tool,
     game_log_summary_tool,
     rename_focus_ids_tool,
     tick_audit_tool,
@@ -580,11 +582,14 @@ def build_server(settings: Settings):
         node_limit: int = 100,
         limit: int = 20,
         offset: int = 0,
+        flamegraph: bool = False,
     ) -> dict:
-        """Summarize recurring tick work; list=hooks|events|decisions rows; tree= adds the call tree."""
+        """Summarize tick work; list=hooks|events|decisions, tree for calls, flamegraph for cached HTML."""
         return await blocking_tools.run(
             tick_audit_tool,
             settings.mod_root,
+            cache_dir=settings.cache_dir,
+            flamegraph=flamegraph,
             tag=tag,
             list=list,
             cadence=cadence,
@@ -636,11 +641,12 @@ def build_server(settings: Settings):
         since: Optional[str] = None,
         until: Optional[str] = None,
     ) -> dict:
-        """Summarize an absolute .log/.txt path; filter dates/countries and page output."""
+        """Summarize an absolute .log/.txt under the mod, HOI4 logs or uploads; filter dates/countries."""
         return await blocking_tools.run(
             game_log_summary_tool,
             settings.mod_root,
             path,
+            uploads_dir=settings.uploads_dir,
             top=top,
             limit=limit,
             offset=offset,
@@ -656,6 +662,15 @@ def build_server(settings: Settings):
         """Report a country's AI path; section selects sections and limit/offset page every list."""
         return await blocking_tools.run(
             ai_path_report_tool, settings.mod_root, tag, section, limit, offset
+        )
+
+    @mcp.tool(name="focus_reward_audit")
+    async def _focus_reward_audit(
+        tag: str, section: str = "branches", limit: int = 10, offset: int = 0
+    ) -> dict:
+        """Page static focus reward ranges for a tag by branch, or section=focuses for individual rewards."""
+        return await blocking_tools.run(
+            focus_reward_audit_tool, settings.mod_root, tag, section, limit, offset
         )
 
     @mcp.tool(name="focus_overlap_scenarios")
@@ -876,6 +891,18 @@ def build_server(settings: Settings):
             with_ids=with_ids,
             limit=limit,
             submod_root=settings.submod_root,
+        )
+
+    @mcp.tool(name="changelog_preflight")
+    async def _changelog_preflight(base: str = "main", limit: int = 20, offset: int = 0) -> dict:
+        """Check the branch for required changelog entries, restricted paths and a read-only --fix preview."""
+        return await blocking_tools.run(
+            changelog_preflight,
+            settings.mod_root,
+            base=base,
+            submod_root=settings.submod_root,
+            limit=limit,
+            offset=offset,
         )
 
     @mcp.tool(name="check_encoding")

@@ -63,7 +63,13 @@ class UpstreamModules:
                     for directory in self._dirs
                 ):
                     sys.modules.pop(name, None)
-                module = importlib.import_module(name)
+                # Importing a helper or its siblings must not write into the mod checkout.
+                previous = sys.dont_write_bytecode
+                sys.dont_write_bytecode = True
+                try:
+                    module = importlib.import_module(name)
+                finally:
+                    sys.dont_write_bytecode = previous
                 source = getattr(module, "__file__", None)
                 if not source or not any(
                     Path(source).resolve().is_relative_to(Path(directory).resolve())

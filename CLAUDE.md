@@ -85,10 +85,10 @@ generators or tools.**
 
 Rationale: direct writes bypass the agent's normal file-state tracking and
 hide diffs from the user. The `.md-mcp-cache/` write paths in
-`indexes/base.py` are the only legitimate writes, and they go into a cache
-directory the user can blow away safely. `render_focus_tree` also writes its
-PNG/HTML output and decoded icons under `<cache_dir>/renders/`, inside that same
-cache. The one other exception is upstream's `.validation_cache/` startup
+`indexes/base.py` go into a disposable cache. Under `<cache_dir>/renders/`,
+`render_focus_tree` writes PNG/HTML output and decoded icons, and
+`tick_audit(flamegraph=True)` writes its HTML flamegraph.
+The one other exception is upstream's `.validation_cache/` startup
 maintenance in `validators/runner.py` (#177).
 
 ### 3. Don't touch `Hearts of Iron IV/` (the vanilla install)

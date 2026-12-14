@@ -74,6 +74,13 @@ def build_call_tree(effects, events, loc, max_depth=22, max_nodes=9000):
     }
 
 
+def write_flamegraph(root, out_path, repo_root):
+    assert Path(repo_root) == Path(__file__).parents[2]
+    leaf = root["children"][0]["children"][0]["children"][0]
+    assert not leaf.get("truncated")
+    Path(out_path).write_text(f"<html>{leaf['name']}</html>", encoding="utf-8")
+
+
 def build_report(tag_filter=None):
     hooks = [_hook("GLOBAL", 1), _hook("USA", 2), _hook("CAN", 3)]
     selected = [h for h in hooks if h["scope"] in (tag_filter, "GLOBAL")]
@@ -407,6 +414,7 @@ def test_tick_audit_forwards_list_cadence_tree_and_node_limit(monkeypatch, tmp_p
             "cadence": "weekly",
             "tree": True,
             "node_limit": 50,
+            "flamegraph_cache": None,
         },
         "timeout": upstream_analysis._TICK_TIMEOUT,
     }
@@ -805,6 +813,34 @@ def test_shim_tick_audit_list_decisions_filter_cadence(tmp_path):
             "line": 20,
         }
     ]
+
+
+def test_flamegraph_uses_full_tree_and_only_returns_requested_nodes(tmp_path, cache_dir):
+    _write_tick_script(tmp_path)
+    args = {"flamegraph_cache": str(cache_dir), "node_limit": 1, "list": "hooks"}
+    listed = _load_shim().run("tick_audit", tmp_path, args)
+    path = Path(listed["flamegraph_path"])
+    assert path.parent == cache_dir / "renders"
+    assert path.read_text(encoding="utf-8") == "<html>fx</html>"
+    assert listed["total_ops"] == 2 and "tree" not in listed
+    assert len(json.dumps(listed)) < 2000
+
+    result = upstream_analysis.tick_audit_tool(
+        tmp_path, cache_dir=cache_dir, flamegraph=True, tree=True, node_limit=1
+    )
+    assert result["flamegraph_path"] == str(path)
+    assert result["tree_truncated"] and result["node_count"] == 1
+    assert not result["tree"]["children"]
+    assert not upstream_analysis.tick_audit_tool(tmp_path, flamegraph=True)["ok"]
+
+
+def test_flamegraph_rejects_cache_render_symlink(tmp_path, cache_dir):
+    _write_tick_script(tmp_path)
+    cache_dir.mkdir()
+    (cache_dir / "renders").symlink_to(tmp_path, target_is_directory=True)
+    result = _load_shim().run("tick_audit", tmp_path, {"flamegraph_cache": str(cache_dir)})
+    assert not result["ok"] and "symlink" in result["error"]
+    assert not (tmp_path / "tick_audit.html").exists()
 
 
 def test_shim_tick_audit_builds_tree_only_when_requested(tmp_path):
@@ -1220,6 +1256,45 @@ def to_json(data, countries=None, top=15):
     )
 
 
+def test_log_roots_allow_only_mod_game_logs_and_configured_uploads(tmp_path, monkeypatch):
+    mod = tmp_path / "mod"
+    _write_summary_shim_script(mod)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    game_logs = "Paradox Interactive/Hearts of Iron IV/logs"
+    roots = [tmp_path / "Documents" / game_logs, tmp_path / "uploads", mod]
+    if sys.platform.startswith("linux"):
+        roots.append(tmp_path / ".local/share" / game_logs)
+    for root in roots:
+        root.mkdir(parents=True, exist_ok=True)
+        log = root / "game.LOG"
+        log.write_text("test", encoding="utf-8")
+        payload = {"path": str(log), "uploads_dir": str(tmp_path / "uploads")}
+        assert _load_shim().run("game_log_summary", mod, payload)["path"] == str(log)
+
+    upload = tmp_path / "uploads/game.LOG"
+    assert not upstream_analysis.game_log_summary_tool(mod, str(upload))["ok"]
+    result = upstream_analysis.game_log_summary_tool(mod, str(upload), uploads_dir=upload.parent)
+    assert result["ok"]
+
+
+def test_log_reader_rejects_escape_before_importing_parser(tmp_path):
+    mod = tmp_path / "mod"
+    mod.mkdir()
+    outside = tmp_path / "private.txt"
+    outside.write_text("private", encoding="utf-8")
+    link = mod / "game.log"
+    link.symlink_to(outside)
+    for path in (outside, mod / ".." / "private.txt", link):
+        result = _load_shim().run("game_log_summary", mod, {"path": str(path)})
+        assert not result["ok"] and "outside" in result["error"]
+    data = mod / "other.csv"
+    data.touch()
+    alias = mod / "other.log"
+    alias.symlink_to(data)
+    result = _load_shim().run("game_log_summary", mod, {"path": str(alias)})
+    assert not result["ok"] and "resolved path" in result["error"]
+
+
 def test_shim_game_log_summary_validates_inputs_and_pages_summary_maps(tmp_path):
     shim = _load_shim()
     _write_summary_shim_script(tmp_path)
@@ -1459,6 +1534,7 @@ def test_game_log_summary_matches_cli_country_resolution_and_filters(real_mod_ro
         wrapped = upstream_analysis.game_log_summary_tool(
             real_mod_root,
             str(log),
+            uploads_dir=tmp_path,
             countries=[country] if country else None,
             since="2003.1.1",
             until="2004.12.31",
@@ -1475,6 +1551,73 @@ def test_game_log_summary_matches_cli_country_resolution_and_filters(real_mod_ro
             "focus_countries",
         ):
             assert wrapped[key] == cli[key]
+
+
+def test_focus_reward_audit_pages_branch_ranges_and_focus_rewards(tmp_path):
+    script = tmp_path / "tools/analysis/focus_reward_audit.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        """import json
+from pathlib import Path
+def main(argv):
+    assert argv == ['--root', str(Path(__file__).parents[2]), '--tag', 'BRA', '--json']
+    print(json.dumps({
+        'branches': [{'root': root, 'focuses': 1, 'forks': [], 'stacking': ['modifier'],
+                      'metrics': {'pp': {'min': 1, 'max': 2}}} for root in ['BRA_a', 'BRA_b']],
+        'focuses': [{'id': 'BRA_a', 'reward': {'pp': 1}}, {'id': 'BRA_b', 'data': 'x' * 100000}],
+        'ideas_not_found': ['idea']
+    }))
+""",
+        encoding="utf-8",
+    )
+    args = {"tag": "BRA", "section": "branches", "limit": 1, "offset": 1}
+    result = _load_shim().run("focus_reward_audit", tmp_path, args)
+    assert result["total"] == result["branch_count"] == result["focus_count"] == 2
+    assert result["ideas_not_found"] == 1 and not result["truncated"]
+    assert result["rows"] == [
+        {
+            "root": "BRA_b",
+            "focuses": 1,
+            "forks": 0,
+            "stacking": 1,
+            "metrics": {"pp": {"min": 1, "max": 2}},
+        }
+    ]
+    first = upstream_analysis.focus_reward_audit_tool(tmp_path, "bra", limit=1)
+    assert first["truncated"] and first["rows"][0]["root"] == "BRA_a"
+    bounded = upstream_analysis.focus_reward_audit_tool(tmp_path, "BRA", "focuses")
+    assert bounded["truncated"] and bounded["returned"] == 1
+    assert bounded["rows"] == [{"id": "BRA_a", "reward": {"pp": 1}}]
+    assert not upstream_analysis.focus_reward_audit_tool(tmp_path, "BRA", "other")["ok"]
+    assert not upstream_analysis.focus_reward_audit_tool(tmp_path, "*")["ok"]
+
+
+def test_focus_reward_audit_reports_no_focus_error(tmp_path):
+    script = tmp_path / "tools/analysis/focus_reward_audit.py"
+    script.parent.mkdir(parents=True)
+    script.write_text("def main(argv): raise SystemExit('no focuses')", encoding="utf-8")
+    result = _load_shim().run("focus_reward_audit", tmp_path, {"tag": "ZZZ", "section": "branches"})
+    assert not result["ok"] and result["error"] == "no focuses"
+
+
+@pytest.mark.integration
+def test_focus_reward_audit_matches_upstream_branch_ranges(real_mod_root):
+    script = real_mod_root / "tools/analysis/focus_reward_audit.py"
+    completed = subprocess.run(
+        [sys.executable, str(script), "--tag", "BRA", "--json"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    report = json.loads(completed.stdout)
+    result = upstream_analysis.focus_reward_audit_tool(real_mod_root, "BRA", limit=2)
+    assert result["ok"] and result["total"] == len(report["branches"]) > 0
+    assert result["focus_count"] == len(report["focuses"])
+    assert result["rows"] == [
+        {**row, "forks": len(row["forks"]), "stacking": len(row["stacking"])}
+        for row in report["branches"][:2]
+    ]
 
 
 def test_ai_path_report_paginates_section_lists(tmp_path):

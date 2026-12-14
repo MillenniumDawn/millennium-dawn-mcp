@@ -43,13 +43,16 @@ def _plant(root: Path, marker: str) -> Path:
     return root
 
 
-def test_load_puts_the_root_first_on_sys_path_and_caches(tmp_path):
+def test_load_puts_the_root_first_on_sys_path_and_caches(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
     root = _plant(tmp_path / "mod", "one")
     upstream = UpstreamModules("sub", _NAMES)
 
     modules = upstream.load(root, ["md_test_core"])
 
     assert modules["md_test_core"].MARKER == "one"
+    assert not list(root.rglob("*.pyc"))
+    assert sys.dont_write_bytecode is False
     assert sys.path[:2] == [str(root.resolve() / "tools" / "sub"), str(root.resolve() / "tools")]
     assert upstream.load(root, ["md_test_core"])["md_test_core"] is modules["md_test_core"]
     assert sys.path.count(str(root.resolve() / "tools")) == 1

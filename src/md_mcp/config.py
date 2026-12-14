@@ -32,12 +32,22 @@ class Settings:
     # English is always included: every miss falls back to it, and an unindexed
     # fallback would cost a serial scan of the whole English tree per server start.
     loc_langs: tuple[str, ...] = ()
+    uploads_dir: Optional[Path] = None
 
     def __post_init__(self) -> None:
         langs = tuple(self.loc_langs) or (self.default_lang.lower(),)
         if "en" not in langs:
             langs = (*langs, "en")
         self.loc_langs = langs
+
+
+def _optional_dir(name: str, setting: str | Path | None) -> Path | None:
+    if not setting:
+        return None
+    candidate = Path(setting).expanduser().resolve()
+    if not candidate.is_dir():
+        raise RuntimeError(f"{name} must be an existing directory: {candidate}")
+    return candidate
 
 
 def load(mod_root: str | Path | None = None, submod_root: str | Path | None = None) -> Settings:
@@ -49,12 +59,7 @@ def load(mod_root: str | Path | None = None, submod_root: str | Path | None = No
     submod_setting = (
         submod_root or os.environ.get("MD_MCP_SUBMOD_ROOT") or file_cfg.get("submod_root")
     )
-    submod: Optional[Path] = None
-    if submod_setting:
-        candidate = Path(submod_setting).expanduser().resolve()
-        if not candidate.is_dir():
-            raise RuntimeError(f"submod_root must be an existing directory: {candidate}")
-        submod = candidate
+    submod = _optional_dir("submod_root", submod_setting)
 
     # Vanilla support is opt-in. Reason: indexing vanilla doubles cold-build time and
     # forces a full reparse if the cache was built without it. Users rarely need
@@ -73,6 +78,9 @@ def load(mod_root: str | Path | None = None, submod_root: str | Path | None = No
         if cache_setting
         else (submod or root) / DEFAULT_CACHE_DIRNAME
     )
+
+    uploads_setting = os.environ.get("MD_MCP_UPLOADS_DIR") or file_cfg.get("uploads_dir")
+    uploads_dir = _optional_dir("uploads_dir", uploads_setting)
 
     validator_mode = os.environ.get("MD_MCP_VALIDATOR_MODE") or file_cfg.get(
         "validator_mode", "isolated"
@@ -103,6 +111,7 @@ def load(mod_root: str | Path | None = None, submod_root: str | Path | None = No
         mod_root=root,
         vanilla_path=v,
         cache_dir=cache_dir,
+        uploads_dir=uploads_dir,
         submod_root=submod,
         validator_mode=validator_mode,
         default_lang=default_lang,

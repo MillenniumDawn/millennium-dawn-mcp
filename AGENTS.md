@@ -15,7 +15,7 @@ live under [`docs/`](./docs/).
 `Millennium-Dawn/tools/` validators and ports the `MD-VSCode-Utility-Tool`
 paradox-script parser. It exposes:
 
-- **68 tools** (resolvers, parsers, finders, validation, generators,
+- **72 tools** (resolvers, parsers, finders, validation, generators,
   analysis — full inventory in [`docs/tools.md`](./docs/tools.md))
 - **6 resources** under the `md://` URI scheme (`md://focus/{id}` etc.)
 
@@ -111,10 +111,9 @@ generators or tools.**
 
 Rationale: direct writes bypass the agent's normal file-state tracking and
 hide diffs from the user. The `.md-mcp-cache/` write paths in
-`indexes/base.py` are the only legitimate writes, and they go into a cache
-directory the user can blow away safely. `render_focus_tree` also writes its
-PNG/HTML output and decoded icons under `<cache_dir>/renders/`, inside that same
-cache.
+`indexes/base.py` go into a disposable cache. Under `<cache_dir>/renders/`,
+`render_focus_tree` writes PNG/HTML output and decoded icons, and
+`tick_audit(flamegraph=True)` writes its HTML flamegraph.
 
 ### 3. Don't touch `Hearts of Iron IV/` (the vanilla install)
 

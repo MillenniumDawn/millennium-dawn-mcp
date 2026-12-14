@@ -124,14 +124,9 @@ def diff_summary(
       limit    — cap returned `files`; values below zero are treated as zero.
                  `total_files` + `counts_by_kind` stay accurate.
     """
-    try:
-        base = _validate_rev("base", base)
-    except _GitRevError as exc:
-        return {"ok": False, "error": f"invalid base revision: {exc}"}
-
     git_root = submod_root or mod_root
-    diff_records = _git_diff_files(git_root, base)
-    if isinstance(diff_records, dict) and not diff_records.get("ok", True):
+    diff_records = branch_changes(git_root, base)
+    if isinstance(diff_records, dict):
         return diff_records
 
     # `None` means "no filter" (include all kinds); an empty list means
@@ -142,11 +137,9 @@ def diff_summary(
     counts: dict[str, int] = {}
     file_records: list[dict] = []
 
-    if not isinstance(diff_records, list):
-        return {"ok": False, "error": "git diff returned invalid output"}
     for rec in diff_records:
         status = rec["status"]
-        old_path = rec.get("old_path")
+        old_path = rec.get("old_path", "")
         new_path = rec["new_path"]
         # For classification, the new path is the more useful of the two
         # (that's where the file lives now). Fall back to old_path for pure
@@ -226,6 +219,17 @@ def diff_summary(
 
 def _classify(path: str) -> str:
     return classify_content_path(path)
+
+
+def branch_changes(root: Path, base: str) -> list[dict[str, str]] | dict:
+    """Return the complete rename-aware file list before any response limits."""
+    try:
+        records = _git_diff_files(root, _validate_rev("base", base))
+    except _GitRevError as exc:
+        return {"ok": False, "error": f"invalid base revision: {exc}"}
+    if isinstance(records, list) or (isinstance(records, dict) and not records.get("ok", True)):
+        return records
+    return {"ok": False, "error": "git diff returned invalid output"}
 
 
 def _git_diff_files(mod_root: Path, base: str) -> Any:

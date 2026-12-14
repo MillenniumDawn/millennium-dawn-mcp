@@ -720,12 +720,11 @@ An unreferenced name that `validation_config.json` lists under `validate_unused_
 when there is at least one such name. Nothing in the mod calls these names, but they are
 not safe to delete.
 
-**Performance.** On the real mod the largest ideas file takes about 0.4 s, `scripted_loc`
-about 1.7 s, and the effect and trigger kinds about 4 s, cold or warm. Files are read
-through the shared text cache (`analysis/text_cache.py`), which is bounded and never
-evicts (`MD_MCP_TEXT_CACHE_BYTES`). `scripted_loc` reads all of `localisation`, about
-300 MB, so it fills the cache, as `find_references` alone already does. Measured
-`find_references` latency after a full cache stays within 0.03 s.
+**Performance.** With the checkout finders installed, idea and scripted localisation
+searches read files through the checkout's helpers on every call. The scripted
+localisation scan checks whole words against the requested names and skips localisation
+lines without `[`. It still reads every language. Effect, trigger, and fallback scans
+use the shared text cache (`MD_MCP_TEXT_CACHE_BYTES`).
 
 ### `focus_graph(tag, detail?, focus_ids?, node_limit?, edge_limit?, include_nodes?, include_edges?) -> dict`
 

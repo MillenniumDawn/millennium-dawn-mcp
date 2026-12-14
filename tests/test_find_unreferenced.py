@@ -447,6 +447,68 @@ defined_text = {
 """
 
 
+def test_scripted_loc_uses_checkout_order_and_sees_overlay_edits(fake_mod_root, tmp_path):
+    _write(
+        fake_mod_root,
+        "tools/analysis/find_scripted_loc_references.py",
+        """\
+SEARCH_DIRS = ['localisation', 'custom']
+REPO_ROOT = None
+
+def extract_scripted_loc_names(path):
+    return ['GetUsed', 'GetBare', 'GetOnly', 'SelfOnly']
+
+def iter_existing_dirs(directories):
+    return (directory for directory in directories if directory.is_dir())
+
+def iter_readable_files(directories, patterns):
+    for directory in directories:
+        for pattern in patterns:
+            for path in sorted(directory.glob(pattern)):
+                yield path, path.read_text(encoding='utf-8').splitlines()
+
+def make_scripted_loc_searcher(directories, source):
+    raise AssertionError('unexpected alternation scan')
+""",
+    )
+    source = _write(fake_mod_root, "custom/defs.txt", "name = SelfOnly\n# GetUsed\n")
+    overlay = tmp_path / "overlay"
+    _write(fake_mod_root, "custom/ui.gui", "GetOnly\n")
+    _write(overlay, "custom/ui.gui", "GetUsed GetUsed GetBare\néGetOnly GetOnly_2\n")
+    _write(fake_mod_root, "custom/menu.gfx", "GetUsed\n")
+    _write(fake_mod_root, "localisation/a.yml", "GetBare [GetUsed][GetUsed]\n[ROOT.GetOnly]\n")
+    _write(fake_mod_root, "localisation/ignored.txt", "[GetOnly]\n")
+
+    result = _run(fake_mod_root, "scripted_loc", source, submod_root=overlay, include_hits=True)
+
+    assert result["unreferenced"] == ["GetOnly", "SelfOnly"]
+    used, bare = result["hits"]
+    assert (used["name"], used["count"]) == ("GetUsed", 4)
+    assert (bare["name"], bare["count"]) == ("GetBare", 1)
+    assert [(s["file"], s["line"]) for s in used["samples"]] == [
+        ("custom/ui.gui", 1),
+        ("localisation/a.yml", 1),
+        (source, 2),
+    ]
+    _write(overlay, "custom/ui.gui", "GetOnly\n")
+    edited = _run(fake_mod_root, "scripted_loc", source, submod_root=overlay)
+    assert edited["unreferenced"] == ["GetBare", "SelfOnly"]
+
+
+def test_scripted_loc_custom_finder_without_scan_helpers(fake_mod_root):
+    _write(
+        fake_mod_root,
+        "tools/analysis/find_scripted_loc_references.py",
+        "SEARCH_DIRS = ['events']\n"
+        "def extract_scripted_loc_names(path): return ['Custom']\n"
+        "def make_scripted_loc_searcher(dirs, source):\n"
+        "    return lambda names: {'Custom': [('events/custom.txt', 1, source.name)]}\n",
+    )
+    source = _write(fake_mod_root, "common/scripted_localisation/loc.txt", LOC_DEFINITIONS)
+    result = _run(fake_mod_root, "scripted_loc", source, include_hits=True)
+    assert result["hits"][0]["samples"][0]["snippet"] == "loc.txt"
+
+
 def test_scripted_loc_needs_brackets_only_in_localisation(fake_mod_root):
     _write(fake_mod_root, "common/scripted_localisation/loc.txt", LOC_DEFINITIONS)
     _write(

@@ -173,12 +173,19 @@ def check_refs(
         if errors:
             index_errors[kind] = summarize_index_errors(errors)
 
-    scripted_effect_names = (
-        set(scripted_effect_index.list_keys()) if scripted_effect_index else set()
-    )
-    scripted_trigger_names = (
-        set(scripted_trigger_index.list_keys()) if scripted_trigger_index else set()
-    )
+    symbol_ref_nodes = [
+        (item.name, frozenset(item.audit_symbol_nodes))
+        for item in CONTENT_TYPES
+        if item.audit_symbol_nodes and item.name in selected_set
+    ]
+    scripted_calls = [
+        (kind, frozenset(index.list_keys()))
+        for kind, index in (
+            ("scripted_effect", scripted_effect_index),
+            ("scripted_trigger", scripted_trigger_index),
+        )
+        if kind in selected_set and index is not None
+    ]
 
     # Collect raw references: (kind, ref, via, file, line, referrer).
     refs: list[dict] = []
@@ -199,8 +206,8 @@ def check_refs(
             focus_defs,
             focus_icons,
             referrer=None,
-            scripted_effect_names=scripted_effect_names,
-            scripted_trigger_names=scripted_trigger_names,
+            symbol_ref_nodes=symbol_ref_nodes,
+            scripted_calls=scripted_calls,
         )
 
     if "loc" in selected_set:
@@ -362,8 +369,8 @@ def _walk(
     focus_icons: list[dict],
     referrer: Optional[str],
     *,
-    scripted_effect_names: set[str],
-    scripted_trigger_names: set[str],
+    symbol_ref_nodes: list[tuple[str, frozenset[str]]],
+    scripted_calls: list[tuple[str, frozenset[str]]],
 ) -> None:
     for child in node.children():
         name = child.name
@@ -421,13 +428,8 @@ def _walk(
             elif ref and not _is_texture_path(ref):
                 refs.append(_ref("sprite", ref, name, relpath, child, starts, ctx))
 
-        symbol_ref_nodes = tuple(
-            (item.name, frozenset(item.audit_symbol_nodes))
-            for item in CONTENT_TYPES
-            if item.audit_symbol_nodes
-        )
         for kind, names in symbol_ref_nodes:
-            if kind in kinds and name in names:
+            if name in names:
                 ref = _symbol_or_str(child)
                 if ref:
                     refs.append(_ref(kind, ref, name, relpath, child, starts, ctx))
@@ -448,7 +450,7 @@ def _walk(
                         ref = _symbol_or_str(_child_get(child, "tag")) or _symbol_or_str(
                             _child_get(child, "original_tag")
                         )
-                    elif kind in {"country_tag", "character", "trait"}:
+                    elif kind in {"character", "trait"}:
                         ref = _symbol_or_str(_child_get(child, kind))
                     elif kind == "dynamic_modifier":
                         ref = _symbol_or_str(_child_get(child, "modifier"))
@@ -465,16 +467,10 @@ def _walk(
                 if ref and (kind != "country_tag" or not _is_scope_reference(ref)):
                     refs.append(_ref(kind, ref, name, relpath, child, starts, ctx))
 
-        for kind, defined in (
-            ("scripted_effect", scripted_effect_names),
-            ("scripted_trigger", scripted_trigger_names),
-        ):
-            if kind not in kinds:
-                continue
-            if name not in defined:
-                continue
-            # The key names the scripted definition; the value holds its arguments.
-            refs.append(_ref(kind, name, name, relpath, child, starts, ctx))
+        for kind, defined in scripted_calls:
+            if name in defined:
+                # The key names the scripted definition; the value holds its arguments.
+                refs.append(_ref(kind, name, name, relpath, child, starts, ctx))
 
         if isinstance(child.value, list):
             _walk(
@@ -486,8 +482,8 @@ def _walk(
                 focus_defs,
                 focus_icons,
                 ctx,
-                scripted_effect_names=scripted_effect_names,
-                scripted_trigger_names=scripted_trigger_names,
+                symbol_ref_nodes=symbol_ref_nodes,
+                scripted_calls=scripted_calls,
             )
 
 

@@ -1053,6 +1053,20 @@ def test_check_refs_resolves_scripted_calls_as_one_kind(fake_mod_root, cache_dir
     }
 
 
+@pytest.mark.parametrize("kind", ["duplicate_icons", *_SCRIPTED_KINDS])
+def test_check_refs_skips_unselected_scripted_indexes(fake_mod_root, cache_dir, monkeypatch, kind):
+    def unexpected_refresh(index):
+        pytest.fail(f"{kind} audit loaded {type(index).__name__}")
+
+    if kind != "scripted_effect":
+        monkeypatch.setattr(ScriptedEffectIndex, "ensure_fresh", unexpected_refresh)
+    if kind != "scripted_trigger":
+        monkeypatch.setattr(ScriptedTriggerIndex, "ensure_fresh", unexpected_refresh)
+
+    result = _audit_definitions(fake_mod_root, cache_dir, _DEFINITION_REFS, [kind])
+    assert result["counts"] == {kind: {"checked": int(kind in _SCRIPTED_KINDS), "unresolved": 0}}
+
+
 def test_check_refs_does_not_audit_fake_wrapper_calls(fake_mod_root, cache_dir):
     """`call_scripted_effect` / `evaluate_scripted_trigger` aren't HOI4 effect
     or trigger names — they're not audited at all, so neither a defined nor a

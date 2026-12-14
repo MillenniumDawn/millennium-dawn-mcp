@@ -1,10 +1,10 @@
 """Reverse query: names defined in one file that nothing references.
 
-`idea` and `scripted_loc` use the checkout's own finder when it is present, so a
-matching change upstream does not need a port here. Fixtures without those scripts
-fall back to the last known matching rules. `scripted_effect` and `scripted_trigger`
-have no upstream finder: they use the `find_references` semantics plus the tooltip,
-meta template, and allowlist rules of `validate_unused_scripted`.
+`idea` and `scripted_loc` use the checkout's name extractors and search directories
+with token-based scans. Fixtures without those scripts fall back to local rules.
+`scripted_effect` and `scripted_trigger` have no upstream finder: they use the
+`find_references` semantics plus the tooltip, meta template, and allowlist rules
+of `validate_unused_scripted`.
 """
 
 from __future__ import annotations
@@ -129,14 +129,13 @@ _FINDERS = UpstreamModules(
         "shared_utils",
     ),
 )
-# module, name extractor, searcher factory, whether the factory takes the source file.
+# Module, name extractor, searcher factory.
 _FINDER_API = {
-    "idea": ("find_idea_references", "extract_idea_names", "make_idea_searcher", False),
+    "idea": ("find_idea_references", "extract_idea_names", "make_idea_searcher"),
     "scripted_loc": (
         "find_scripted_loc_references",
         "extract_scripted_loc_names",
         "make_scripted_loc_searcher",
-        True,
     ),
 }
 
@@ -276,6 +275,30 @@ def _fast_idea_searcher(
     return search
 
 
+def _search_scripted_loc(
+    module: Any, directories: list[Path], source: Path, names: list[str]
+) -> dict[str, list[Any]]:
+    """Keep the checkout's file order without testing every name against every line."""
+    if not (
+        callable(getattr(module, "iter_existing_dirs", None))
+        and callable(getattr(module, "iter_readable_files", None))
+        and all(map(_WORD.fullmatch, names))
+    ):
+        return module.make_scripted_loc_searcher(directories, source)(names)
+
+    wanted = frozenset(names)
+    refs: dict[str, list[Any]] = {name: [] for name in names}
+    for directory in module.iter_existing_dirs(directories):
+        bracketed = _LOC_DIR in directory.parts
+        patterns = ("*.yml",) if bracketed else ("*.txt", "*.gui", "*.gfx", "*.yml")
+        for path, lines in module.iter_readable_files([directory], patterns):
+            rel = path.relative_to(module.REPO_ROOT).as_posix()
+            hits = _loc_hits(lines, wanted, bracketed=bracketed, is_source=path == source)
+            for name, number, line in hits:
+                refs[name].append((rel, number, line.strip()))
+    return refs
+
+
 def _upstream_scan(
     mod_root: Path,
     submod_root: Path | None,
@@ -287,7 +310,7 @@ def _upstream_scan(
     spec = _FINDER_API.get(kind)
     if spec is None:
         return None
-    module_name, extract_name, factory_name, needs_source = spec
+    module_name, extract_name, factory_name = spec
     module = _load_finder(mod_root, module_name)
     if module is None:
         return None
@@ -297,7 +320,6 @@ def _upstream_scan(
     if not callable(extract) or not callable(factory) or not isinstance(search_dirs, (list, tuple)):
         return None
     extract_names = cast(Callable[[Path], list[str]], extract)
-    make_searcher = cast(Callable[..., Callable[[list[str]], dict[str, list[Any]]]], factory)
     names = list(extract_names(path))
     counts = dict.fromkeys(names, 0)
     sampled: dict[str, list[dict]] = {name: [] for name in names}
@@ -310,12 +332,13 @@ def _upstream_scan(
         for scan_root in roots:
             finder.REPO_ROOT = scan_root.resolve()
             directories = [scan_root / directory for directory in search_dirs]
-            search = _fast_idea_searcher(module, directories) if kind == "idea" else None
-            if search is None:
-                search = (
-                    make_searcher(directories, path) if needs_source else make_searcher(directories)
+            if kind == "scripted_loc":
+                found = _search_scripted_loc(module, directories, path, names)
+            else:
+                search = _fast_idea_searcher(module, directories) or finder.make_idea_searcher(
+                    directories
                 )
-            found = search(names)
+                found = search(names)
             for name in names:
                 for rel, number, content in found.get(name, ()):
                     relpath = Path(str(rel)).as_posix()
@@ -406,7 +429,9 @@ def analyse(
                 hits = _idea_hits(text, name_set, idea_tokens)
             elif kind == "scripted_loc":
                 is_source = base == root and rel == relpath
-                hits = _loc_hits(text, name_set, bracketed=sub == _LOC_DIR, is_source=is_source)
+                hits = _loc_hits(
+                    text.splitlines(), name_set, bracketed=sub == _LOC_DIR, is_source=is_source
+                )
             else:
                 hits = _call_hits(text, name_set, lookup, odd)
             for name, number, line in hits:
@@ -546,15 +571,14 @@ def _idea_hits(text: str, names: frozenset[str], token_re: re.Pattern[str] | Non
 
 
 def _loc_hits(
-    text: str, names: frozenset[str], *, bracketed: bool, is_source: bool
+    lines: list[str], names: frozenset[str], *, bracketed: bool, is_source: bool
 ) -> Iterator[Hit]:
-    # `[name]` on a line implies the whole-word match upstream also requires there.
+    # `[name]` already implies a whole word. Intersecting counts each name once per line.
     find = (_BRACKETED if bracketed else _WORD).findall
-    present = names.intersection(find(text))
-    if not present:
-        return
-    for number, line in enumerate(text.splitlines(), 1):
-        for name in present.intersection(find(line)):
+    for number, line in enumerate(lines, 1):
+        if bracketed and "[" not in line:
+            continue
+        for name in names.intersection(find(line)):
             if is_source and re.fullmatch(rf"\s*name\s*=\s*{re.escape(name)}\s*", line):
                 continue
             yield name, number, line

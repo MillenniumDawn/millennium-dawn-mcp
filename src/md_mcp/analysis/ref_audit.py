@@ -195,9 +195,11 @@ def check_refs(
     focus_defs: list[dict] = []  # focus ids defined in scope, for loc coverage
     focus_icons: list[dict] = []
 
+    files_read = 0
     for parsed in iter_scope_files(
         scope_files, mod_root, vanilla_path, parse_errors, submod_root=submod_root
     ):
+        files_read += 1
         starts = line_starts(parsed.text)
         _walk(
             parsed.root,
@@ -210,6 +212,15 @@ def check_refs(
             referrer=None,
             symbol_ref_nodes=symbol_ref_nodes,
             scripted_calls=scripted_calls,
+        )
+    if scope_files and not files_read:
+        return enforce_budget(
+            {
+                "ok": False,
+                "error": "None of the scope files could be read.",
+                "parse_errors": parse_errors,
+            },
+            heavy_keys=("parse_errors",),
         )
 
     if "loc" in selected_set:
@@ -315,7 +326,7 @@ def check_refs(
     result: dict = {
         "ok": True,
         "scope": {"tag": tag.upper()} if tag and not files else {"files": len(scope_files)},
-        "files_scanned": len(scope_files),
+        "files_scanned": files_read,
         "files_truncated": files_truncated,
         "kinds_checked": selected,
         "not_checked": [

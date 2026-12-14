@@ -8,6 +8,9 @@
 
 ### Fixed
 
+- `focus_layout` and `check_refs` count only files they read in `files_scanned`, and
+  return `ok: false` when none of the scope files could be read, instead of reporting
+  a missing file as a clean scan.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

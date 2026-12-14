@@ -988,6 +988,21 @@ def test_block_valued_reference_nodes_are_read_through_their_inner_key(fake_mod_
     }
 
 
+def test_missing_scope_files_are_not_counted_as_scanned(fake_mod_root, cache_dir):
+    indexes = _indexes(fake_mod_root, cache_dir)
+
+    partial = check_refs(
+        fake_mod_root, files=["common/national_focus/test.txt", "events/typo.txt"], **indexes
+    )
+    nothing = check_refs(fake_mod_root, files=["events/typo.txt"], **indexes)
+
+    assert partial["ok"] is True
+    assert partial["files_scanned"] == 1
+    assert partial["parse_errors"] == [{"file": "events/typo.txt", "error": "not found"}]
+    assert nothing["ok"] is False
+    assert nothing["parse_errors"] == [{"file": "events/typo.txt", "error": "not found"}]
+
+
 # ----- country tag, character, trait, and scripted definition kinds ------------
 
 _DEFINITION_REFS = """focus_tree = {

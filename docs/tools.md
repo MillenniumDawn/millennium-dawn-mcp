@@ -863,13 +863,16 @@ remain.
 Returns `{ok, scope, files_scanned, kinds_checked, not_checked,
 vanilla_indexed, vanilla_manifest, counts: {kind: {checked, unresolved,
 incomplete?}}, total_unresolved, returned, truncated, unresolved: [...],
-index_errors?}`.
+index_errors?}`. `files_scanned` counts the files that were read; a file that is
+missing or does not parse is listed in `parse_errors`, and the call returns
+`ok: false` when none of the scope files could be read.
 
 ### `focus_layout(tag?, file?, include_positions?, limit?, offset?) -> dict`
 
-Focus tree geometry. Resolves every focus to absolute grid coordinates by
-walking `relative_position_id` chains, then reports what only shows up in-game
-otherwise:
+Focus tree geometry. `files_scanned` counts the files that were read; if none of
+the scope files can be read, the call returns `ok: false` with `parse_errors`.
+Resolves every focus to absolute grid coordinates by walking
+`relative_position_id` chains, then reports what only shows up in-game otherwise:
 
 - **`collisions`** — two+ distinct focuses at the same resolved cell.
 - **`spacing_warnings`** — static same-row pairs less than two grid columns apart.

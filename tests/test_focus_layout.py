@@ -350,8 +350,7 @@ def test_index_metadata_limits_import_parsing_to_shared_files(tmp_path, monkeypa
 
 def test_missing_file_reported(tmp_path):
     out = focus_layout(tmp_path, None, file="common/national_focus/nope.txt")
-    assert out["ok"] is True
-    assert out["focus_count"] == 0
+    assert out["ok"] is False
     assert out["parse_errors"][0]["error"] == "not found"
 
 

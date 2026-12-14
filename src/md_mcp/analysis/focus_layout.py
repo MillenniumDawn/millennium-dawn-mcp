@@ -66,6 +66,15 @@ def focus_layout(
         parse_files, mod_root, vanilla_path, parse_errors, submod_root=submod_root
     ):
         files.append(layout_file(parsed.relpath, parsed.root, parsed.text))
+    if parse_files and not files:
+        return enforce_budget(
+            {
+                "ok": False,
+                "error": "None of the scope files could be read.",
+                "parse_errors": parse_errors,
+            },
+            heavy_keys=("parse_errors",),
+        )
 
     if any(tree["shared_refs"] for source in files for tree in source["trees"]):
         shared_files = available_shared_files(mod_root, vanilla_path, submod_root, focus_index)
@@ -259,7 +268,7 @@ def focus_layout(
     result: dict = {
         "ok": True,
         "scope": scope_desc,
-        "files_scanned": len(parse_files),
+        "files_scanned": len(files),
         "focus_count": sum(len(instance["reported"]) for instance in scope_instances),
         "resolved_count": resolved_total,
         "collisions_total": collisions_total,

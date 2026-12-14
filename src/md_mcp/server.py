@@ -56,16 +56,20 @@ from .tools.linting_tools import lint_tool, review_branch_tool
 from .tools.lookup_docs import lookup_docs_tool
 from .tools.parser_tools import parse_file_tool, parse_string_tool
 from .tools.resolver_tools import (
+    resolve_ai_strategy_tool,
     resolve_character_tool,
     resolve_content_tool,
     resolve_country_tag_tool,
+    resolve_decision_category_tool,
     resolve_decision_tool,
     resolve_event_tool,
     resolve_focus_tool,
     resolve_idea_tool,
     resolve_loc_tool,
+    resolve_mio_tool,
     resolve_on_action_content_tool,
     resolve_scripted_effect_tool,
+    resolve_scripted_gui_tool,
     resolve_scripted_trigger_tool,
     resolve_sprite_tool,
     resolve_trait_tool,
@@ -142,6 +146,10 @@ def build_server(settings: Settings):
     gfx_index = indexes["gfx_index"]
     event_index = indexes["event_index"]
     decision_index = indexes["decision_index"]
+    decision_category_index = indexes["decision_category_index"]
+    mio_index = indexes["mio_index"]
+    ai_strategy_index = indexes["ai_strategy_index"]
+    scripted_gui_index = indexes["scripted_gui_index"]
     idea_index = indexes["idea_index"]
     country_tag_index = indexes["country_tag_index"]
     character_index = indexes["character_index"]
@@ -198,8 +206,36 @@ def build_server(settings: Settings):
 
     @mcp.tool()
     def resolve_decision(decision_id: str) -> dict:
-        """Get a decision's file, line, and category."""
+        """Get a decision's location, category, cost, timing, AI weight presence and gates."""
         return resolve_decision_tool(decision_id, decision_index)
+
+    @mcp.tool()
+    def resolve_decision_category(category_id: str) -> dict:
+        """Get a decision category's location, allowed/visible gates and icon."""
+        return resolve_decision_category_tool(category_id, decision_category_index)
+
+    @mcp.tool()
+    async def resolve_mio(mio_id: str, limit: int = 50, offset: int = 0) -> dict:
+        """Resolve an MIO's include chain, effective gates and paged inherited trait tokens."""
+        return await blocking_tools.run(resolve_mio_tool, mio_id, mio_index, limit, offset)
+
+    @mcp.tool()
+    def resolve_ai_strategy(strategy_id: str) -> dict:
+        """Locate an AI strategy, its enable gate and matching country AI behavior rule."""
+        return resolve_ai_strategy_tool(strategy_id, ai_strategy_index)
+
+    @mcp.tool()
+    async def resolve_scripted_gui(gui_id: str, limit: int = 50, offset: int = 0) -> dict:
+        """Get a scripted GUI's context, window and paged effect/trigger bindings and calls."""
+        return await blocking_tools.run(
+            resolve_scripted_gui_tool,
+            gui_id,
+            scripted_gui_index,
+            scripted_effect_index,
+            scripted_trigger_index,
+            limit,
+            offset,
+        )
 
     @mcp.tool()
     def resolve_idea(idea_id: str) -> dict:
@@ -334,6 +370,10 @@ def build_server(settings: Settings):
         name="find_scripted_triggers",
         description="Search indexed scripted triggers by substring with paginated source details.",
     )(_bind_tool(find_indexed_tool, scripted_trigger_index, "scripted_trigger"))
+    mcp.tool(
+        name="find_mios",
+        description="Search MIO and template IDs by substring with paginated source details.",
+    )(_bind_tool(find_indexed_tool, mio_index, "mio", limit=50))
     for tool_name, index, kind in (
         ("find_on_actions", on_action_index, "on_action"),
         ("find_technologies", technology_index, "technology"),
@@ -365,7 +405,7 @@ def build_server(settings: Settings):
         snippet_chars: int = 120,
         files_only: bool = False,
     ) -> dict:
-        """Find references to indexed focuses/events/ideas, tags, characters, traits, scripted definitions, loc/sprites, flags, or variables. files_only collapses to a unique file list."""
+        """Find refs to focuses/events/decisions/ideas, tags, characters, traits, AI strategies, scripted definitions and GUIs, loc/sprites, flags or variables. files_only groups by file."""
         return find_references(
             settings.mod_root,
             kind,
@@ -781,7 +821,7 @@ def build_server(settings: Settings):
         offset: int = 0,
         counts_only: bool = False,
     ) -> dict:
-        """Audit indexed focus/event/idea/sprite/loc/decision/tag/character/trait/scripted/content refs in tag focus files or explicit files=; returns deduped unresolved refs with file:line sites. kinds=[...] selects types; history kinds are opt-in because their indexes cover large directories."""
+        """Audit refs in tag focus files or files=; returns unresolved IDs with file:line sites. kinds=[...] selects types including opt-in mio, ai_strategy, scripted_gui and history kinds."""
         return check_refs(
             settings.mod_root,
             focus_index=focus_index,

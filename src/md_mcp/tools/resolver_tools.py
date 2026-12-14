@@ -7,12 +7,17 @@ the absence without exceptions.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Optional
 
+from ..analysis.text_cache import read_text
 from ..config import Settings
 from ..indexes import (
+    AiStrategyIndex,
     CharacterIndex,
     CountryTagIndex,
+    DecisionCategoryIndex,
     DecisionIndex,
     EventIndex,
     FocusIndex,
@@ -20,7 +25,9 @@ from ..indexes import (
     GfxIndex,
     IdeaIndex,
     LocalisationIndex,
+    MioIndex,
     ScriptedEffectIndex,
+    ScriptedGuiIndex,
     ScriptedTriggerIndex,
     TraitIndex,
 )
@@ -28,7 +35,7 @@ from ..paradox.ast_cache import parse_cached
 from ..paradox.schema import extract_focus_records
 from ..util.index_anchor import IndexAnchorError, select_indexed_anchor
 from ..util.pathing import is_under_vanilla, resolve_scope_file
-from ..util.response import enforce_budget, summarize_index_errors
+from ..util.response import enforce_budget, fit_prefix, paginate, summarize_index_errors
 
 
 def _miss(index: GenericTxtIndex, response: dict) -> dict:
@@ -195,19 +202,140 @@ def resolve_event_tool(event_id: str, event_index: EventIndex) -> dict:
 
 
 def resolve_decision_tool(decision_id: str, decision_index: DecisionIndex) -> dict:
-    """Get a decision's file/line + category."""
-    rec = decision_index.resolve(decision_id)
+    """Get a decision's category, location and parsed fields."""
+    return _resolve_parsed(decision_id, decision_index, "Decision")
+
+
+def resolve_decision_category_tool(category_id: str, index: DecisionCategoryIndex) -> dict:
+    return _resolve_parsed(category_id, index, "Decision category")
+
+
+def _resolve_parsed(target: str, index: GenericTxtIndex, label: str) -> dict:
+    rec = index.resolve(target)
     if rec is None:
-        return _miss(
-            decision_index, {"ok": False, "id": decision_id, "error": "Decision not found"}
+        return enforce_budget(
+            _miss(index, {"ok": False, "id": target, "error": f"{label} not found"})
         )
-    return {
-        "ok": True,
-        "id": rec["id"],
-        "category": rec.get("category"),
-        "file": rec["file"],
-        "line": rec["line"],
-    }
+    return enforce_budget({"ok": True, **rec}, heavy_keys=("parsed",))
+
+
+def _paged_details(result: dict, lists: dict[str, list], limit: int, offset: int) -> dict:
+    """Page each collection independently and shrink pages together to fit MCP."""
+    pages = {key: paginate(items, offset, limit) for key, items in lists.items()}
+    length = max(len(page) for page, _, _ in pages.values())
+
+    def build(size: int) -> dict:
+        out = result.copy()
+        for key, (page, truncated, total) in pages.items():
+            out[key] = page[:size]
+            out[key + "_total"] = total
+            out[key + "_returned"] = len(out[key])
+            out[key + "_truncated"] = truncated or size < len(page)
+        return out
+
+    return enforce_budget(fit_prefix(build(length), length, build), heavy_keys=tuple(lists))
+
+
+def resolve_mio_tool(mio_id: str, index: MioIndex, limit: int = 50, offset: int = 0) -> dict:
+    record = index.resolve(mio_id)
+    if record is None:
+        return enforce_budget(_miss(index, {"ok": False, "id": mio_id, "error": "MIO not found"}))
+    result = {"ok": True, "id": mio_id, "file": record["file"], "line": record["line"]}
+    chain = [record]
+    seen = {mio_id}
+    while target := chain[-1]["include"]:
+        parent = index.resolve(target)
+        if target in seen or parent is None:
+            error = "MIO include cycle" if target in seen else "MIO include not found"
+            result.update(ok=False, error=error, target=target)
+            if parent is None:
+                _miss(index, result)
+            break
+        chain.append(parent)
+        seen.add(target)
+
+    parents = [item["id"] for item in chain[1:]]
+    result.update(
+        include_chain=parents[:50],
+        include_chain_total=len(parents),
+        include_chain_truncated=len(parents) > 50,
+    )
+    if not result["ok"]:
+        return enforce_budget(result, heavy_keys=("include_chain", "index_errors"))
+
+    gates: dict[str, dict] = {}
+    traits: dict[str, dict] = {}
+    initial = None
+    for item in reversed(chain):
+        source = item["id"]
+        for key in item["delete"]:
+            gates.pop(key, None)
+            if key == "initial_trait":
+                initial = None
+        for key, value in item["gates"].items():
+            if value is not None:
+                gates[key] = {"source": source, "summary": value}
+        if item["initial_trait"]:
+            initial = source
+        for action, token in item["trait_changes"]:
+            if action == "remove_trait":
+                traits.pop(token, None)
+            elif action == "override_trait":
+                if token in traits:
+                    traits[token]["overridden_by"] = source
+            else:
+                traits[token] = {"token": token, "source": source}
+    result.update(gates=gates, initial_trait_source=initial)
+    return _paged_details(result, {"traits": list(traits.values())}, limit, offset)
+
+
+def resolve_ai_strategy_tool(strategy_id: str, index: AiStrategyIndex) -> dict:
+    record = index.resolve(strategy_id)
+    if record is None:
+        return enforce_budget(
+            _miss(index, {"ok": False, "id": strategy_id, "error": "AI strategy not found"})
+        )
+    tag = record["tag"] or Path(record["file"]).stem
+    if not re.fullmatch(r"[A-Z][A-Z0-9]{2}", tag):
+        tag = strategy_id.partition("_")[0]
+    behavior = None
+    rules = "common/game_rules/00_game_rules.txt"
+    if re.fullmatch(r"[A-Z][A-Z0-9]{2}", tag):
+        path = resolve_scope_file(rules, index.mod_root, index.vanilla_path, index.submod_root)
+        text = read_text(path) if path else None
+        rule = f"{tag}_ai_behavior"
+        match = re.search(rf"^{rule}\s*=\s*\{{", text, re.MULTILINE) if text else None
+        if text and match:
+            behavior = {
+                "id": rule,
+                "file": rules,
+                "line": text.count("\n", 0, match.start()) + 1,
+                "ai_path_report": {"tag": tag},
+            }
+    return enforce_budget({"ok": True, **record, "ai_behavior": behavior})
+
+
+def resolve_scripted_gui_tool(
+    gui_id: str,
+    index: ScriptedGuiIndex,
+    effects: ScriptedEffectIndex,
+    triggers: ScriptedTriggerIndex,
+    limit: int = 50,
+    offset: int = 0,
+) -> dict:
+    record = index.resolve(gui_id)
+    if record is None:
+        return enforce_budget(
+            _miss(index, {"ok": False, "id": gui_id, "error": "Scripted GUI not found"})
+        )
+    result = {"ok": True, **record}
+    calls = set(result.pop("calls"))
+    lists = {key: result.pop(key) for key in ("effects", "triggers")}
+    for key, definitions in (("scripted_effects", effects), ("scripted_triggers", triggers)):
+        lists[key] = sorted(calls.intersection(definitions.list_keys())) if calls else []
+        if calls and (errors := definitions.parse_errors()):
+            result.setdefault("index_errors", {})[key] = summarize_index_errors(errors)
+    return _paged_details(result, lists, limit, offset)
 
 
 def resolve_idea_tool(idea_id: str, idea_index: IdeaIndex) -> dict:

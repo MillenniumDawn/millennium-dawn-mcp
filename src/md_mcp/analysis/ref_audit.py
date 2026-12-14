@@ -38,6 +38,7 @@ unconfirmed, since the missing definition may sit in a file the index dropped.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence, cast
 
@@ -58,6 +59,7 @@ from ..indexes import (
     ScriptedTriggerIndex,
     TraitIndex,
 )
+from ..indexes.mio import MioIndex
 from ..paradox.nodes import Node, node_line, symbol_or_str
 from ..util.line_numbers import line_starts
 from ..util.response import enforce_budget, summarize_index_errors
@@ -400,6 +402,10 @@ def _walk(
                     if ref:
                         refs.append(_ref("focus", ref, name, relpath, m, starts, ctx))
 
+        if "mio" in kinds:
+            for target in _mio_targets(child, relpath):
+                refs.append(_ref("mio", target, name or "mio", relpath, child, starts, ctx))
+
         if "event" in kinds and name in _EVENT_NODES:
             ref = _symbol_or_str(child)
             if ref is None and isinstance(child.value, list):
@@ -504,6 +510,21 @@ def _ref(
         "line": node_line(node, starts),
         "referrer": referrer,
     }
+
+
+def _mio_targets(node: Node, relpath: str) -> list[str]:
+    targets = []
+    if node.name and node.name.startswith("mio:"):
+        targets.append(node.name[4:])
+    value = symbol_or_str(node)
+    if value and value.startswith("mio:"):
+        targets.append(value[4:])
+    elif value and (
+        node.name in {"has_military_industrial_organization", "is_military_industrial_organization"}
+        or (node.name == "include" and relpath.replace("\\", "/").startswith(MioIndex.subdir + "/"))
+    ):
+        targets.append(value)
+    return [ref for ref in targets if re.fullmatch(r"[\w-]+", ref) and not _is_scope_reference(ref)]
 
 
 def _is_texture_path(value: str) -> bool:

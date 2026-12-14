@@ -142,7 +142,9 @@ def list_country_content(
         if len(content.manifest_categories) == 2:
             first, second = extracted
             raw[content.manifest_categories[0]] = list(first)
-            raw[content.manifest_categories[1]] = list(second)
+            file_category = content.manifest_categories[1]
+            # Keep scanned MIO files even if the index could not parse them.
+            raw[file_category] = sorted(set(second).union(raw.get(file_category, [])))
 
     counts = {cat: len(items) for cat, items in raw.items()}
     result: dict = {"ok": True, "tag": tag_upper, "counts": counts}
@@ -258,7 +260,29 @@ def _indexed_country_records(index, tag_upper: str) -> tuple[list[str], list[str
     return sorted(set(ids)), sorted(files)
 
 
-_MANIFEST_EXTRACTORS = {"indexed_country_records": _indexed_country_records}
+def _tagged_definitions(index, tag_upper: str) -> tuple[list[str], list[str]]:
+    """Include unprefixed IDs in MD_TAG and numbered TAG files, but not shadowed IDs."""
+    if index is None:
+        return [], []
+    ids = []
+    files = set()
+    tagged = re.compile(rf"(?:(?:MD|\d+)_)?{re.escape(tag_upper)}(?:[_ ]|$)", re.IGNORECASE)
+    for key in index.list_keys():
+        record = index.resolve(key)
+        if record and (
+            key.upper().startswith(tag_upper + "_")
+            or record.get("tag") == tag_upper
+            or tagged.match(Path(record["file"]).stem)
+        ):
+            ids.append(key)
+            files.add(record["file"])
+    return ids, sorted(files)
+
+
+_MANIFEST_EXTRACTORS = {
+    "indexed_country_records": _indexed_country_records,
+    "tagged_definitions": _tagged_definitions,
+}
 
 
 def _scan_files(

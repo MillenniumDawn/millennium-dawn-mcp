@@ -323,14 +323,48 @@ def _iter_decision_definitions(root: Node) -> Iterator[tuple[Node, str]]:
             yield child, category
 
 
+def summarize_fields(node: Node, source: str | None, *fields: str) -> dict:
+    """Keep scalar values and short source excerpts for script blocks."""
+    result = {}
+    for name in fields:
+        field = node.get(name)
+        value = _scalar(field)
+        if (
+            source
+            and field
+            and isinstance(field.value, list)
+            and field.name_token
+            and field.value_end_token
+        ):
+            start = field.name_token.end
+            value = source[start : field.value_end_token.end].lstrip().removeprefix("=").lstrip()
+        if isinstance(value, str) and len(value) > 240:
+            value = value[:237] + "..."
+        result[name] = value
+    return result
+
+
 def extract_decision_records(root: Node, source: str | None = None) -> list[dict]:
-    """Return every decision definition: {id, category, line}."""
+    """Return decision locations, categories and bounded script details."""
     starts = _starts(source)
     return [
         {
             "id": node.name,
             "category": category,
             "line": node_line(node, starts),
+            "parsed": {
+                **summarize_fields(
+                    node,
+                    source,
+                    "cost",
+                    "days_remove",
+                    "fire_only_once",
+                    "visible",
+                    "available",
+                    "target_root_trigger",
+                ),
+                "ai_will_do": node.get("ai_will_do") is not None,
+            },
         }
         for node, category in _iter_decision_definitions(root)
     ]

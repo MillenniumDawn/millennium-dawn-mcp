@@ -885,7 +885,9 @@ otherwise:
   `duplicate_definitions_truncated` support the same `limit`/`offset` paging.
 - **`bounding_box`** — the tree's extent.
 - **`include_positions=True`** — per-instance `{id, x, y, relative_to, tree,
-  file, line, dynamic}` coordinates.
+  file, line, dynamic}` coordinates, with `positions_total`, `positions_returned` and
+  `positions_truncated`. Positions take the room the other lists leave; a page over the
+  response budget keeps the positions that fit.
 
 Scope by `tag=` (prefix-matching focuses within assembled trees) or `file=`.
 With `tag=`, collisions and spacing are checked against every focus in the

@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Optional
 
-from ..util.response import coerce_int, enforce_budget, paginate
+from ..util.response import coerce_int, enforce_budget, fit_prefix, paginate
 from .focus_tree import (
     SupportsFilesForTag,
     assemble_tree_instances,
@@ -284,26 +284,32 @@ def focus_layout(
             duplicate_definitions_total=duplicates_total,
             duplicate_definitions_truncated=duplicates_truncated,
         )
-    if include_positions:
-        positions_page, positions_truncated, positions_total = paginate(
-            output_positions, offset, limit
-        )
-        result.update(
-            positions_total=positions_total,
-            positions=positions_page,
-            positions_truncated=positions_truncated,
-        )
-    return enforce_budget(
-        result,
-        heavy_keys=(
-            "positions",
-            "spacing_warnings",
-            "collisions",
-            "chain_errors",
-            "parse_errors",
-            "duplicate_definitions",
-        ),
+    heavy_keys = (
+        "spacing_warnings",
+        "collisions",
+        "chain_errors",
+        "parse_errors",
+        "duplicate_definitions",
     )
+    result = enforce_budget(result, heavy_keys=heavy_keys)
+    if not include_positions or result.get("ok") is False:
+        return result
+    positions_page, positions_truncated, positions_total = paginate(output_positions, offset, limit)
+    base = result
+
+    def with_positions(n: int) -> dict:
+        trimmed = {"size_truncated": True} if n < len(positions_page) else {}
+        return {
+            **base,
+            **trimmed,
+            "positions_total": positions_total,
+            "positions_returned": n,
+            "positions": positions_page[:n],
+            "positions_truncated": positions_truncated or n < len(positions_page),
+        }
+
+    # Positions take the room the other lists leave, and keep a prefix rather than none.
+    return fit_prefix(with_positions(len(positions_page)), len(positions_page), with_positions)
 
 
 def _relative_ancestors(focus_ids: set[str], by_id: dict[str, list[dict]]) -> set[str]:

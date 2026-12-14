@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- `focus_layout(include_positions=True)` with a large page returns the positions that fit
+  the response budget, with a new `positions_returned`, instead of dropping them all.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

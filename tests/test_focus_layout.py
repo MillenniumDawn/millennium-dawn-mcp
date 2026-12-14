@@ -8,6 +8,7 @@ import json
 import math
 import sys
 import time
+from functools import partial
 from importlib.util import find_spec
 from pathlib import Path
 from typing import cast
@@ -17,11 +18,12 @@ from mcp import ClientSession
 from mcp.client.stdio import stdio_client
 from mcp.types import TextContent
 
+from md_mcp.analysis import focus_layout as focus_layout_module
 from md_mcp.analysis.focus_layout import focus_layout
 from md_mcp.analysis.scope import iter_scope_files
 from md_mcp.config import load as load_settings
 from md_mcp.indexes import FocusIndex
-from md_mcp.util.response import BUDGET_BYTES
+from md_mcp.util.response import BUDGET_BYTES, fit_prefix, mcp_result_size
 from tests.support.stdio import server_parameters
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1] / "src"
@@ -225,6 +227,19 @@ def test_limit_pages_each_list_and_reports_its_total(
         assert len(out[key]) == returned
         assert out[f"{key}_total"] == total
         assert out[f"{key}_truncated"] is (returned < total)
+
+
+def test_positions_keep_a_prefix_over_budget(tmp_path, monkeypatch):
+    rel = _write_tree(tmp_path)
+    full = focus_layout(tmp_path, None, file=rel, include_positions=True)
+    budget = mcp_result_size(full) - 1
+    monkeypatch.setattr(focus_layout_module, "fit_prefix", partial(fit_prefix, budget=budget))
+
+    out = focus_layout(tmp_path, None, file=rel, include_positions=True)
+
+    assert mcp_result_size(out) <= budget
+    assert 0 < out["positions_returned"] == len(out["positions"]) < out["positions_total"]
+    assert out["positions_truncated"] is True
 
 
 def test_collisions_truncation(tmp_path):
@@ -598,7 +613,7 @@ def test_negative_limit_empty_collisions_not_truncated(tmp_path):
     assert out["chain_errors_truncated"] is False
 
 
-def test_enforce_budget_drops_positions_when_over(tmp_path):
+def test_positions_are_trimmed_to_fit_when_over(tmp_path):
     unique = "\n".join(f"    focus = {{ id = TST_f{i:04d} x = {i} y = 0 }}" for i in range(2500))
     stacked = "\n".join(
         f"    focus = {{ id = TST_c{i:02d}{s} x = {i} y = 1 }}"
@@ -611,9 +626,10 @@ def test_enforce_budget_drops_positions_when_over(tmp_path):
     out = focus_layout(tmp_path, None, file=rel, include_positions=True, limit=10000)
 
     assert out.get("size_truncated") is True
-    assert "positions" not in out
     assert out["positions_total"] == 2520
-    assert out["positions_dropped"] == 2520
+    assert 0 < out["positions_returned"] == len(out["positions"]) < 2520
+    assert out["positions_truncated"] is True
+    assert "positions_dropped" not in out
     assert "collisions" in out
     assert "collisions_dropped" not in out
     assert out["collisions_total"] == 10

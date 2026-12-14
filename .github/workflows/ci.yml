@@ -77,20 +77,18 @@ jobs:
           # A PR's HEAD is the merge commit, so HEAD^1 is the base it diffs against.
           fetch-depth: 2
           persist-credentials: false
-      # The job stays so its required check reports, but a PR that leaves the
-      # cache, path and process code alone skips the work.
-      - name: Decide whether the portable paths changed
+      # Keep both required checks. Skip the work only for documentation PRs.
+      - name: Check for changes outside documentation
         id: scope
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
         run: |
           run=true
-          if [ "$EVENT" = pull_request ]; then
-            changed="$(git diff --name-only HEAD^1 HEAD)"
-            if ! grep -qE '^(src/md_mcp/(indexes|paradox|util)/|tests/(support/|test_index_reload\.py|test_ast_cache\.py|test_process\.py|test_find_unreferenced\.py)|src/md_mcp/config\.py|src/md_mcp/analysis/(unreferenced|refs|text_cache)\.py|pyproject\.toml|uv\.lock|\.github/workflows/ci\.yml)' <<< "$changed"; then
-              run=false
-            fi
+          if [ "$EVENT" = pull_request ] &&
+             git diff --quiet --no-renames HEAD^1 HEAD -- \
+               ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md'; then
+            run=false
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - if: steps.scope.outputs.run == 'true'

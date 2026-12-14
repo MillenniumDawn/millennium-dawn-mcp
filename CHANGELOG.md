@@ -8,6 +8,9 @@
 
 ### Fixed
 
+- Loading the on-action index no longer logs a "Duplicate key ... shadowed" warning for
+  every hook defined in more than one file (43 on Millennium Dawn). On-actions are
+  additive, and `resolve_on_action` already lists every source.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

@@ -21,6 +21,8 @@ class OnActionIndex(ParsedTxtIndex):
     primary_key = "id"
     missing_result = FILE_NOT_FOUND
     track_parse_errors = True
+    # On-actions are additive across files; resolve_on_action lists every source.
+    warn_on_duplicates = False
 
 
 class TechnologyIndex(ParsedTxtIndex):

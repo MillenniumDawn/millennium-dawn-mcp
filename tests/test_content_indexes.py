@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from md_mcp.indexes import OnActionIndex
 from md_mcp.indexes.definitions import (
     parse_country_history_file,
@@ -79,7 +81,7 @@ def test_history_indexes_keep_country_and_template_identity(tmp_path):
     assert {record["kind"] for record in result.records} == {"division_template", "oob"}
 
 
-def test_on_action_resolver_returns_all_additive_hook_sources(tmp_path):
+def test_on_action_resolver_returns_all_additive_hook_sources(tmp_path, caplog):
     root = tmp_path / "mod"
     actions = root / "common/on_actions"
     actions.mkdir(parents=True)
@@ -87,7 +89,8 @@ def test_on_action_resolver_returns_all_additive_hook_sources(tmp_path):
     (actions / "b.txt").write_text("on_actions = { on_daily = { } }", encoding="utf-8")
     index = OnActionIndex(root, tmp_path / "cache", None)
 
-    result = resolve_on_action_content_tool("on_daily", index)
+    with caplog.at_level(logging.WARNING):
+        result = resolve_on_action_content_tool("on_daily", index)
 
     assert result["ok"] is True
     assert result["sources_total"] == 2
@@ -95,3 +98,5 @@ def test_on_action_resolver_returns_all_additive_hook_sources(tmp_path):
         "common/on_actions/a.txt",
         "common/on_actions/b.txt",
     ]
+    # Additive hooks are not shadowed, so loading them is not a warning.
+    assert not [r for r in caplog.records if "Duplicate key" in r.getMessage()]

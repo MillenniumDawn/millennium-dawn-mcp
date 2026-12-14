@@ -8,6 +8,9 @@
 
 ### Fixed
 
+- Reading an `md://` resource for an unknown id returns a not-found error that names it,
+  such as `Focus 'x' not found`, instead of `Error creating resource from template`, and
+  the server no longer logs a traceback for it.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

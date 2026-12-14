@@ -15,6 +15,8 @@ from dataclasses import replace
 from functools import partial
 from typing import Any, Callable, Optional, TypeVar, cast
 
+from mcp.server.mcpserver.exceptions import ResourceError
+
 from .analysis.diff_summary import diff_summary
 from .analysis.encoding import check_encoding
 from .analysis.focus_graph import focus_graph
@@ -975,35 +977,42 @@ def build_server(settings: Settings):
 
     # ---------- resources ----------
 
+    def _read_resource(read: Callable[[], str]) -> str:
+        try:
+            return read()
+        except KeyError as exc:
+            # A stale index anchor or malformed parse; the SDK would hide the message.
+            raise ResourceError(str(exc.args[0]) if exc.args else repr(exc)) from exc
+
     @mcp.resource("md://focus/{focus_id}")
     def focus_raw(focus_id: str) -> str:
         """Raw text of the `focus = { ... }` block, preserving original formatting."""
-        return focus_resource(focus_id, settings, focus_index)
+        return _read_resource(lambda: focus_resource(focus_id, settings, focus_index))
 
     @mcp.resource("md://loc/{key}")
     def loc_raw(key: str) -> str:
         """Localised value for the given key in the default language."""
-        return loc_resource(key, settings, loc_index)
+        return _read_resource(lambda: loc_resource(key, settings, loc_index))
 
     @mcp.resource("md://sprite/{name}")
     def sprite_raw(name: str) -> str:
         """Raw text of the `spriteType = { ... }` block for the named sprite."""
-        return sprite_resource(name, settings, gfx_index)
+        return _read_resource(lambda: sprite_resource(name, settings, gfx_index))
 
     @mcp.resource("md://event/{event_id}")
     def event_raw(event_id: str) -> str:
         """Raw text of the event block for `<namespace>.<n>`."""
-        return event_resource(event_id, settings, event_index)
+        return _read_resource(lambda: event_resource(event_id, settings, event_index))
 
     @mcp.resource("md://decision/{decision_id}")
     def decision_raw(decision_id: str) -> str:
         """Raw text of the decision block."""
-        return decision_resource(decision_id, settings, decision_index)
+        return _read_resource(lambda: decision_resource(decision_id, settings, decision_index))
 
     @mcp.resource("md://idea/{idea_id}")
     def idea_raw(idea_id: str) -> str:
         """Raw text of the idea block."""
-        return idea_resource(idea_id, settings, idea_index)
+        return _read_resource(lambda: idea_resource(idea_id, settings, idea_index))
 
     return mcp
 

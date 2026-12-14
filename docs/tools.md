@@ -1404,6 +1404,10 @@ whitespace are preserved.
 | `md://loc/{key}` | The localised value (just the string, not the YAML line). |
 | `md://sprite/{name}` | The full `spriteType = { ... }` block (or variant kind). |
 
+An unknown id is a resource-not-found error (`-32602`) whose message names it, such as
+`Focus 'x' not found`. A stale index or an indexed file missing on disk is a resource
+error (`-32603`) with the reason.
+
 `{focus_id}`, `{key}`, `{name}` are path-safe — URL-encode embedded slashes or
 spaces. (HOI4 IDs by convention don't contain either.)
 

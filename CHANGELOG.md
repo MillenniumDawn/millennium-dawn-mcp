@@ -8,6 +8,9 @@
 
 ### Fixed
 
+- `parse_file(top_level_only=True)` works on files over `max_bytes`, such as the 738 KB
+  Israel focus tree, and keeps the top-level nodes that fit the response budget with
+  `top_level_total` and `top_level_truncated`.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

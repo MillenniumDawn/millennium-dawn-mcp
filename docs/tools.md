@@ -211,9 +211,12 @@ paths must resolve (after following symlinks and `..`) inside `mod_root` or
 unsupported extensions, is rejected with `ok=False`.
 
 - **`max_bytes=500_000`** (default) — files larger than this are refused with
-  a pointer to the right `resolve_*` tool. Set to `0` to disable.
-- **`top_level_only=True`** — returns only `{name, line}` per top-level node.
-  A compact orienting view for big files (e.g. an entire `focus_tree`).
+  a pointer to the right `resolve_*` tool. Set to `0` to disable. It does not
+  apply to `top_level_only`.
+- **`top_level_only=True`** — returns only `{name, line}` per top-level node,
+  with `top_level_total` and `top_level_truncated`. A compact orienting view for
+  big files (e.g. an entire `focus_tree`); a list over the response budget keeps
+  the nodes that fit.
 
 Default returns `{"ok": true, "path": ..., "size": ..., "root": <AST>}`.
 

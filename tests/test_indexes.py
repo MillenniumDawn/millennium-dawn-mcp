@@ -869,8 +869,7 @@ def test_negated_variable_invalidates_persisted_parse_error(
     assert sig is not None
     assert ScriptedEffectIndex.cache_version > 3
     payload = {"files": {}, "parse_errors": {relpath: "Invalid token"}}
-    # The live cache is v<current>/scripted_effect-parser326. Main's unversioned
-    # file at that version, and either historical name at v3, must be ignored.
+    # Ignore the unversioned file at the current version and both historical names at v3.
     stale = IndexCache(cache_dir, "scripted_effect", ScriptedEffectIndex.cache_version)
     stale.save_manifest({relpath: sig})
     stale.save_data(payload)

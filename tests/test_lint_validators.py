@@ -1469,6 +1469,8 @@ def test_lint_validators_counts_only(tmp_path):
 
 def test_lint_tick_spot_check_is_explicit_only_and_aggregates_counts(tmp_path, monkeypatch):
     init_repo(tmp_path)
+    (tmp_path / "events").mkdir()
+    (tmp_path / "events/a.txt").touch()
     findings = [
         {"severity": "high", "file": "events/a.txt", "line": 3, "message": "danger"},
         {"severity": "low", "file": "events/a.txt", "line": 8, "message": "note"},

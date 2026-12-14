@@ -24,7 +24,7 @@ from ..content_registry import (
 )
 from ..util.line_numbers import line_and_column, line_starts
 from ..util.pathing import roots_for
-from ..util.response import enforce_budget
+from ..util.response import enforce_budget, fit_prefix
 from .text_cache import read_text
 
 logger = logging.getLogger(__name__)
@@ -87,6 +87,7 @@ def find_references(
             "error": f"Unknown kind '{kind}'. Use one of: {sorted([*_PATTERNS, *KIND_ALIASES])}",
         }
 
+    limit, offset = max(0, limit), max(0, offset)
     pattern = _PATTERNS[canonical](target)
     exts = _EXTENSIONS.get(canonical, (".txt",))
     scan_dirs = _SCAN_DIRS[canonical]
@@ -143,8 +144,14 @@ def find_references(
                             continue
                         if starts is None:
                             starts = line_starts(text)
-                        line, col = line_and_column(m.start(), starts)
-                        snippet = _line_at(text, m.start()).strip()[:snippet_chars]
+                        pos = m.start()
+                        # A multiline block's opening line often doesn't name the target.
+                        if canonical in {"trait", "character", "idea"} and m.lastindex:
+                            site = m.start(m.lastindex)
+                            if text.find("\n", pos, site) != -1:
+                                pos = site
+                        line, col = line_and_column(pos, starts)
+                        snippet = _line_at(text, pos).strip()[:snippet_chars]
                         matches.append(
                             {
                                 "file": rel,
@@ -163,37 +170,53 @@ def find_references(
             for f, n in sorted(file_hits.items(), key=lambda kv: (-kv[1], kv[0]))
         ]
         total = len(files_list)
-        sliced = files_list[offset : offset + limit]
-        return enforce_budget(
-            {
+        files_page_items = files_list[offset : offset + limit]
+
+        def files_page(n: int) -> dict:
+            return {
                 "ok": True,
                 "kind": kind,
                 "target": target,
                 "mode": "files_only",
                 "total_files": total,
-                "files_returned": len(sliced),
-                "truncated": (offset + limit) < total,
+                "files_returned": n,
+                "truncated": offset + n < total,
                 "scan_truncated": scan_truncated,
-                "files": sliced,
-            },
-            heavy_keys=("files",),
+                "files": files_page_items[:n],
+            }
+
+        count = len(files_page_items)
+        return enforce_budget(
+            fit_prefix(files_page(count), count, files_page), heavy_keys=("files",)
         )
 
     total = len(matches)
     sliced = matches[offset : offset + limit]
-    return enforce_budget(
-        {
+
+    def page(n: int) -> dict:
+        return {
             "ok": True,
             "kind": kind,
             "target": target,
             "total": total,
-            "returned": len(sliced),
-            "truncated": (offset + limit) < total,
+            "returned": n,
+            "truncated": offset + n < total,
             "scan_truncated": scan_truncated,
-            "matches": sliced,
-        },
-        heavy_keys=("matches",),
-    )
+            "matches": sliced[:n],
+        }
+
+    fitted = fit_prefix(page(len(sliced)), len(sliced), page)
+    if sliced and not fitted["matches"]:
+        # A long first line must not trap the caller at the same offset.
+        first = sliced[0]
+        snippet = first["snippet"]
+
+        def clipped(n: int) -> dict:
+            match = {**first, "snippet": snippet[:n], "snippet_truncated": True}
+            return {**page(1), "matches": [match], "size_truncated": True}
+
+        fitted = fit_prefix(clipped(len(snippet)), len(snippet), clipped)
+    return enforce_budget(fitted)
 
 
 _SCRIPT_TOKEN_RE = re.compile(r'(?P<comment>\#.*)|(?P<string>"(?:\\.|[^"\\])*")')

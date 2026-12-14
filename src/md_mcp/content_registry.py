@@ -393,7 +393,8 @@ def _scripted_gui_pattern(target: str) -> re.Pattern:
 
 def _idea_pattern(target: str) -> re.Pattern:
     return re.compile(
-        r"\b(?:has_idea|add_ideas|remove_ideas|swap_ideas|add_timed_idea)\s*=\s*"
+        # Match each swap operand directly so the two sites cannot consume each other.
+        r"\b(?:has_idea|add_ideas?|remove_ideas?|swap_ideas|add_timed_idea)\s*=\s*"
         + r"(?:"
         + _identifier(target)
         + r"|\{\s*(?:[^{}]*\s)?(?:idea|add)\s*=\s*"
@@ -467,7 +468,8 @@ def _country_tag_pattern(target: str) -> re.Pattern:
 def _character_pattern(target: str) -> re.Pattern:
     return re.compile(
         r"\b(?:character|has_character|create_character|remove_character|"
-        r"modify_character|set_character)\s*=\s*(?:"
+        r"modify_character|set_character|recruit_character|retire_character|"
+        r"promote_character|is_character)\s*=\s*(?:"
         + _identifier(target)
         + r"|\{\s*character\s*=\s*"
         + _identifier(target)
@@ -477,11 +479,17 @@ def _character_pattern(target: str) -> re.Pattern:
 
 def _trait_pattern(target: str) -> re.Pattern:
     return re.compile(
-        r"\b(?:trait|has_trait|add_trait|remove_trait|remove_leader_trait)\s*=\s*(?:"
+        r"\b(?:trait|has_trait|add_trait|remove_trait|remove_leader_trait"
+        r"|add_country_leader_trait|remove_country_leader_trait|has_country_leader_with_trait"
+        r"|add_unit_leader_trait|remove_unit_leader_trait)\s*=\s*(?:"
         + _identifier(target)
         + r"|\{\s*trait\s*=\s*"
         + _identifier(target)
         + r")"
+        # Character roles and leader effects list traits as `traits = { a b }`.
+        + r'|\btraits\s*=\s*\{(?:\s++|#[^\n]*+|"[^"\n]*"|[^\s{}#"=]++)*?'
+        + _identifier(target)
+        + r"(?!\s*=)"
     )
 
 
@@ -557,6 +565,11 @@ _REFERENCE_DIRS = {
         "common/scripted_effects",
         "common/scripted_triggers",
         "common/ideas",
+        "common/on_actions",
+        "common/scripted_guis",
+        "common/bop",
+        "common/special_projects/projects",
+        "common/military_industrial_organization/organizations",
         "history/countries",
     ],
     "flag": [
@@ -605,6 +618,7 @@ _REFERENCE_DIRS = {
     ],
     "character": [
         "common/characters",
+        "common/on_actions",
         "common/national_focus",
         "events",
         "common/decisions",
@@ -614,6 +628,13 @@ _REFERENCE_DIRS = {
         "history/units",
     ],
     "trait": [
+        "common/decisions",
+        "common/on_actions",
+        "common/ai_strategy",
+        "common/doctrines",
+        "common/scripted_guis",
+        "common/scripted_localisation",
+        "history/countries",
         "common/country_leader",
         "common/unit_leader",
         "common/characters",
@@ -671,9 +692,27 @@ AUDIT_NODE_SETS = {
             "remove_character",
             "modify_character",
             "set_character",
+            "recruit_character",
+            "retire_character",
+            "promote_character",
+            "is_character",
         }
     ),
-    "trait": frozenset({"trait", "has_trait", "add_trait", "remove_trait", "remove_leader_trait"}),
+    "trait": frozenset(
+        {
+            "trait",
+            "has_trait",
+            "add_trait",
+            "remove_trait",
+            "remove_leader_trait",
+            "add_country_leader_trait",
+            "remove_country_leader_trait",
+            "has_country_leader_with_trait",
+            "add_unit_leader_trait",
+            "remove_unit_leader_trait",
+            "traits",
+        }
+    ),
     "scope_keywords": frozenset({"ROOT", "FROM", "PREV", "THIS", "OWNER", "CONTROLLER"}),
     "dotted_scope_prefixes": ("var:", "event_target:"),
     "focus_definitions": frozenset({"focus", "shared_focus", "joint_focus"}),

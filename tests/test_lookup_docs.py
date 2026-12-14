@@ -208,6 +208,19 @@ def test_lookup_docs_budget_drops_oversized_definition(fake_mod_root, cache_dir)
     assert len(json.dumps(out, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
 
 
+def test_lookup_docs_large_limit_keeps_the_entries_that_fit(fake_mod_root, cache_dir) -> None:
+    body = "".join(f"## effect_{n}\nx\n\n" for n in range(1_500))
+    _write_docs(fake_mod_root, "effect", f"# Effects\n\n{body}")
+
+    out = lookup_docs_tool(in_process_settings(fake_mod_root, cache_dir), "effect", limit=100_000)
+
+    assert out["ok"] is True
+    assert 0 < out["returned"] == len(out["entries"]) < out["total"] == 1_500
+    assert out["truncated"] is True
+    assert out["size_truncated"] is True
+    assert mcp_result_size(out) <= BUDGET_BYTES
+
+
 def test_lookup_docs_huge_entry_content_window_reassembles(fake_mod_root, cache_dir) -> None:
     """issue #168: sequential character windows reconstruct a single huge line exactly."""
     original = "x" * 110_000  # one huge line: line-only clipping would be useless here

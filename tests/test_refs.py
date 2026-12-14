@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 import pytest
 
+from md_mcp.analysis import refs as refs_module
 from md_mcp.analysis.refs import (
     _character_pattern,
     _country_tag_pattern,
@@ -22,6 +24,7 @@ from md_mcp.analysis.refs import (
     find_references,
 )
 from md_mcp.paradox.schema import EVENT_KINDS
+from md_mcp.util.response import enforce_budget, fit_prefix, mcp_result_size
 
 
 def test_event_pattern_matches_every_canonical_event_kind():
@@ -48,6 +51,76 @@ def test_variable_pattern_matches_explicit_short_and_scoped_references():
     assert scoped_pattern.search('check_variable = { var = "ROOT.temp_opinion" }') is not None
     assert scoped_pattern.search('check_variable = { var = "THIS.temp_opinion" }') is None
     assert pattern.search("var = temp_opinion_extra") is None
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "recruit_character = TST_person",
+        "retire_character = TST_person",
+        "promote_character = TST_person",
+        "promote_character = { character = TST_person ideology = liberalism }",
+        "is_character = TST_person",
+    ],
+)
+def test_character_pattern_matches_recruit_retire_promote_and_is(reference):
+    assert _character_pattern("TST_person").search(reference)
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "add_country_leader_trait = TST_trait",
+        "remove_country_leader_trait = TST_trait",
+        "has_country_leader_with_trait = TST_trait",
+        "add_unit_leader_trait = TST_trait",
+        "remove_unit_leader_trait = TST_trait",
+        "traits = { TST_other TST_trait }",
+        "traits = {\n\tTST_other\n\tTST_trait\n}",
+    ],
+)
+def test_trait_pattern_matches_leader_trait_effects_and_trait_lists(reference):
+    assert _trait_pattern("TST_trait").search(reference)
+
+
+def test_trait_pattern_ignores_other_blocks_and_longer_names():
+    pattern = _trait_pattern("TST_trait")
+    assert pattern.search("portraits = { TST_trait }") is None
+    assert pattern.search("traits = { TST_trait_two }") is None
+    assert pattern.search("traits = { } other = { TST_trait }") is None
+    assert pattern.search("traits = { TST_trait = { } }") is None
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "swap_ideas = { remove_idea = TST_old add_idea = TST_idea }",
+        "swap_ideas = { remove_idea = TST_idea add_idea = TST_new }",
+    ],
+)
+def test_idea_pattern_matches_both_sides_of_swap_ideas(reference):
+    assert _idea_pattern("TST_idea").search(reference)
+
+
+@pytest.mark.parametrize(
+    ("kind", "directory", "script"),
+    [
+        ("trait", "common/decisions", "has_country_leader_with_trait = TST_target"),
+        ("trait", "history/countries", "traits = {\n# TST_target\nTST_target\n}"),
+        ("character", "common/on_actions", "retire_character = TST_target"),
+        ("idea", "common/scripted_guis", "swap_ideas = {\nadd_idea = TST_target\n}"),
+        ("idea", "common/on_actions", "swap_ideas = {\nremove_idea = TST_target\n}"),
+    ],
+)
+def test_reference_sites_point_to_active_ids(fake_mod_root, kind, directory, script):
+    path = fake_mod_root / directory / "new.txt"
+    path.write_text(script, encoding="utf-8")
+
+    result = find_references(fake_mod_root, kind, "TST_target")
+
+    (site,) = result["matches"]
+    assert site["line"] == script[: script.rindex("TST_target")].count("\n") + 1
+    assert "TST_target" in site["snippet"]
 
 
 def test_focus_and_idea_patterns_require_complete_dotted_identifiers():
@@ -135,6 +208,19 @@ def test_find_references_judges_the_target_not_tokens_before_it(
     path.write_text(text, encoding="utf-8")
 
     assert find_references(fake_mod_root, kind, target)["total"] == expected
+
+
+def test_swap_idea_matches_are_not_consumed_by_comments_or_each_other(fake_mod_root):
+    path = fake_mod_root / "events" / "swap.txt"
+    path.write_text(
+        "swap_ideas = {\n"
+        "  remove_idea = TST_reset\n"
+        "  add_idea = TST_reset\n"
+        "  # add_idea = TST_reset\n"
+        "}\n"
+    )
+    hits = find_references(fake_mod_root, "idea", "TST_reset")
+    assert [m["line"] for m in hits["matches"]] == [2, 3]
 
 
 def test_find_variable_references_match_quoted_scoped_values_only_in_code(fake_mod_root):
@@ -256,6 +342,40 @@ def test_find_references_respects_limit(fake_mod_root):
     assert r["returned"] == 1
     assert r["truncated"] is True
     assert r["total"] >= 2
+
+
+@pytest.mark.parametrize(
+    ("files_only", "list_key", "count_key", "total_key"),
+    [(False, "matches", "returned", "total"), (True, "files", "files_returned", "total_files")],
+)
+def test_find_references_keeps_a_prefix_over_budget(
+    fake_mod_root, monkeypatch, files_only, list_key, count_key, total_key
+):
+    budget = 700
+    monkeypatch.setattr(refs_module, "fit_prefix", partial(fit_prefix, budget=budget))
+    monkeypatch.setattr(refs_module, "enforce_budget", partial(enforce_budget, budget=budget))
+
+    r = find_references(fake_mod_root, "loc", "TST_root", limit=1000, files_only=files_only)
+
+    assert mcp_result_size(r) <= budget
+    assert f"{list_key}_dropped" not in r
+    assert r[count_key] == len(r[list_key]) > 0
+    assert r[count_key] < r[total_key]
+    assert r["truncated"] is True
+
+
+def test_oversized_first_snippet_does_not_stall_pagination(fake_mod_root):
+    path = fake_mod_root / "events" / "long.txt"
+    path.write_text("focus = TST_long # " + "x" * 100_000 + "\nfocus = TST_long\n")
+    first = find_references(fake_mod_root, "focus", "TST_long", snippet_chars=100_000)
+    assert first["returned"] == 1
+    assert first["matches"][0]["snippet_truncated"] is True
+    assert first["truncated"] is True
+    assert mcp_result_size(first) <= 100_000
+    last = find_references(fake_mod_root, "focus", "TST_long", offset=first["returned"])
+    assert last["returned"] == 1
+    assert last["matches"][0]["line"] == 2
+    assert not last["truncated"]
 
 
 def test_find_references_offset_paginates(fake_mod_root):

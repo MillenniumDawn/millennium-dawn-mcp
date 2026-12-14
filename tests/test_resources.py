@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 import pytest
+from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError
 
 from md_mcp.config import Settings
 from md_mcp.indexes import (
@@ -575,7 +576,7 @@ def test_resource_reports_an_id_the_index_lacks(tmp_path, kind):
     settings = mod_settings(tmp_path, tmp_path / ".cache")
     index = KINDS[kind].index(tmp_path, settings.cache_dir)
 
-    with pytest.raises(KeyError, match="'TST_absent' not found"):
+    with pytest.raises(ResourceNotFoundError, match="'TST_absent' not found"):
         KINDS[kind].resource("TST_absent", settings, index)
 
 
@@ -584,7 +585,7 @@ def test_resource_reports_an_indexed_file_missing_on_disk(tmp_path, kind):
     settings = mod_settings(tmp_path, tmp_path / ".cache")
     index = _FakeIndex({"file": "common/gone.txt", "line": 1})
 
-    with pytest.raises(FileNotFoundError, match=r"common/gone\.txt"):
+    with pytest.raises(ResourceError, match=r"common/gone\.txt"):
         KINDS[kind].resource("TST_gone", settings, index)
 
 
@@ -593,7 +594,7 @@ def test_loc_resource_returns_the_value_or_reports_a_missing_key(fake_mod_root, 
     index = LocalisationIndex(fake_mod_root, cache_dir)
 
     assert loc_resource("TST_root", settings, index) == "The Root Focus"
-    with pytest.raises(KeyError, match="'TST_absent' not found"):
+    with pytest.raises(ResourceNotFoundError, match="'TST_absent' not found"):
         loc_resource("TST_absent", settings, index)
 
 

@@ -8,6 +8,20 @@
 
 ### Fixed
 
+- `focus_graph`, `focus_layout` positions, `find_references` and `lookup_docs`
+  keep the part of a large page that fits the response budget. Dropped lists no
+  longer count as returned. A long first snippet no longer stalls pagination.
+- `check_encoding` and `lint` report missing files and fail if none exist.
+  `focus_layout` and `check_refs` count only files they parsed and report an
+  error if they could not parse any of the requested files.
+- `find_references` and `check_refs` recognize character recruitment, retirement,
+  promotion, `is_character`, leader trait effects and trait lists. Idea searches
+  find both sides of `swap_ideas`.
+- `parse_file(top_level_only=True)` lists nodes even above the full AST size
+  limit. `list_country_content` rejects unknown `include` categories.
+- Name-based resolvers report shadowed definitions. Additive on-actions keep
+  their source list without logging duplicate warnings. `md://` errors name
+  the missing ID or explain why the indexed definition could not be read.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

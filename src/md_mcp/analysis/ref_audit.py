@@ -195,9 +195,11 @@ def check_refs(
     focus_defs: list[dict] = []  # focus ids defined in scope, for loc coverage
     focus_icons: list[dict] = []
 
+    files_read = 0
     for parsed in iter_scope_files(
         scope_files, mod_root, vanilla_path, parse_errors, submod_root=submod_root
     ):
+        files_read += 1
         starts = line_starts(parsed.text)
         _walk(
             parsed.root,
@@ -210,6 +212,17 @@ def check_refs(
             referrer=None,
             symbol_ref_nodes=symbol_ref_nodes,
             scripted_calls=scripted_calls,
+        )
+    if scope_files and not files_read:
+        return enforce_budget(
+            {
+                "ok": False,
+                "error": "None of the scope files could be read.",
+                "files_scanned": 0,
+                "files_truncated": files_truncated,
+                "parse_errors": parse_errors,
+            },
+            heavy_keys=("parse_errors",),
         )
 
     if "loc" in selected_set:
@@ -315,7 +328,7 @@ def check_refs(
     result: dict = {
         "ok": True,
         "scope": {"tag": tag.upper()} if tag and not files else {"files": len(scope_files)},
-        "files_scanned": len(scope_files),
+        "files_scanned": files_read,
         "files_truncated": files_truncated,
         "kinds_checked": selected,
         "not_checked": [
@@ -356,9 +369,17 @@ def check_refs(
         if not counts_only:
             result["duplicate_icons"] = page
 
-    return enforce_budget(
+    output = enforce_budget(
         result, heavy_keys=("duplicate_icons", "unresolved", "parse_errors", "index_errors")
     )
+    if "duplicate_icons_dropped" in output:
+        output["returned_duplicate_icons"] = 0
+    if "unresolved_dropped" in output:
+        output.update(returned=0, truncated=True)
+    return output
+
+
+_SCIENTIST_BLOCKS = frozenset({"scientist", "generate_scientist_character"})
 
 
 def _walk(
@@ -456,8 +477,16 @@ def _walk(
                         ref = _symbol_or_str(_child_get(child, "tag")) or _symbol_or_str(
                             _child_get(child, "original_tag")
                         )
-                    elif kind in {"character", "trait"}:
-                        ref = _symbol_or_str(_child_get(child, kind))
+                    elif kind == "trait" and name == "traits":
+                        # Scientist traits live in common/scientist_traits, outside the index.
+                        if node.name in _SCIENTIST_BLOCKS:
+                            continue
+                        refs.extend(
+                            _ref(kind, item.name.strip('"'), name, relpath, item, starts, ctx)
+                            for item in child.children()
+                            if item.name and item.value is None
+                        )
+                    # Recursion below visits nested character = and trait = sites once.
                     elif kind == "dynamic_modifier":
                         ref = _symbol_or_str(_child_get(child, "modifier"))
                     elif kind == "technology":

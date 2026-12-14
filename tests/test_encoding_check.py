@@ -59,7 +59,9 @@ def test_check_encoding_budget_guard_drops_oversized_page(fake_mod_root):
 
     assert result["ok"] is True
     assert result["total"] == 2_000
-    assert result["returned"] == 2_000
+    assert result["violations_dropped"] == 2_000
+    assert result["returned"] == 0
+    assert result["truncated"] is True
     assert result["size_truncated"] is True
     assert "violations" not in result
     assert len(json.dumps(result).encode("utf-8")) <= BUDGET_BYTES
@@ -138,3 +140,45 @@ def test_check_encoding_skips_a_listed_file_that_is_missing(fake_mod_root):
     result = check_encoding(fake_mod_root, files=files)
 
     assert [v["file"] for v in result["violations"]] == ["common/national_focus/test.txt"]
+
+
+def test_check_encoding_reports_missing_requested_files(fake_mod_root):
+    out = check_encoding(
+        fake_mod_root, files=["common/national_focus/test.txt", "common/national_focus/typo.txt"]
+    )
+
+    assert out["ok"] is True
+    assert out["checked"] == 1
+    assert out["missing"] == ["common/national_focus/typo.txt"]
+
+
+def test_check_encoding_does_not_count_directories_or_external_files(fake_mod_root):
+    outside = fake_mod_root.parent / "other.txt"
+    outside.write_text("outside")
+    out = check_encoding(fake_mod_root, files=["events", "../other.txt"])
+    assert out["ok"] is False
+    assert out["missing"] == ["events", "../other.txt"]
+
+
+def test_empty_file_list_does_not_scan_the_whole_mod(fake_mod_root):
+    assert check_encoding(fake_mod_root, files=[])["checked"] == 0
+
+
+def test_check_encoding_reports_unreadable_files(fake_mod_root, monkeypatch):
+    path = "events/test_events.txt"
+
+    def denied(*args, **kwargs):
+        raise PermissionError("cannot read")
+
+    monkeypatch.setattr("md_mcp.analysis.encoding.open", denied, raising=False)
+    out = check_encoding(fake_mod_root, files=[path])
+    assert not out["ok"]
+    assert out["checked"] == 0
+    assert out["unreadable"] == [path]
+
+
+def test_check_encoding_fails_when_no_requested_file_exists(fake_mod_root):
+    out = check_encoding(fake_mod_root, files=["typo.txt"])
+
+    assert out["ok"] is False
+    assert out["missing"] == ["typo.txt"]

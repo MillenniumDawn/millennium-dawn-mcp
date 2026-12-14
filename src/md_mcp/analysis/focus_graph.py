@@ -38,7 +38,7 @@ from typing import Optional, Sequence
 
 from ..indexes import FocusIndex
 from ..paradox.schema import extract_focus_records
-from ..util.response import enforce_budget, paginate
+from ..util.response import enforce_budget, fit_prefix, paginate
 from .scope import iter_scope_files
 
 _VALID_DETAIL = ("summary", "ids", "full", "paths")
@@ -165,8 +165,8 @@ def focus_graph(
     # Pagination for ids/full tiers.
     nodes_total = len(visible_nodes)
     edges_total = len(visible_edges)
-    nodes_slice = visible_nodes[:node_limit] if include_nodes else []
-    edges_slice = visible_edges[:edge_limit] if include_edges else []
+    nodes_slice = visible_nodes[: max(node_limit, 0)] if include_nodes else []
+    edges_slice = visible_edges[: max(edge_limit, 0)] if include_edges else []
 
     if detail == "ids":
         result["nodes"] = [
@@ -176,14 +176,36 @@ def focus_graph(
     else:  # full
         result["nodes"] = nodes_slice
 
-    result["edges"] = edges_slice
+    # Fit nodes first, then spend any remaining space on edges.
     result["nodes_returned"] = len(nodes_slice)
-    result["edges_returned"] = len(edges_slice)
-    result["nodes_truncated"] = include_nodes and nodes_total > node_limit
-    result["edges_truncated"] = include_edges and edges_total > edge_limit
+    result["nodes_truncated"] = include_nodes and nodes_total > len(nodes_slice)
+    result.update(edges=[], edges_returned=0, edges_truncated=include_edges and edges_total > 0)
+    result = _fit_list(result, "nodes")
+    result.update(
+        edges=edges_slice,
+        edges_returned=len(edges_slice),
+        edges_truncated=include_edges and edges_total > len(edges_slice),
+    )
+    result = _fit_list(result, "edges")
+    return enforce_budget(
+        result, heavy_keys=("edges", "nodes", "dangling_prereqs", "cycles", "roots")
+    )
 
-    # Heavy-key drop order: full nodes (largest) before edges, then both.
-    return enforce_budget(result, heavy_keys=("nodes", "edges", "cycles"))
+
+def _fit_list(result: dict, key: str) -> dict:
+    """Keep the longest prefix of `result[key]` that fits the budget, with counters to match."""
+    items = result[key]
+    truncated_key = f"{key}_truncated"
+
+    def build(n: int) -> dict:
+        return {
+            **result,
+            key: items[:n],
+            f"{key}_returned": n,
+            truncated_key: result[truncated_key] or n < len(items),
+        }
+
+    return fit_prefix(result, len(items), build)
 
 
 def _read_cost(c) -> tuple[float, bool]:

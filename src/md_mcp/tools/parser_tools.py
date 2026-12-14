@@ -21,7 +21,7 @@ from ..paradox.schema import to_json_with_lines
 from ..util.encoding import read_text
 from ..util.line_numbers import line_starts, pos_to_line
 from ..util.pathing import PathAccessError, is_under_vanilla, roots_for, validate_user_path
-from ..util.response import enforce_budget
+from ..util.response import enforce_budget, fit_prefix
 
 _DEFAULT_MAX_BYTES = 500_000
 _ALLOWED_EXTENSIONS = frozenset({".txt", ".gfx"})
@@ -45,9 +45,10 @@ def parse_file_tool(
 
     Args:
       max_bytes       — refuse files larger than this (returns ok=False with hint).
-                        Set to 0 to disable the guard.
+                        Set to 0 to disable the guard. Not applied to top_level_only.
       top_level_only  — return only the kind/name of each top-level node (no children),
-                        a compact map for orienting in a large file.
+                        a compact map for orienting in a large file. Keeps the
+                        nodes that fit the budget, with top_level_total/_truncated.
     """
     try:
         resolved = _resolve_path(path, mod_root, vanilla_path, submod_root)
@@ -59,7 +60,8 @@ def parse_file_tool(
     except OSError as e:
         return {"ok": False, "error": f"Could not stat {resolved}: {e}"}
 
-    if max_bytes and size > max_bytes:
+    # The top-level map is the compact view for large files, so it skips the size guard.
+    if max_bytes and size > max_bytes and not top_level_only:
         return {
             "ok": False,
             "error": (
@@ -95,10 +97,18 @@ def parse_file_tool(
                     "line": pos_to_line(start, starts),
                 }
             )
-        return enforce_budget(
-            {"ok": True, "path": str(resolved), "size": size, "top_level": top},
-            heavy_keys=("top_level",),
-        )
+
+        def page(n: int) -> dict:
+            return {
+                "ok": True,
+                "path": str(resolved),
+                "size": size,
+                "top_level_total": len(top),
+                "top_level_truncated": n < len(top),
+                "top_level": top[:n],
+            }
+
+        return enforce_budget(fit_prefix(page(len(top)), len(top), page), heavy_keys=("top_level",))
 
     return enforce_budget(
         {

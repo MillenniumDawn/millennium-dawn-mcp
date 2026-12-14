@@ -66,6 +66,49 @@ def test_focus_graph_stdio_result_uses_sdk_serialization_budget(real_mod_root, t
     assert len(actual) <= BUDGET_BYTES
 
 
+@pytest.mark.integration
+def test_large_pages_keep_usable_results_over_stdio(real_mod_root, tmp_path) -> None:
+    async def probe():
+        async with (
+            stdio_client(server_parameters(real_mod_root, tmp_path / "cache")) as (read, write),
+            ClientSession(read, write, read_timeout_seconds=600.0) as session,
+        ):
+            await session.initialize()
+
+            async def call(name, **args):
+                result = await session.call_tool(name, args)
+                payload = tool_payload(result)
+                assert payload["ok"]
+                actual = result.model_dump_json(by_alias=True, exclude_unset=True).encode()
+                assert len(actual) <= BUDGET_BYTES
+                assert mcp_result_size(payload) <= BUDGET_BYTES
+                return payload
+
+            for detail in ("ids", "full"):
+                graph = await call("focus_graph", tag="ISR", detail=detail)
+                assert graph["nodes_returned"] == len(graph["nodes"]) > 0
+                assert graph["edges_returned"] == len(graph["edges"])
+                assert graph["edges_truncated"]
+            layout = await call("focus_layout", tag="SOV", include_positions=True, limit=100_000)
+            assert (
+                0
+                < layout["positions_returned"]
+                == len(layout["positions"])
+                < layout["positions_total"]
+            )
+            for tool, key, args in (
+                ("lookup_docs", "entries", {"kind": "modifier"}),
+                ("find_references", "matches", {"kind": "loc", "target": "TT_IF_THEY_ACCEPT"}),
+            ):
+                first = await call(tool, limit=100_000, **args)
+                assert first["truncated"] and first["returned"] == len(first[key]) > 0
+                second = await call(tool, limit=100_000, offset=first["returned"], **args)
+                assert second["returned"] == len(second[key]) > 0
+                assert first[key][0] != second[key][0]
+
+    asyncio.run(probe())
+
+
 @pytest.mark.parametrize("item_count", [90, 145])
 def test_structured_stdio_result_matches_sdk_budget_estimator(item_count: int) -> None:
     parameters = StdioServerParameters(

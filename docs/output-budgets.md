@@ -22,17 +22,20 @@ Before optimisation, `focus_graph("ISR")` returned:
 - **17,492 lines**
 - 667 nodes + 1,081 edges, each with full metadata
 
-After optimisation, the **same call** returns:
+With Millennium Dawn at `ae96f855128`, ISR has 667 nodes and 1,106 edges.
+With default limits, the SDK budget estimate for each tier is:
 
 | `detail` | Bytes | Notes |
 |---|---|---|
-| `summary` *(default)* | **1,243** | Counts, roots, cycles, dangling, 20 sample IDs |
-| `ids` | 71,176 | Adds `{id, line, kind, file}` per node + edges |
-| `full` | 99,302 | Full per-node metadata, capped at `node_limit=100` |
+| `summary` *(default)* | **2,618** | Counts, roots, cycles, dangling, 20 sample IDs |
+| `ids` | 99,877 | 100 nodes (`id`, `line`, `kind`, `file`) and 349 edges |
+| `full` | 99,918 | Full per-node metadata, capped at `node_limit=100`; edges trimmed to fit (44) |
 
-The default-case improvement is 99.7%. The agent picks the right tier by
-escalating: `summary` → `ids` (with `focus_ids=[...]` if a subset is enough)
-→ `full`.
+When the `ids` or `full` page is over budget, edges are trimmed first, then nodes, and
+`edges_returned`/`nodes_returned` report what was kept.
+
+Start with `summary`, then request `ids` or `full`. Use `focus_ids=[...]` to
+pin a subset, or `include_nodes=False` to leave more room for edges.
 
 ## The pattern (apply to every list-returning tool)
 
@@ -88,22 +91,21 @@ return {"total": total, "returned": len(sliced), "truncated": truncated, "matche
 
 If the SDK-serialized MCP result exceeds `budget`, drop keys from `heavy_keys`
 (in order) until it fits. Each dropped key gets a `<key>_dropped: <original_count>`
-sibling and the result is tagged `size_truncated=True`.
-Wrappers with pagination metadata should update `returned` and `truncated` after
+sibling and the result is tagged `size_truncated=True`. If the result has
+`<key>_returned` or `<key>_truncated`, they become `0` and `True`.
+Wrappers with other pagination metadata should update `returned` and `truncated` after
 a payload is dropped, then check the corrected response against the same budget.
 
 ```python
 return enforce_budget(
     {"ok": True, "nodes": all_nodes, "edges": all_edges, "cycles": cycles, ...},
-    heavy_keys=("nodes", "edges", "cycles"),
+    heavy_keys=("edges", "nodes", "dangling_prereqs", "cycles", "roots"),
 )
 ```
 
-The drop order matters: list *largest* first (so we shed the most byte budget
-per drop) but consider how useful each key is to the caller. For `focus_graph`
-we drop `nodes` first (they're the heaviest and the caller can always re-call
-with `focus_ids=` to pin a subset), then `edges`, then `cycles` last because
-cycles are small and load-bearing for review.
+Use `fit_prefix` before `enforce_budget` to keep the longest page that fits,
+including its updated counters. For `focus_graph`, reserve space for the summary,
+fit the nodes, then use the remaining space for edges.
 
 ## Detail tiers
 
@@ -123,7 +125,7 @@ def my_tool(target, *, detail: str = "summary") -> dict:
 Tiers used in this codebase:
 
 - **`summary`** — counts, top-level shape, a few sample IDs. <5 KB.
-- **`ids`** — adds id/line/file/kind per item. 20–80 KB.
+- **`ids`** — adds id/line/file/kind per item.
 - **`full`** — every parsed field. Always paginated.
 
 For `list_country_content` the equivalent is `include`: counts by default,

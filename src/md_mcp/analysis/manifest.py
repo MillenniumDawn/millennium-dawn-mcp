@@ -73,6 +73,15 @@ def list_country_content(
                            all categories. Default = counts-only for everything.
       limit_per_category — when a category is included, cap its list at this many entries.
     """
+    unknown = [c for c in include or () if c not in _ALL_CATEGORIES and c not in ("*", "all")]
+    if unknown:
+        return enforce_budget(
+            {
+                "ok": False,
+                "error": f"Unknown include categories: {unknown!r:.500}. "
+                f"Use '*' or any of: {list(_ALL_CATEGORIES)}",
+            }
+        )
     tag_upper = tag.upper()
     prefix = tag_upper + "_"
     wanted_full = _resolve_include(include)
@@ -175,7 +184,7 @@ def _resolve_include(include: Optional[Sequence[str]]) -> set[str]:
         return set()
     if "*" in include or "all" in include:
         return set(_ALL_CATEGORIES)
-    return {c for c in include if c in _ALL_CATEGORIES}
+    return set(include)
 
 
 def _ids_for_tag(index, tag_upper: str) -> list[str]:

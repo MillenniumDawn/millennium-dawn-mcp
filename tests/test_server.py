@@ -14,6 +14,7 @@ import time
 from typing import Any, cast
 
 import pytest
+from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError
 
 from md_mcp import server as server_module
 from md_mcp.config import Settings
@@ -646,6 +647,21 @@ def test_resource_round_trips(shared_server, uri, fragment):
 
     text = contents[0].content if hasattr(contents[0], "content") else str(contents[0])
     assert fragment in text
+
+
+def test_resource_reports_a_parse_failure_after_indexing(server, fake_mod_root, monkeypatch):
+    uri = "md://focus/TST_root"
+    asyncio.run(server.read_resource(uri))
+    monkeypatch.setattr("md_mcp.indexes.base.StaleCheck.should_check", lambda self: False)
+    (fake_mod_root / "common/national_focus/test.txt").write_text("focus_tree = {")
+    with pytest.raises(ResourceError, match=r"parse 'TST_root'.*Expect"):
+        asyncio.run(server.read_resource(uri))
+
+
+@pytest.mark.parametrize("uri", ["md://focus/missing", "md://loc/missing", "md://idea/missing"])
+def test_resource_miss_names_the_missing_id(shared_server, uri):
+    with pytest.raises(ResourceNotFoundError, match="'missing' not found"):
+        asyncio.run(shared_server.read_resource(uri))
 
 
 @pytest.mark.parametrize(

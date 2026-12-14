@@ -12,7 +12,7 @@ import pytest
 from md_mcp.indexes import base as base_mod
 from md_mcp.util.process import run_in_group
 from tests.support.index_worker import make_index, snapshot
-from tests.support.indexes import force_refresh, spy_parse, write_stepped
+from tests.support.indexes import force_refresh, spy_parse, write_loc, write_stepped
 from tests.support.mod import make_mod_root
 
 REPO = Path(__file__).resolve().parents[1]
@@ -63,6 +63,7 @@ def test_warm_edits_and_real_reload_match_scratch_with_parse_and_write_counts(
         write_stepped(root / "common/national_focus/broken.txt", "focus_tree = {", 4)
     index = make_index(kind, root, cache)
     index.ensure_fresh()
+    monkeypatch.setattr(index._cache, "load_manifest", lambda: pytest.fail("warm manifest read"))
     parsed = spy_parse(index, monkeypatch)
     writes = []
     real_write = base_mod._atomic_write_text
@@ -188,6 +189,9 @@ def test_external_process_manifest_does_not_hide_changes_from_warm_index(
 def test_build_index_cli_is_headless_with_native_pool_and_unicode_paths(tmp_path):
     root = make_mod_root(tmp_path / "CLI mod space 界")
     cache = tmp_path / "CLI cache space 界"
+    _write(root, "loc", "a", [("TST_a", 1), ("TST_a", 2)], 1)
+    write_loc(root, "localisation/german/a_l_german.yml", "l_german", "TST_a", "A")
+    write_loc(root, "localisation/german/b_l_german.yml", "l_french", "TST_b", "B")
     for number in range(5):
         _write(root, "focus", f"file{number}", [(f"TST_{number}", number)], number)
     env = {
@@ -196,6 +200,7 @@ def test_build_index_cli_is_headless_with_native_pool_and_unicode_paths(tmp_path
         if not key.startswith("MD_") and key != "HOI4_PATH"
     }
     env["MD_MCP_CACHE_DIR"] = str(cache)
+    env["MD_MCP_LOC_LANGS"] = "en,de"
     env["PYTHONPATH"] = str(REPO / "src")
     code = (
         "from pathlib import Path; from md_mcp import config; "
@@ -210,6 +215,9 @@ def test_build_index_cli_is_headless_with_native_pool_and_unicode_paths(tmp_path
         encoding="utf-8",
     )
     assert result.returncode == 0, result.stderr
-    focus_line = next(line for line in result.stdout.splitlines() if line.startswith("FocusIndex"))
+    lines = result.stdout.splitlines()
+    focus_line = next(line for line in lines if line.startswith("FocusIndex"))
     assert focus_line.split() == ["FocusIndex", "5", "keys", "5", "files"]
+    loc_line = next(line for line in lines if line.startswith("LocalisationIndex"))
+    assert loc_line.split() == ["LocalisationIndex", "2", "keys", "3", "files"]
     assert _reload("focus", root, cache)["parsed"] == []

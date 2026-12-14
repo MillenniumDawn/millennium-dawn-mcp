@@ -62,7 +62,7 @@ def test_warm_edits_and_real_reload_match_scratch_with_parse_and_write_counts(
     if kind == "focus":
         write_stepped(root / "common/national_focus/broken.txt", "focus_tree = {", 4)
     index = make_index(kind, root, cache)
-    index.ensure_fresh()
+    assert index.key_count() == 4
     monkeypatch.setattr(index._cache, "load_manifest", lambda: pytest.fail("warm manifest read"))
     parsed = spy_parse(index, monkeypatch)
     writes = []
@@ -177,7 +177,8 @@ def test_external_process_manifest_does_not_hide_changes_from_warm_index(
         return write(path, text)
 
     monkeypatch.setattr(base_mod, "_atomic_write_text", counted_write)
-    force_refresh(index)
+    index._stale_check.force_next()
+    assert index.key_count() == len(expected_state["records"])
     assert [rel for batch in parsed for rel in batch] == expected_parsed
     assert writes == expected_writes
     assert snapshot(index) == expected_state

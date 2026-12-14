@@ -8,6 +8,10 @@
 
 ### Fixed
 
+- `find_references(kind="trait")` and the `check_refs` trait audit match
+  `add_country_leader_trait`, `remove_country_leader_trait`, `has_country_leader_with_trait`,
+  `add_unit_leader_trait`, `remove_unit_leader_trait` and trait ids in `traits = { ... }`
+  lists. Scientist trait lists are not audited, since scientist traits are not indexed.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

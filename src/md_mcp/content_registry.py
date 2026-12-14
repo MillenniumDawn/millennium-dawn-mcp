@@ -477,11 +477,16 @@ def _character_pattern(target: str) -> re.Pattern:
 
 def _trait_pattern(target: str) -> re.Pattern:
     return re.compile(
-        r"\b(?:trait|has_trait|add_trait|remove_trait|remove_leader_trait)\s*=\s*(?:"
+        r"\b(?:trait|has_trait|add_trait|remove_trait|remove_leader_trait"
+        r"|add_country_leader_trait|remove_country_leader_trait|has_country_leader_with_trait"
+        r"|add_unit_leader_trait|remove_unit_leader_trait)\s*=\s*(?:"
         + _identifier(target)
         + r"|\{\s*trait\s*=\s*"
         + _identifier(target)
         + r")"
+        # Character roles and leader effects list traits as `traits = { a b }`.
+        + r"|\btraits\s*=\s*\{[^{}]*?"
+        + _identifier(target)
     )
 
 
@@ -673,7 +678,21 @@ AUDIT_NODE_SETS = {
             "set_character",
         }
     ),
-    "trait": frozenset({"trait", "has_trait", "add_trait", "remove_trait", "remove_leader_trait"}),
+    "trait": frozenset(
+        {
+            "trait",
+            "has_trait",
+            "add_trait",
+            "remove_trait",
+            "remove_leader_trait",
+            "add_country_leader_trait",
+            "remove_country_leader_trait",
+            "has_country_leader_with_trait",
+            "add_unit_leader_trait",
+            "remove_unit_leader_trait",
+            "traits",
+        }
+    ),
     "scope_keywords": frozenset({"ROOT", "FROM", "PREV", "THIS", "OWNER", "CONTROLLER"}),
     "dotted_scope_prefixes": ("var:", "event_target:"),
     "focus_definitions": frozenset({"focus", "shared_focus", "joint_focus"}),

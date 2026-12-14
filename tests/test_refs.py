@@ -50,6 +50,29 @@ def test_variable_pattern_matches_explicit_short_and_scoped_references():
     assert pattern.search("var = temp_opinion_extra") is None
 
 
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "add_country_leader_trait = TST_trait",
+        "remove_country_leader_trait = TST_trait",
+        "has_country_leader_with_trait = TST_trait",
+        "add_unit_leader_trait = TST_trait",
+        "remove_unit_leader_trait = TST_trait",
+        "traits = { TST_other TST_trait }",
+        "traits = {\n\tTST_other\n\tTST_trait\n}",
+    ],
+)
+def test_trait_pattern_matches_leader_trait_effects_and_trait_lists(reference):
+    assert _trait_pattern("TST_trait").search(reference)
+
+
+def test_trait_pattern_ignores_other_blocks_and_longer_names():
+    pattern = _trait_pattern("TST_trait")
+    assert pattern.search("portraits = { TST_trait }") is None
+    assert pattern.search("traits = { TST_trait_two }") is None
+    assert pattern.search("traits = { } other = { TST_trait }") is None
+
+
 def test_focus_and_idea_patterns_require_complete_dotted_identifiers():
     assert _focus_pattern("TST.root").search("focus = TST.root.extra") is None
     assert _focus_pattern("TST.root").search("focus = TST.root") is not None

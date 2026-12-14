@@ -988,6 +988,29 @@ def test_block_valued_reference_nodes_are_read_through_their_inner_key(fake_mod_
     }
 
 
+def test_trait_lists_and_leader_trait_effects_are_audited(fake_mod_root, cache_dir):
+    source = fake_mod_root / "events" / "leader_traits.txt"
+    source.write_text(
+        "create_country_leader = { traits = { TST_test_trait TST_missing_listed } }\n"
+        "add_country_leader_trait = TST_missing_added\n"
+        "generate_scientist_character = { traits = { scientist_trait_genius } }\n",
+        encoding="utf-8",
+    )
+
+    out = check_refs(
+        fake_mod_root,
+        files=["events/leader_traits.txt"],
+        kinds=["trait"],
+        **_indexes(fake_mod_root, cache_dir),
+        trait_index=TraitIndex(fake_mod_root, cache_dir, include_vanilla=False),
+    )
+
+    assert {(entry["kind"], entry["ref"]) for entry in out["unresolved"]} == {
+        ("trait", "TST_missing_listed"),
+        ("trait", "TST_missing_added"),
+    }
+
+
 # ----- country tag, character, trait, and scripted definition kinds ------------
 
 _DEFINITION_REFS = """focus_tree = {

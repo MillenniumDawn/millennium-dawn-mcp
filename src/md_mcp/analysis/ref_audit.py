@@ -361,6 +361,9 @@ def check_refs(
     )
 
 
+_SCIENTIST_BLOCKS = frozenset({"scientist", "generate_scientist_character"})
+
+
 def _walk(
     node: Node,
     relpath: str,
@@ -455,6 +458,15 @@ def _walk(
                     if kind == "country_tag":
                         ref = _symbol_or_str(_child_get(child, "tag")) or _symbol_or_str(
                             _child_get(child, "original_tag")
+                        )
+                    elif kind == "trait" and name == "traits":
+                        # Scientist traits live in common/scientist_traits, outside the index.
+                        if node.name in _SCIENTIST_BLOCKS:
+                            continue
+                        refs.extend(
+                            _ref(kind, item.name, name, relpath, item, starts, ctx)
+                            for item in child.children()
+                            if item.name and item.value is None
                         )
                     elif kind in {"character", "trait"}:
                         ref = _symbol_or_str(_child_get(child, kind))

@@ -1080,4 +1080,4 @@ class StaleCheck:
 class ParsedTxtIndex(GenericTxtIndex):
     """Indexes whose persistent data depends on the Paradox parser."""
 
-    parser_cache_generation = "-parser326"
+    parser_cache_generation = "-parser368"

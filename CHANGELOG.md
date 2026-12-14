@@ -8,6 +8,10 @@
 
 ### Fixed
 
+- Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
+  (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
+  decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.
+  A second leading `?` in `-[??x]` is now rejected. Parser-backed caches rebuild once.
 - `find_unreferenced(kind="idea")` scans a warm corpus in about a second instead of a
   minute: the reference loop skips files and lines that cannot hold a reference
   and matches whole tokens instead of an alternation of every idea name. Counts

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import multiprocessing
 import os
 import shutil
 import sys
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from md_mcp.content_registry import CONTENT_TYPES, build_registry_views
+from md_mcp.indexes import base as index_base
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -99,16 +101,11 @@ def real_mod_root() -> Path:
 
 
 @pytest.fixture(autouse=True)
-def _serial_parse(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Build indexes in-process unless a test asks for the pool.
-
-    An index over four or more files forks a process pool. A pytest-xdist worker is
-    already multi-threaded, so each of those forks warned, and could deadlock the
-    child, under `-n auto`. A test of the pooled path deletes the variable.
-
-    Integration tests keep the pool. They index the real mod, where a serial build
-    is several times slower, and `test_perf.py` budgets the pooled cold build.
-    """
+def _index_pool(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the pool for integration tests and unit tests that explicitly opt in."""
+    if "PYTEST_XDIST_WORKER" in os.environ:
+        # Threaded workers need Python 3.14's forkserver or spawn, not the CLI's fork.
+        monkeypatch.setattr(index_base, "_safe_process_context", multiprocessing.get_context)
     if request.node.get_closest_marker("integration") is None:
         monkeypatch.setenv("MD_MCP_SERIAL_PARSE", "1")
 

@@ -312,7 +312,14 @@ def resolve_ai_strategy_tool(strategy_id: str, index: AiStrategyIndex) -> dict:
                 "line": text.count("\n", 0, match.start()) + 1,
                 "ai_path_report": {"tag": tag},
             }
-    return enforce_budget({"ok": True, **record, "ai_behavior": behavior})
+    return enforce_budget(
+        {
+            "ok": True,
+            **record,
+            "ai_behavior": behavior,
+            **_also_defined_in(index, strategy_id, record),
+        }
+    )
 
 
 def resolve_scripted_gui_tool(
@@ -365,6 +372,34 @@ def _resolve_definition(index: GenericTxtIndex, target: str, *, label: str) -> d
         "file": rec["file"],
         "line": rec["line"],
         **{key: rec[key] for key in ("tag", "country_file") if key in rec},
+        **_also_defined_in(index, target, rec),
+    }
+
+
+_MAX_OTHER_DEFINITIONS = 20
+
+
+def _also_defined_in(index: GenericTxtIndex, target: str, winner: dict) -> dict:
+    """`{"also_defined_in": [{file, line}]}` for definitions the winner shadows, else `{}`."""
+    shadowed = index.duplicates().get(target)
+    if not shadowed:
+        return {}
+    others = sorted(
+        {
+            (record["file"], record["line"])
+            for relpath in {*shadowed, winner["file"]}
+            for record in index.records_for_file(relpath)
+            if record.get("id") == target
+        }
+        - {(winner["file"], winner["line"])}
+    )
+    if not others:
+        return {}
+    return {
+        "also_defined_in": [
+            {"file": file, "line": line} for file, line in others[:_MAX_OTHER_DEFINITIONS]
+        ],
+        "also_defined_in_total": len(others),
     }
 
 
@@ -386,6 +421,9 @@ def resolve_on_action_content_tool(target: str, index: GenericTxtIndex) -> dict:
     result = resolve_content_tool(target, index, label="On-action", expected_kind="on_action")
     if not result.get("ok"):
         return result
+    # Additive definitions are listed in `sources` instead.
+    result.pop("also_defined_in", None)
+    result.pop("also_defined_in_total", None)
     files = set(index.duplicates().get(target, ()))
     files.add(result["file"])
     sources = sorted(

@@ -22,6 +22,13 @@ its index could not read or parse some files, the not-found response adds
 `{file, error}` entries. The id may be defined in one of those files, so the miss is
 not proof. The key is absent when the index read every file.
 
+When an id is defined more than once, `resolve_ai_strategy` and the name-indexed
+resolvers (country tag, character, trait, scripted effect and trigger, technology,
+dynamic modifier, modifier definition, history, division template, OOB) report the
+winning definition and add `also_defined_in: [{file, line}]` (at most 20) with
+`also_defined_in_total` for the ones it shadows. `resolve_on_action` lists every
+additive definition in `sources` instead.
+
 ### `resolve_focus(focus_id: str) -> dict`
 
 Look up a focus by ID and return file/line plus parsed metadata.

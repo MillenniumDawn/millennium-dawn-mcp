@@ -439,6 +439,29 @@ def test_resolver_returns_the_record_or_a_shaped_miss(
     assert resolve("TST_absent", index) == {"ok": False, "id": "TST_absent", "error": miss}
 
 
+def test_resolver_lists_the_definitions_the_winner_shadows(fake_mod_root, cache_dir):
+    effects = fake_mod_root / "common" / "scripted_effects"
+    (effects / "zz_dupe.txt").write_text(
+        "TST_test_effect = { }\n\nTST_test_effect = { }\n", encoding="utf-8"
+    )
+    index = ScriptedEffectIndex(fake_mod_root, cache_dir, include_vanilla=False)
+
+    found = resolve_scripted_effect_tool("TST_test_effect", index)
+
+    assert (found["file"], found["line"]) == ("common/scripted_effects/zz_dupe.txt", 3)
+    assert found["also_defined_in"] == [
+        {"file": "common/scripted_effects/test_effects.txt", "line": 1},
+        {"file": "common/scripted_effects/zz_dupe.txt", "line": 1},
+    ]
+    assert found["also_defined_in_total"] == 2
+
+
+def test_resolver_omits_other_definitions_when_the_id_is_unique(fake_mod_root, cache_dir):
+    index = ScriptedEffectIndex(fake_mod_root, cache_dir, include_vanilla=False)
+
+    assert "also_defined_in" not in resolve_scripted_effect_tool("TST_test_effect", index)
+
+
 # (index, resolver, an id in the fake mod, a subdir, a body there that does not parse)
 BROKEN_DEFINITIONS = [
     (EventIndex, resolve_event_tool, "Testns.1", "events", "country_event = {{{"),

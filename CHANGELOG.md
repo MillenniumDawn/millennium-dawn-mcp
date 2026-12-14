@@ -8,6 +8,9 @@
 
 ### Fixed
 
+- `resolve_trait`, `resolve_ai_strategy` and the other name-indexed resolvers add
+  `also_defined_in` when an id has more than one definition. On Millennium Dawn,
+  `substance_abuser` is both a unit-leader and a country-leader trait.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

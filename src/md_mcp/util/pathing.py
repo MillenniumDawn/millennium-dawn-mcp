@@ -10,6 +10,7 @@ Resolution order (matches plan):
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Collection
 
@@ -73,6 +74,19 @@ def roots_for(
     if vanilla_path is not None:
         roots.append(vanilla_path)
     return roots
+
+
+def resolve_run_output(path: str, mod_root: Path, uploads_dir: Path | None = None) -> Path:
+    """Resolve an absolute run output inside the mod, HOI4 logs or configured uploads."""
+    if not Path(path).is_absolute():
+        raise PathAccessError("path must be an absolute path")
+    logs = Path("Paradox Interactive/Hearts of Iron IV/logs")
+    roots = [mod_root, Path.home() / "Documents" / logs]
+    if sys.platform.startswith("linux"):
+        roots.append(Path.home() / ".local/share" / logs)
+    if uploads_dir is not None:
+        roots.append(uploads_dir)
+    return validate_user_path(path, roots, require_file=True)
 
 
 def is_under_vanilla(abs_path: Path, vanilla_path: Path | None) -> bool:

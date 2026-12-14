@@ -986,7 +986,21 @@ ID delta is reported for that file. Deleted focus, event, decision, and idea fil
 read at `base`, and every ID they defined is reported as `removed_ids`.
 Invalid bases and Git failures return `{ok: false, error, error_msg?}`.
 
-### `tick_audit(tag?, list?, cadence?, tree?, node_limit?, limit?, offset?) -> dict`
+### `changelog_preflight(base?, limit?, offset?) -> dict`
+
+Check the committed `base..HEAD` diff (`base="main"`) in the overlay if set,
+otherwise the mod. `required` indicates game changes. `changelog_changed` says
+whether `Changelog.txt` changed. `has_entry` requires a new bullet under the
+first version heading. Moving, reformatting or duplicating an existing entry
+won't count. `misplaced_entries` counts new bullets outside that version.
+
+`fix_would_change` and `duplicates_removed` preview `merge_changelog.py --fix`
+in memory. The tool never edits the file. `items` pages restricted paths
+(`non_english` localisation and `resources`), new and misplaced entries, then
+unified diff lines for the fix. `limit=20` and `offset=0` affect only the page,
+not the counts. `ok` means the check ran, not that the branch met the rules.
+
+### `tick_audit(tag?, list?, cadence?, tree?, node_limit?, limit?, offset?, flamegraph?) -> dict`
 
 Run upstream `tools/analysis/tick_audit.py` in an isolated subprocess. The
 summary reports indexed counts, per-cadence totals, timed-decision/event-loop
@@ -1013,8 +1027,13 @@ other value is rejected with `{ok: false, error}`, as is any `list` outside
 `tree=true` additionally runs upstream `build_call_tree` and adds
 `{tree, node_limit, node_count, tree_truncated}` to the summary or list
 response. `node_limit=100` caps the returned tree. Upstream resets its own
-node budget on every hook, so the response is pruned to that cap. The tree
-is never built unless `tree` is true.
+node budget on every hook, so the response is pruned to that cap.
+
+`flamegraph=true` writes the upstream interactive HTML to
+`<cache_dir>/renders/tick_audit.html` and returns `flamegraph_path` and
+`total_ops`. This uses the full upstream tree, not the filtered hook sample
+or the `node_limit` preview. The weights are static operation counts, not
+measured timings. Only `tree=true` includes tree nodes in the response.
 
 ### `tick_spot_check(files, scope?, limit?, offset?) -> dict`
 
@@ -1067,9 +1086,24 @@ countries, conflicts, politics, annexations, economy, and inflation. `top` caps
 ranked countries; optional `countries` requests country deep dives and `since`
 and `until` apply the upstream date filters. `limit`/`offset` page conflict,
 politics, annexation, economy, inflation, and country-detail maps.
-Relative paths, other extensions, missing files, and logs without parsed MD
-entries return `{ok: false, error}`. This blocking analysis also runs through
-the bounded worker pool, keeping the server responsive to unrelated requests.
+After resolving symlinks, the file must be under the mod root, the configured
+`uploads_dir` (`MD_MCP_UPLOADS_DIR`), or `Paradox Interactive/Hearts of Iron IV/logs`
+under `~/Documents` or Linux's `~/.local/share`. Relative paths, escapes, other
+extensions, missing files and logs without parsed MD entries return
+`{ok: false, error}`. This analysis runs through the bounded worker pool so
+unrelated requests can continue.
+
+### `focus_reward_audit(tag, section?, limit?, offset?) -> dict`
+
+Run the mod's static `focus_reward_audit.py` for one country. The default
+`section="branches"` returns each root's focus count, min/max reward ranges,
+and counts of forks and stacking warnings. Don't add branch totals together:
+a focus can appear under more than one root. `section="focuses"` returns
+individual rewards and conditional estimates. No game log is needed.
+
+`limit=10` and `offset=0` page `rows`. `focus_count`, `branch_count` and the
+count of `ideas_not_found` cover the whole report. `total`, `returned` and
+`truncated` refer to the selected section.
 
 ### `ai_path_report(tag, section?, limit?, offset?) -> dict`
 

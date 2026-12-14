@@ -10,8 +10,6 @@ mod's `read_script` leaves it: comments stripped and quoted strings blanked.
 from __future__ import annotations
 
 import re
-import sys
-import threading
 from datetime import date as calendar_date
 from pathlib import Path
 from typing import Any, Iterable, Optional
@@ -36,7 +34,6 @@ _COUNTRY_TEST = re.compile(_KEY + r"(?:original_tag|tag)\s*(?:>=|<=|==|=|>|<)\s*
 # A statement upstream does not know, so it answers None.
 _UNKNOWN = "md_mcp_unknown = yes"
 _UPSTREAM = UpstreamModules("analysis", ("focus_overlap_report", "shared_utils"))
-_UPSTREAM_LOCK = threading.Lock()
 
 
 def check_country(value: object, name: str = "country") -> str:
@@ -111,14 +108,7 @@ class ScenarioEvaluator:
         self._shared: Any = None
         self._scenario: Any = None
         try:
-            with _UPSTREAM_LOCK:
-                previous = sys.dont_write_bytecode
-                # The mod checkout is reference material; importing from it must not add caches.
-                sys.dont_write_bytecode = True
-                try:
-                    modules = _UPSTREAM.load(mod_root, ("shared_utils", "focus_overlap_report"))
-                finally:
-                    sys.dont_write_bytecode = previous
+            modules = _UPSTREAM.load(mod_root, ("shared_utils", "focus_overlap_report"))
             report = modules["focus_overlap_report"]
             shared = modules["shared_utils"]
             missing = [

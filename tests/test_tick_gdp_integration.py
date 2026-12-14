@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -235,7 +236,9 @@ def test_tick_and_gdp_over_real_stdio(real_mod_root, tmp_path):
             ClientSession(read, write) as session,
         ):
             await session.initialize()
-            tick = await session.call_tool("tick_audit", {"tag": _TAG, "limit": 3, "offset": 1})
+            tick = await session.call_tool(
+                "tick_audit", {"tag": _TAG, "limit": 3, "offset": 1, "flamegraph": True}
+            )
             gdp = await session.call_tool("estimate_gdp", {"tag": _TAG})
             return tick, gdp
 
@@ -245,6 +248,10 @@ def test_tick_and_gdp_over_real_stdio(real_mod_root, tmp_path):
 
     assert tick_payload["ok"] is True
     assert tick_payload["tag"] == _TAG
+    graph = Path(tick_payload["flamegraph_path"])
+    assert graph.parent == tmp_path / "cache" / "renders"
+    assert tick_payload["total_ops"] > 0 and "tree" not in tick_payload
+    assert "Millennium Dawn - recurring ticks" in graph.read_text(encoding="utf-8")
     assert tick_payload["returned"] == min(3, max(0, tick_payload["total"] - 1))
     assert tick_payload["truncated"] is (tick_payload["total"] > 1 + 3)
     assert tick_payload["hooks"], tick_payload

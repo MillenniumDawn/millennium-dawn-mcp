@@ -82,6 +82,22 @@ def test_submod_root_loads_from_toml_without_mod_layout(tmp_path, monkeypatch):
     assert vars(settings)["submod_root"] == submod.resolve()
 
 
+def test_uploads_dir_is_optional_and_env_overrides_toml(tmp_path, monkeypatch):
+    root = make_mod_root(tmp_path / "Mod")
+    cfg = tmp_path / "config.toml"
+    monkeypatch.setattr(config, "CONFIG_PATH", cfg)
+    monkeypatch.delenv("MD_MCP_UPLOADS_DIR", raising=False)
+    assert config.load(root).uploads_dir is None
+    cfg.write_text(f'uploads_dir = "{tmp_path}"\n', encoding="utf-8")
+    assert config.load(root).uploads_dir == tmp_path.resolve()
+    uploads = tmp_path / "uploads"
+    monkeypatch.setenv("MD_MCP_UPLOADS_DIR", str(uploads))
+    with pytest.raises(RuntimeError, match="uploads_dir must be an existing directory"):
+        config.load(root)
+    uploads.mkdir()
+    assert config.load(root).uploads_dir == uploads.resolve()
+
+
 def test_invalid_submod_root_fails_loudly(tmp_path, monkeypatch):
     root = make_mod_root(tmp_path / "Mod")
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "no-such-config.toml")

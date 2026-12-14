@@ -149,15 +149,29 @@ def _prune_tick_tree(node: dict, limit: int) -> tuple[dict, int, bool]:
     return pruned, kept, dropped
 
 
-def _attach_tick_tree(module: Any, result: dict, requested: bool, node_limit: int) -> dict:
-    if not requested:
+def _attach_tick_tree(
+    module: Any, result: dict, payload: dict, node_limit: int, mod_root: Path
+) -> dict:
+    cache = payload.get("flamegraph_cache")
+    if not payload.get("tree") and not cache:
         return result
+    # The HTML uses the CLI's full per-hook budget, not the MCP response limit.
     built = module.build_call_tree(
         module.index_scripted_effects(),
         module.index_events(),
         module.index_effect_locations(),
-        max_nodes=node_limit,
+        **({} if cache else {"max_nodes": node_limit}),
     )
+    if cache:
+        renders = Path(cache).resolve() / "renders"
+        output = renders / "tick_audit.html"
+        if renders.is_symlink() or output.is_symlink():
+            return {"ok": False, "error": "Refusing a symlink in the flamegraph output path"}
+        renders.mkdir(parents=True, exist_ok=True)
+        module.write_flamegraph(built, str(output), str(mod_root))
+        result.update(flamegraph_path=str(output), total_ops=built["total"])
+    if not payload.get("tree"):
+        return result
     tree, node_count, pruned_away = _prune_tick_tree(built, node_limit)
     _, flagged = _tick_tree_stats(tree)
     result["tree"] = tree
@@ -208,7 +222,7 @@ def _tick_audit(mod_root: Path, payload: dict) -> dict:
             "truncated": offset + limit < len(rows),
             "rows": rows[offset : offset + limit],
         }
-        return _attach_tick_tree(module, result, tree_requested, node_limit)
+        return _attach_tick_tree(module, result, payload, node_limit, mod_root)
     cadence_items = report["cadences"].items()
     if cadence_filter is not None:
         cadence_items = (
@@ -256,7 +270,7 @@ def _tick_audit(mod_root: Path, payload: dict) -> dict:
     }
     if cadence_filter is not None:
         result["cadence"] = cadence_filter
-    return _attach_tick_tree(module, result, tree_requested, node_limit)
+    return _attach_tick_tree(module, result, payload, node_limit, mod_root)
 
 
 def _tick_spot_check(mod_root: Path, payload: dict) -> dict:
@@ -547,11 +561,17 @@ def _game_log_summary(mod_root: Path, payload: dict) -> dict:
     raw_path = payload.get("path")
     if not isinstance(raw_path, str) or not Path(raw_path).is_absolute():
         return {"ok": False, "error": "path must be an absolute path"}
-    log_path = Path(raw_path)
-    if log_path.suffix.lower() not in {".log", ".txt"}:
+    from md_mcp.util.pathing import resolve_run_output
+
+    if Path(raw_path).suffix.lower() not in {".log", ".txt"}:
         return {"ok": False, "error": "path must end in .log or .txt"}
-    if not log_path.is_file():
-        return {"ok": False, "error": f"Log file not found: {log_path}"}
+    uploads = payload.get("uploads_dir")
+    try:
+        log_path = resolve_run_output(raw_path, mod_root, Path(uploads) if uploads else None)
+    except OSError, RuntimeError, ValueError:
+        return {"ok": False, "error": "Log file not found or outside the allowed roots"}
+    if log_path.suffix.lower() not in {".log", ".txt"}:
+        return {"ok": False, "error": "resolved path must end in .log or .txt"}
     try:
         top = max(0, int(payload.get("top", 15)))
         limit = max(0, int(payload.get("limit", 100)))
@@ -680,6 +700,38 @@ def _ai_path_report(mod_root: Path, payload: dict) -> dict:
     result = _paginate_tree(report, "", limit, offset, metadata)
     result.update({"ok": True, "sections": sections, "pagination": metadata})
     return result
+
+
+def _focus_reward_audit(mod_root: Path, payload: dict) -> dict:
+    script = mod_root / "tools" / "analysis" / "focus_reward_audit.py"
+    module = _load_module(script, "_md_mcp_upstream_focus_reward_audit")
+    tag, section = payload["tag"], payload["section"]
+    # The CLI assembles the event choices and granted ideas before calling build_report.
+    with contextlib.redirect_stdout(io.StringIO()) as output:
+        try:
+            module.main(["--root", str(mod_root), "--tag", tag, "--json"])
+            report = json.loads(output.getvalue())
+        except (SystemExit, json.JSONDecodeError) as exc:
+            return {"ok": False, "tag": tag, "error": str(exc)}
+    offset, limit = payload["offset"], payload["limit"]
+    total = len(report[section])
+    rows = report[section][offset : offset + limit]
+    if section == "branches":
+        for row in rows:
+            row["forks"] = len(row["forks"])
+            row["stacking"] = len(row["stacking"])
+    return {
+        "ok": True,
+        "tag": tag,
+        "section": section,
+        "focus_count": len(report["focuses"]),
+        "branch_count": len(report["branches"]),
+        "ideas_not_found": len(report["ideas_not_found"]),
+        "total": total,
+        "returned": len(rows),
+        "truncated": offset + len(rows) < total,
+        "rows": rows,
+    }
 
 
 def _focus_overlap_scenarios(mod_root: Path, payload: dict) -> dict:
@@ -1392,6 +1444,8 @@ def run(operation: str, mod_root: Path, payload: dict) -> dict:
         return _game_log_summary(mod_root, payload)
     if operation == "ai_path_report":
         return _ai_path_report(mod_root, payload)
+    if operation == "focus_reward_audit":
+        return _focus_reward_audit(mod_root, payload)
     if operation == "focus_overlap_scenarios":
         return _focus_overlap_scenarios(mod_root, payload)
     return {"ok": False, "error": f"Unknown operation: {operation}"}
@@ -1411,4 +1465,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True
     raise SystemExit(main())

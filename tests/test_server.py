@@ -168,7 +168,8 @@ TOOL_SIGNATURES = {
         "content, transform, mapping='', tag='', action='add', content_type='focus'"
     ),
     "tick_audit": (
-        "tag=None, list=None, cadence=None, tree=False, node_limit=100, limit=20, offset=0"
+        "tag=None, list=None, cadence=None, tree=False, node_limit=100, limit=20, offset=0, "
+        "flamegraph=False"
     ),
     "tick_spot_check": "files, scope=None, limit=100, offset=0",
     "estimate_gdp": "tag",
@@ -177,6 +178,7 @@ TOOL_SIGNATURES = {
         "path, top=15, limit=100, offset=0, countries=None, since=None, until=None"
     ),
     "ai_path_report": "tag, section=None, limit=15, offset=0",
+    "focus_reward_audit": "tag, section='branches', limit=10, offset=0",
     "validation_timing_summary": "content, limit=20, offset=0, include_steps=False",
     "calculate_days": "year, month, day",
     "focus_graph": (
@@ -195,6 +197,7 @@ TOOL_SIGNATURES = {
         "adjacent=False, limit=50, offset=0"
     ),
     "diff_summary": "base='main', kinds=None, with_ids=True, limit=200",
+    "changelog_preflight": "base='main', limit=20, offset=0",
     "check_encoding": "files=None, limit=200, offset=0",
     "check_attribution_labels": "content, limit=50, offset=0",
 }
@@ -220,7 +223,7 @@ def test_tool_signatures(shared_server):
     [
         (
             "tick_audit",
-            {"tag": "TST", "limit": 7, "offset": 2},
+            {"tag": "TST", "limit": 7, "offset": 2, "flamegraph": True},
             "tick_audit_tool",
             (),
             {
@@ -228,6 +231,7 @@ def test_tool_signatures(shared_server):
                 "list": None,
                 "cadence": None,
                 "tree": False,
+                "flamegraph": True,
                 "node_limit": 100,
                 "limit": 7,
                 "offset": 2,
@@ -248,6 +252,7 @@ def test_tool_signatures(shared_server):
             "game_log_summary_tool",
             ("/tmp/game.log",),
             {
+                "uploads_dir": None,
                 "top": 4,
                 "limit": 8,
                 "offset": 3,
@@ -259,7 +264,14 @@ def test_tool_signatures(shared_server):
     ],
 )
 def test_analysis_wrappers_offload_and_forward_arguments(
-    server, monkeypatch, tool_name, arguments, helper_name, expected_args, expected_kwargs
+    server,
+    cache_dir,
+    monkeypatch,
+    tool_name,
+    arguments,
+    helper_name,
+    expected_args,
+    expected_kwargs,
 ):
     started = threading.Event()
     release = threading.Event()
@@ -291,6 +303,8 @@ def test_analysis_wrappers_offload_and_forward_arguments(
     asyncio.run(exercise())
     assert forwarded["mod_root"] is not None
     assert forwarded["args"] == expected_args
+    if tool_name == "tick_audit":
+        expected_kwargs = {**expected_kwargs, "cache_dir": cache_dir}
     assert forwarded["kwargs"] == expected_kwargs
 
 
@@ -534,6 +548,7 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
         {"ok": False, "error": "path must be an absolute path"},
     ),
     "ai_path_report": ({"tag": "TST"}, {"ok": False}),
+    "focus_reward_audit": ({"tag": "TST"}, {"ok": False}),
     "validation_timing_summary": (
         {"content": "{}", "include_steps": True},
         {"ok": False, "unsupported": True},
@@ -558,6 +573,7 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
     ),
     # The fake mod is not a git repository.
     "diff_summary": ({}, {"ok": False, "error": "git diff failed — is this a git repo?"}),
+    "changelog_preflight": ({}, {"ok": False, "error": "git diff failed — is this a git repo?"}),
     "check_encoding": (
         {"files": ["common/national_focus/test.txt"], "limit": "1", "offset": 0},
         {"ok": True, "checked": 1, "total": 0},
@@ -606,6 +622,7 @@ def test_resource_round_trips(shared_server, uri, fragment):
         ("estimate_gdp", "estimate_gdp.py"),
         ("event_load", "event_load.py"),
         ("ai_path_report", "ai_path_report.py"),
+        ("focus_reward_audit", "focus_reward_audit.py"),
         ("review_branch", "review_branch.py"),
         ("fix_lint", "tools"),
     ],
@@ -755,6 +772,8 @@ def test_lint_and_validate_serialize_shared_runner(server, monkeypatch):
     [
         ("event_load", "event_load_tool", {}),
         ("ai_path_report", "ai_path_report_tool", {"tag": "USA"}),
+        ("focus_reward_audit", "focus_reward_audit_tool", {"tag": "USA"}),
+        ("changelog_preflight", "changelog_preflight", {}),
     ],
 )
 def test_slow_tool_runs_off_the_event_loop(server, monkeypatch, tool, implementation, arguments):
@@ -783,7 +802,10 @@ def test_event_load_forwards_its_defaults_in_order(server, monkeypatch):
     assert _call(server, "event_load", {}) == {"ok": True, "window": 45}
 
 
-def test_summarize_game_log_forwards_every_option(server, monkeypatch):
+def test_summarize_game_log_forwards_every_option(
+    fake_mod_root, cache_dir, tmp_path, server_factory, monkeypatch
+):
+    server = server_factory(Settings(fake_mod_root, None, cache_dir, uploads_dir=tmp_path))
     observed: dict[str, Any] = {}
 
     def fake_summary(mod_root, path, **kwargs):
@@ -804,6 +826,7 @@ def test_summarize_game_log_forwards_every_option(server, monkeypatch):
     payload = _call(server, "summarize_game_log", arguments)
 
     assert payload == {"ok": True, "path": "/tmp/session.log", "offset": 1}
+    assert observed["uploads_dir"] == tmp_path
     assert {key: observed[key] for key in arguments} == arguments
 
 

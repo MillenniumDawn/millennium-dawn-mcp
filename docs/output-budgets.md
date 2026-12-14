@@ -26,9 +26,12 @@ After optimisation, the **same call** returns:
 
 | `detail` | Bytes | Notes |
 |---|---|---|
-| `summary` *(default)* | **1,243** | Counts, roots, cycles, dangling, 20 sample IDs |
-| `ids` | 71,176 | Adds `{id, line, kind, file}` per node + edges |
-| `full` | 99,302 | Full per-node metadata, capped at `node_limit=100` |
+| `summary` *(default)* | **2,618** | Counts, roots, cycles, dangling, 20 sample IDs |
+| `ids` | 99,877 | `{id, line, kind, file}` per node + edges, trimmed to fit (all 667 nodes, no edges) |
+| `full` | 99,918 | Full per-node metadata, capped at `node_limit=100`; edges trimmed to fit (44) |
+
+When the `ids` or `full` page is over budget, edges are trimmed first, then nodes, and
+`edges_returned`/`nodes_returned` report what was kept.
 
 The default-case improvement is 99.7%. The agent picks the right tier by
 escalating: `summary` → `ids` (with `focus_ids=[...]` if a subset is enough)

@@ -38,7 +38,7 @@ from typing import Optional, Sequence
 
 from ..indexes import FocusIndex
 from ..paradox.schema import extract_focus_records
-from ..util.response import enforce_budget, paginate
+from ..util.response import enforce_budget, fit_prefix, paginate
 from .scope import iter_scope_files
 
 _VALID_DETAIL = ("summary", "ids", "full", "paths")
@@ -182,8 +182,26 @@ def focus_graph(
     result["nodes_truncated"] = include_nodes and nodes_total > node_limit
     result["edges_truncated"] = include_edges and edges_total > edge_limit
 
-    # Heavy-key drop order: full nodes (largest) before edges, then both.
+    # Large trees overflow at full detail; trim edges, then nodes, rather than drop them whole.
+    result = _fit_list(result, "edges")
+    result = _fit_list(result, "nodes")
     return enforce_budget(result, heavy_keys=("nodes", "edges", "cycles"))
+
+
+def _fit_list(result: dict, key: str) -> dict:
+    """Keep the longest prefix of `result[key]` that fits the budget, with counters to match."""
+    items = result[key]
+    truncated_key = f"{key}_truncated"
+
+    def build(n: int) -> dict:
+        return {
+            **result,
+            key: items[:n],
+            f"{key}_returned": n,
+            truncated_key: result[truncated_key] or n < len(items),
+        }
+
+    return fit_prefix(result, len(items), build)
 
 
 def _read_cost(c) -> tuple[float, bool]:

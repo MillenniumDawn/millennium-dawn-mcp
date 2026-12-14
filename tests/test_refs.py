@@ -50,6 +50,17 @@ def test_variable_pattern_matches_explicit_short_and_scoped_references():
     assert pattern.search("var = temp_opinion_extra") is None
 
 
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "swap_ideas = { remove_idea = TST_old add_idea = TST_idea }",
+        "swap_ideas = { remove_idea = TST_idea add_idea = TST_new }",
+    ],
+)
+def test_idea_pattern_matches_both_sides_of_swap_ideas(reference):
+    assert _idea_pattern("TST_idea").search(reference)
+
+
 def test_focus_and_idea_patterns_require_complete_dotted_identifiers():
     assert _focus_pattern("TST.root").search("focus = TST.root.extra") is None
     assert _focus_pattern("TST.root").search("focus = TST.root") is not None

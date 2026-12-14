@@ -396,7 +396,7 @@ def _idea_pattern(target: str) -> re.Pattern:
         r"\b(?:has_idea|add_ideas|remove_ideas|swap_ideas|add_timed_idea)\s*=\s*"
         + r"(?:"
         + _identifier(target)
-        + r"|\{\s*(?:[^{}]*\s)?(?:idea|add)\s*=\s*"
+        + r"|\{\s*(?:[^{}]*\s)?(?:idea|add|add_idea|remove_idea)\s*=\s*"
         + _identifier(target)
         + r")"
     )

@@ -339,16 +339,16 @@ TagMaps = tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], dict[str
 
 @dataclass
 class RebuildPlan:
-    """The work a rebuild has to do, once the manifest has been diffed against disk."""
+    """The work left after comparing the last indexed signatures with disk."""
 
-    manifest: dict[str, FileSig]
+    baseline: dict[str, FileSig]
     current_sigs: dict[str, FileSig]
     staleness: Staleness
     to_parse: list[str]
 
     @property
     def should_save(self) -> bool:
-        return bool(self.to_parse or self.staleness.removed or not self.manifest)
+        return bool(self.to_parse or self.staleness.removed or not self.baseline)
 
 
 def plan_rebuild(
@@ -370,19 +370,17 @@ def plan_rebuild(
 
     Returns None on the fast path — nothing moved relative to the baseline and
     in-process state is already populated, so the caller can leave its maps alone.
-    A missing or unreadable manifest reads as empty, which forces a full rebuild
-    and rewrite.
+    On first load a missing or unreadable manifest forces a full rebuild and rewrite.
     """
     current_sigs = signatures_for(files, roots)
-    manifest = cache.load_manifest() or {}
-    baseline = known if loaded and known is not None else manifest
+    baseline = known if loaded and known is not None else cache.load_manifest() or {}
     staleness = compute_staleness(baseline, current_sigs)
 
     if loaded and not staleness.stale and not staleness.added and not staleness.removed:
         return None
 
     return RebuildPlan(
-        manifest=manifest,
+        baseline=baseline,
         current_sigs=current_sigs,
         staleness=staleness,
         to_parse=staleness.stale + staleness.added,
@@ -507,6 +505,10 @@ class GenericTxtIndex:
     def resolve(self, key: Any) -> "Optional[dict]":
         self.ensure_fresh()
         return self._by_key.get(key)
+
+    def key_count(self) -> int:
+        self.ensure_fresh()
+        return len(self._by_key)
 
     def list_keys(self) -> list[Any]:
         self.ensure_fresh()

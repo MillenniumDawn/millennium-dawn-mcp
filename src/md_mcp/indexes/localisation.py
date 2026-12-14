@@ -223,6 +223,11 @@ class LocalisationIndex(GenericTxtIndex):
 
         return None
 
+    def key_count(self) -> int:
+        self.ensure_fresh()
+        # The header can name a different language than the indexed filename.
+        return sum(language in self._indexed_suffixes for language, _ in self._by_key)
+
     def list_keys(self, lang: str = "en") -> list[str]:
         """Return every loc key for a language. Default English; pass `lang` ISO code for others."""
         suffix = LANG_ISO_TO_SUFFIX.get(lang.lower())

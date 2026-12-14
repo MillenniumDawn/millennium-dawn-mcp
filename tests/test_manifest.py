@@ -80,6 +80,18 @@ def test_manifest_include_wildcard(fake_mod_root, cache_dir):
     assert "loc_files" in result
 
 
+def test_manifest_rejects_unknown_include_categories(fake_mod_root, cache_dir):
+    result = list_country_content(
+        "TST",
+        fake_mod_root,
+        include=["focuses", "focus"],
+        **_build_indexes(fake_mod_root, cache_dir),
+    )
+    assert result["ok"] is False
+    assert "['focus']" in result["error"]
+    assert "focuses" in result["error"]
+
+
 def test_manifest_limit_per_category(fake_mod_root, cache_dir):
     """`limit_per_category` caps each returned list."""
     result = list_country_content(

@@ -169,7 +169,8 @@ at 200 files; results use the standard output budget and pagination.
 Per-country manifest. **Default returns counts + 5-item samples only.** Pass
 `include=["focuses", "events"]` for full lists of those categories, or
 `include=["*"]` for everything. Each included category is capped at
-`limit_per_category` (default 100).
+`limit_per_category` (default 100). An unknown category name returns `ok: false`
+listing the valid ones.
 
 Categories: `focuses`, `events`, `event_files`, `decisions`, `ideas`,
 `loc_files`, `mios`, `mio_files`, `ai_strategies`, `ai_strategy_files`,

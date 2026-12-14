@@ -431,6 +431,7 @@ for "check this code's quality."
   root. Absolute paths are normalized to mod-relative paths; escapes are errors.
   Overrides `mode`. Each check filters this list by its own file-pattern (e.g. `mod_encoding` only looks at `.mod`,
   and `common_mistakes` only at `.txt` under `common/`, `events/`, `history/`, or `music/`).
+  Paths that exist in neither the mod nor the submod are listed in `missing`.
 - **`checks=[...]`** — subset of:
   - `common_mistakes` (`check_common_mistakes.py` — threat scale, scope, modifiers)
   - `mod_encoding` (`validate_mod_encoding.py` — `.mod` UTF-8 validity)
@@ -579,7 +580,8 @@ Pass `files` for a targeted scan; without it, walks the standard subdirs
 (`common/`, `events/`, `history/`, `interface/`, `localisation/`).
 
 Returns `{ok, checked, total, returned, truncated, violations: [{file,
-expected, actual}], counts}`.
+expected, actual}], counts}`. Requested `files` that do not exist are listed in
+`missing`; if none exist the call returns `ok: false`.
 `limit` (default 200) and `offset` (default 0) paginate violations while
 `checked` and `counts.violations` remain full-scan totals.
 

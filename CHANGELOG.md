@@ -8,6 +8,9 @@
 
 ### Fixed
 
+- `check_encoding(files=[...])` and `lint(files=[...])` list requested paths that do not
+  exist in `missing`, and `check_encoding` fails when none exist, instead of reporting a
+  typo as a clean run.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

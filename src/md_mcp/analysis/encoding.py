@@ -52,16 +52,23 @@ def check_encoding(
     targets: list[Path] = []
     target_relpaths: dict[Path, str] = {}
     seen_relpaths: set[str] = set()
+    missing: list[str] = []
     if files:
         for f in files:
             path = Path(f)
             rel = path.as_posix() if not path.is_absolute() else str(path)
             candidates = [path] if path.is_absolute() else [root / path for root in roots]
-            for candidate in candidates:
-                if candidate.exists():
-                    targets.append(candidate)
-                    target_relpaths[candidate] = rel
-                    break
+            found = next((candidate for candidate in candidates if candidate.exists()), None)
+            if found is None:
+                missing.append(f)
+                continue
+            targets.append(found)
+            target_relpaths[found] = rel
+        if not targets:
+            return enforce_budget(
+                {"ok": False, "error": "None of the requested files exist.", "missing": missing},
+                heavy_keys=("missing",),
+            )
     else:
         for root in roots:
             for sub in (*_TXT_DIRS, *_YML_DIRS):
@@ -102,8 +109,10 @@ def check_encoding(
             violations.append({"file": resolved_rel, "expected": "bom", "actual": "no-bom"})
 
     violation_page, truncated, total = paginate(violations, offset=offset, limit=limit)
+    result: dict = {"missing": missing} if missing else {}
     return enforce_budget(
         {
+            **result,
             "ok": True,
             "checked": len(targets),
             "total": total,
@@ -115,5 +124,5 @@ def check_encoding(
                 "violations": total,
             },
         },
-        heavy_keys=("violations",),
+        heavy_keys=("violations", "missing"),
     )

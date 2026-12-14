@@ -475,6 +475,7 @@ def lint_tool(
     #   relevant=None means "no filter — let each script do its native --mode all"
     #   relevant=[]   means "user has nothing in scope — every check no-ops"
     removed_paths: list[str] = []
+    missing_files: list[str] = []
     relevant: Optional[list[str]]
     try:
         if files is not None:
@@ -487,6 +488,12 @@ def lint_tool(
                         return {"ok": False, "error": f"{file!r} is outside the mod root"}
                     normalized = resolved.relative_to(mod_root.resolve()).as_posix()
                 explicit_files.append(normalized)
+            missing_files = [
+                path
+                for path in explicit_files
+                if not (mod_root / path).is_file()
+                and not (submod_root is not None and (submod_root / path).is_file())
+            ]
             relevant = explicit_files
         elif mode == "all":
             relevant = None
@@ -806,6 +813,8 @@ def lint_tool(
         "truncated": truncated,
         "checks": per_check,
     }
+    if missing_files:
+        summary["missing"] = missing_files
     if unsupported_overlay_files:
         summary["unsupported_overlay_files"] = unsupported_overlay_files
     if unchecked_scope_files:
@@ -827,7 +836,8 @@ def lint_tool(
         summary = fit_prefix(summary, len(issues_capped), clipped)
 
     return enforce_budget(
-        summary, heavy_keys=("issues", "unsupported_overlay_files", "unchecked_scope_files")
+        summary,
+        heavy_keys=("issues", "unsupported_overlay_files", "unchecked_scope_files", "missing"),
     )
 
 

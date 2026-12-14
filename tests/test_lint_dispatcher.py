@@ -938,6 +938,21 @@ def test_lint_explicit_and_all_modes_skip_git_discovery(tmp_path, monkeypatch, s
     assert out["ok"] is True
 
 
+def test_lint_reports_requested_files_that_do_not_exist(tmp_path):
+    seed_all_scripts(tmp_path, {})
+    (tmp_path / "events").mkdir()
+    (tmp_path / "events" / "real.txt").write_text("", encoding="utf-8")
+
+    out = lint_tool(
+        tmp_path,
+        files=["events/real.txt", "events/typo.txt"],
+        checks=["common_mistakes"],
+        validators=[],
+    )
+
+    assert out["missing"] == ["events/typo.txt"]
+
+
 def test_lint_empty_files_scope_skips_every_check(tmp_path):
     init_repo(tmp_path)
     seed_all_scripts(tmp_path, {})

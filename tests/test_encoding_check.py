@@ -138,3 +138,20 @@ def test_check_encoding_skips_a_listed_file_that_is_missing(fake_mod_root):
     result = check_encoding(fake_mod_root, files=files)
 
     assert [v["file"] for v in result["violations"]] == ["common/national_focus/test.txt"]
+
+
+def test_check_encoding_reports_missing_requested_files(fake_mod_root):
+    out = check_encoding(
+        fake_mod_root, files=["common/national_focus/test.txt", "common/national_focus/typo.txt"]
+    )
+
+    assert out["ok"] is True
+    assert out["checked"] == 1
+    assert out["missing"] == ["common/national_focus/typo.txt"]
+
+
+def test_check_encoding_fails_when_no_requested_file_exists(fake_mod_root):
+    out = check_encoding(fake_mod_root, files=["typo.txt"])
+
+    assert out["ok"] is False
+    assert out["missing"] == ["typo.txt"]

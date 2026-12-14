@@ -1093,6 +1093,71 @@ extensions, missing files and logs without parsed MD entries return
 `{ok: false, error}`. This analysis runs through the bounded worker pool so
 unrelated requests can continue.
 
+### Uploaded run outputs
+
+Each reader below takes one absolute file path under the same roots as
+`summarize_game_log`. Set `MD_MCP_UPLOADS_DIR` to the directory holding the run
+if it lives elsewhere. The game's `save games` directory is not allowed by
+default. Both the supplied path and the symlink target must have the right
+extension. Logs (`.log` or `.txt`) can be up to 256 MiB. Saves (`.hoi4`) can be
+up to 512 MiB and must start with `HOI4txt` (`save_as_binary=no`).
+
+Each call runs in a read-only subprocess with a 120-second timeout. No tool
+launches the game, searches for the latest run or writes a report folder.
+`limit` (default 10, maximum 100) and `offset` (default 0) page `rows` within
+the selected section. `total`, `returned` and `truncated` describe that page.
+Advance by `returned`, since the byte budget can shorten a page. `ok` means
+that the reader ran, not that the run passed.
+
+#### `focus_pacing(path, section?, gap_days?, max_gaps?, limit?, offset?) -> dict`
+
+Page `countries` (default), `gaps`, `completions` or `unattributed` lines.
+`verdict` and `gap_count` cover the whole log. Defaults count gaps longer than
+90 days and allow zero. Windows span the first and last tagged monthly benchmark.
+Without save snapshots a gap does not prove that a country was idle.
+
+#### `content_coverage(path, tag, section?, limit?, offset?) -> dict`
+
+Compare a tag's logged content with the mod's focus, decision and event scripts.
+`counts` reports coverage and missing input directories by kind. Page `never_fired`
+(default), `fired`, `fired_not_found` or inferred event `namespaces`. A hit counts
+log lines, not unique completions.
+
+#### `economy_trend(path, section?, inflation_above?, months?, limit?, offset?) -> dict`
+
+Page country `years` (default), `sustained_inflation` streaks or `world`
+quartiles. The default threshold is inflation above 10 percent for 12 consecutive
+months. Missing months break a streak. `status` is `pass`, `fail` or
+`insufficient_data` for the whole log.
+
+#### `benchmark_report(path, section?, limit?, offset?) -> dict`
+
+`world` (default) pages monthly world totals from `game.log`, excluding the
+upstream default observer tag and a likely partial final month. `errors` groups
+`error.log` messages by shape with counts and examples, dropping known noise
+from the mod's `validation_config.json`.
+
+#### `script_test_report(path, section?, min_runs?, limit?, offset?) -> dict`
+
+Read one `tests_*.log`. Page `tests` (default), `failures` with logger values,
+`inconclusive` test names or `didnt_run` entries by bundle. `min_runs` defaults
+to one resolution per test. `verdict` is `pass`, `fail` or `inconclusive`.
+
+#### `inspect_save(path, tag, section?, limit?, offset?) -> dict`
+
+Read a country's politics and economy variables and page its owned `states`
+(default) or `resources`. Returns parsed fields, not the raw country block.
+
+#### `save_structure(path, limit?, offset?) -> dict`
+
+Page top-level section names and starting lines. The reader checks quotes and
+braces through the end of the file even when the page is full.
+
+#### `save_integrity(path, limit?, offset?) -> dict`
+
+Check country blocks and state owners. Returns the file size, country and owner
+counts, final brace depth and `valid`. Page the reported problems in `rows`.
+
 ### `focus_reward_audit(tag, section?, limit?, offset?) -> dict`
 
 Run the mod's static `focus_reward_audit.py` for one country. The default

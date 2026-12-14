@@ -177,6 +177,14 @@ TOOL_SIGNATURES = {
     "summarize_game_log": (
         "path, top=15, limit=100, offset=0, countries=None, since=None, until=None"
     ),
+    "focus_pacing": "path, section='countries', gap_days=90, max_gaps=0, limit=10, offset=0",
+    "content_coverage": "path, tag, section='never_fired', limit=10, offset=0",
+    "economy_trend": "path, section='years', inflation_above=10.0, months=12, limit=10, offset=0",
+    "benchmark_report": "path, section='world', limit=10, offset=0",
+    "script_test_report": "path, section='tests', min_runs=1, limit=10, offset=0",
+    "inspect_save": "path, tag, section='states', limit=10, offset=0",
+    "save_structure": "path, limit=10, offset=0",
+    "save_integrity": "path, limit=10, offset=0",
     "ai_path_report": "tag, section=None, limit=15, offset=0",
     "focus_reward_audit": "tag, section='branches', limit=10, offset=0",
     "validation_timing_summary": "content, limit=20, offset=0, include_steps=False",
@@ -547,6 +555,14 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
         {"path": "relative.log"},
         {"ok": False, "error": "path must be an absolute path"},
     ),
+    "focus_pacing": ({"path": "game.log"}, {"ok": False}),
+    "content_coverage": ({"path": "game.log", "tag": "TST"}, {"ok": False}),
+    "economy_trend": ({"path": "game.log"}, {"ok": False}),
+    "benchmark_report": ({"path": "game.log"}, {"ok": False}),
+    "script_test_report": ({"path": "tests.log"}, {"ok": False}),
+    "inspect_save": ({"path": "test.hoi4", "tag": "TST"}, {"ok": False}),
+    "save_structure": ({"path": "test.hoi4"}, {"ok": False}),
+    "save_integrity": ({"path": "test.hoi4"}, {"ok": False}),
     "ai_path_report": ({"tag": "TST"}, {"ok": False}),
     "focus_reward_audit": ({"tag": "TST"}, {"ok": False}),
     "validation_timing_summary": (
@@ -771,6 +787,7 @@ def test_lint_and_validate_serialize_shared_runner(server, monkeypatch):
     ("tool", "implementation", "arguments"),
     [
         ("event_load", "event_load_tool", {}),
+        ("save_structure", "run_output_tool", {"path": "test.hoi4"}),
         ("ai_path_report", "ai_path_report_tool", {"tag": "USA"}),
         ("focus_reward_audit", "focus_reward_audit_tool", {"tag": "USA"}),
         ("changelog_preflight", "changelog_preflight", {}),

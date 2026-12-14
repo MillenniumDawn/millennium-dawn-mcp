@@ -558,20 +558,15 @@ def _event_load(mod_root: Path, payload: dict) -> dict:
 
 
 def _game_log_summary(mod_root: Path, payload: dict) -> dict:
-    raw_path = payload.get("path")
-    if not isinstance(raw_path, str) or not Path(raw_path).is_absolute():
-        return {"ok": False, "error": "path must be an absolute path"}
-    from md_mcp.util.pathing import resolve_run_output
+    from md_mcp.util.pathing import PathAccessError, resolve_run_output
 
-    if Path(raw_path).suffix.lower() not in {".log", ".txt"}:
-        return {"ok": False, "error": "path must end in .log or .txt"}
     uploads = payload.get("uploads_dir")
     try:
-        log_path = resolve_run_output(raw_path, mod_root, Path(uploads) if uploads else None)
-    except OSError, RuntimeError, ValueError:
-        return {"ok": False, "error": "Log file not found or outside the allowed roots"}
-    if log_path.suffix.lower() not in {".log", ".txt"}:
-        return {"ok": False, "error": "resolved path must end in .log or .txt"}
+        log_path = resolve_run_output(
+            payload.get("path", ""), mod_root, Path(uploads) if uploads else None
+        )
+    except PathAccessError as exc:
+        return {"ok": False, "error": str(exc)}
     try:
         top = max(0, int(payload.get("top", 15)))
         limit = max(0, int(payload.get("limit", 100)))
@@ -1442,6 +1437,13 @@ def run(operation: str, mod_root: Path, payload: dict) -> dict:
         return _event_load(mod_root, payload)
     if operation == "game_log_summary":
         return _game_log_summary(mod_root, payload)
+    if operation == "run_output":
+        from md_mcp.analysis.run_output import read_run_output
+
+        try:
+            return read_run_output(mod_root, **payload)
+        except (OSError, ValueError, ImportError) as exc:
+            return {"ok": False, "error": str(exc)[:1000]}
     if operation == "ai_path_report":
         return _ai_path_report(mod_root, payload)
     if operation == "focus_reward_audit":

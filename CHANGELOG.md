@@ -8,6 +8,9 @@
 
 ### Fixed
 
+- `find_references(kind="character")` and the `check_refs` character audit match
+  `recruit_character`, `retire_character`, `promote_character` and `is_character`.
+  `recruit_character` alone has 2,094 uses in Millennium Dawn and was not found before.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

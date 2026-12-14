@@ -50,6 +50,20 @@ def test_variable_pattern_matches_explicit_short_and_scoped_references():
     assert pattern.search("var = temp_opinion_extra") is None
 
 
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "recruit_character = TST_person",
+        "retire_character = TST_person",
+        "promote_character = TST_person",
+        "promote_character = { character = TST_person ideology = liberalism }",
+        "is_character = TST_person",
+    ],
+)
+def test_character_pattern_matches_recruit_retire_promote_and_is(reference):
+    assert _character_pattern("TST_person").search(reference)
+
+
 def test_focus_and_idea_patterns_require_complete_dotted_identifiers():
     assert _focus_pattern("TST.root").search("focus = TST.root.extra") is None
     assert _focus_pattern("TST.root").search("focus = TST.root") is not None

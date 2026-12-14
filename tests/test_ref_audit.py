@@ -988,6 +988,29 @@ def test_block_valued_reference_nodes_are_read_through_their_inner_key(fake_mod_
     }
 
 
+def test_recruited_and_retired_characters_are_audited(fake_mod_root, cache_dir):
+    source = fake_mod_root / "events" / "recruits.txt"
+    source.write_text(
+        "recruit_character = TST_missing_recruit\n"
+        "retire_character = TST_missing_retiree\n"
+        "recruit_character = TST_test_character\n",
+        encoding="utf-8",
+    )
+
+    out = check_refs(
+        fake_mod_root,
+        files=["events/recruits.txt"],
+        kinds=["character"],
+        **_indexes(fake_mod_root, cache_dir),
+        character_index=CharacterIndex(fake_mod_root, cache_dir, include_vanilla=False),
+    )
+
+    assert {(entry["kind"], entry["ref"]) for entry in out["unresolved"]} == {
+        ("character", "TST_missing_recruit"),
+        ("character", "TST_missing_retiree"),
+    }
+
+
 # ----- country tag, character, trait, and scripted definition kinds ------------
 
 _DEFINITION_REFS = """focus_tree = {

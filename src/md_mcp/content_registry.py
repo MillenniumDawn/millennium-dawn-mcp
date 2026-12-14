@@ -467,7 +467,8 @@ def _country_tag_pattern(target: str) -> re.Pattern:
 def _character_pattern(target: str) -> re.Pattern:
     return re.compile(
         r"\b(?:character|has_character|create_character|remove_character|"
-        r"modify_character|set_character)\s*=\s*(?:"
+        r"modify_character|set_character|recruit_character|retire_character|"
+        r"promote_character|is_character)\s*=\s*(?:"
         + _identifier(target)
         + r"|\{\s*character\s*=\s*"
         + _identifier(target)
@@ -671,6 +672,10 @@ AUDIT_NODE_SETS = {
             "remove_character",
             "modify_character",
             "set_character",
+            "recruit_character",
+            "retire_character",
+            "promote_character",
+            "is_character",
         }
     ),
     "trait": frozenset({"trait", "has_trait", "add_trait", "remove_trait", "remove_leader_trait"}),

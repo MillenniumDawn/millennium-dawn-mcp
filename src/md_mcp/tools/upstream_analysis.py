@@ -257,6 +257,32 @@ def game_log_summary_tool(
     return enforce_budget(bounded, heavy_keys=())
 
 
+def run_output_tool(
+    mod_root: Path,
+    uploads_dir: Path | None,
+    reader: str,
+    path: str,
+    limit: int = 10,
+    offset: int = 0,
+    **options,
+) -> dict:
+    """Run one uploaded-output reader in the time-limited analysis subprocess."""
+    result = _run_shim(
+        mod_root,
+        "run_output",
+        {
+            "reader": reader,
+            "path": path,
+            "uploads_dir": str(uploads_dir) if uploads_dir else None,
+            "limit": limit,
+            "offset": offset,
+            "options": options,
+        },
+        timeout=120,
+    )
+    return enforce_budget(result, heavy_keys=("rows",))
+
+
 def ai_path_report_tool(
     mod_root: Path,
     tag: str,

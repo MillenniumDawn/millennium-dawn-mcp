@@ -76,17 +76,29 @@ def roots_for(
     return roots
 
 
-def resolve_run_output(path: str, mod_root: Path, uploads_dir: Path | None = None) -> Path:
-    """Resolve an absolute run output inside the mod, HOI4 logs or configured uploads."""
-    if not Path(path).is_absolute():
+def resolve_run_output(
+    path: str, mod_root: Path, uploads_dir: Path | None = None, *, save: bool = False
+) -> Path:
+    """Resolve a log or text save inside the mod, HOI4 logs or configured uploads."""
+    if not isinstance(path, str) or not Path(path).is_absolute():
         raise PathAccessError("path must be an absolute path")
+    suffixes = (".hoi4",) if save else (".log", ".txt")
+    if Path(path).suffix.lower() not in suffixes:
+        raise PathAccessError(f"path must end in {' or '.join(suffixes)}")
     logs = Path("Paradox Interactive/Hearts of Iron IV/logs")
     roots = [mod_root, Path.home() / "Documents" / logs]
     if sys.platform.startswith("linux"):
         roots.append(Path.home() / ".local/share" / logs)
     if uploads_dir is not None:
         roots.append(uploads_dir)
-    return validate_user_path(path, roots, require_file=True)
+    try:
+        resolved = validate_user_path(path, roots, require_file=True)
+    except OSError, RuntimeError, ValueError:
+        kind = "Save" if save else "Log"
+        raise PathAccessError(f"{kind} file not found or outside the allowed roots") from None
+    if resolved.suffix.lower() not in suffixes:
+        raise PathAccessError(f"resolved path must end in {' or '.join(suffixes)}")
+    return resolved
 
 
 def is_under_vanilla(abs_path: Path, vanilla_path: Path | None) -> bool:

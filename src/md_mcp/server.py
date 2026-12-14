@@ -84,6 +84,7 @@ from .tools.upstream_analysis import (
     focus_reward_audit_tool,
     game_log_summary_tool,
     rename_focus_ids_tool,
+    run_output_tool,
     tick_audit_tool,
     tick_spot_check_tool,
 )
@@ -694,6 +695,98 @@ def build_server(settings: Settings):
             since=since,
             until=until,
         )
+
+    async def _run_output(reader: str, path: str, limit: int, offset: int, **options) -> dict:
+        return await blocking_tools.run(
+            run_output_tool,
+            settings.mod_root,
+            settings.uploads_dir,
+            reader,
+            path,
+            limit,
+            offset,
+            **options,
+        )
+
+    @mcp.tool(name="focus_pacing")
+    async def _focus_pacing(
+        path: str,
+        section: str = "countries",
+        gap_days: int = 90,
+        max_gaps: int = 0,
+        limit: int = 10,
+        offset: int = 0,
+    ) -> dict:
+        """Page countries, gaps, completions or unattributed focus lines from an absolute game log."""
+        return await _run_output(
+            "focus_pacing",
+            path,
+            limit,
+            offset,
+            section=section,
+            gap_days=gap_days,
+            max_gaps=max_gaps,
+        )
+
+    @mcp.tool(name="content_coverage")
+    async def _content_coverage(
+        path: str, tag: str, section: str = "never_fired", limit: int = 10, offset: int = 0
+    ) -> dict:
+        """Compare a tag's content to an absolute log; page never_fired, fired, fired_not_found or namespaces."""
+        return await _run_output("content_coverage", path, limit, offset, tag=tag, section=section)
+
+    @mcp.tool(name="economy_trend")
+    async def _economy_trend(
+        path: str,
+        section: str = "years",
+        inflation_above: float = 10.0,
+        months: int = 12,
+        limit: int = 10,
+        offset: int = 0,
+    ) -> dict:
+        """Page years, sustained_inflation or world quartiles from an absolute benchmark log."""
+        return await _run_output(
+            "economy_trend",
+            path,
+            limit,
+            offset,
+            section=section,
+            inflation_above=inflation_above,
+            months=months,
+        )
+
+    @mcp.tool(name="benchmark_report")
+    async def _benchmark_report(
+        path: str, section: str = "world", limit: int = 10, offset: int = 0
+    ) -> dict:
+        """Page world totals by month from an absolute game log, or grouped errors from error.log."""
+        return await _run_output("benchmark_report", path, limit, offset, section=section)
+
+    @mcp.tool(name="script_test_report")
+    async def _script_test_report(
+        path: str, section: str = "tests", min_runs: int = 1, limit: int = 10, offset: int = 0
+    ) -> dict:
+        """Page tests, failures, inconclusive or didnt_run from one absolute script test log."""
+        return await _run_output(
+            "script_test_report", path, limit, offset, section=section, min_runs=min_runs
+        )
+
+    @mcp.tool(name="inspect_save")
+    async def _inspect_save(
+        path: str, tag: str, section: str = "states", limit: int = 10, offset: int = 0
+    ) -> dict:
+        """Read a country's economy and page states or resources from an absolute text .hoi4 save."""
+        return await _run_output("inspect_save", path, limit, offset, tag=tag, section=section)
+
+    @mcp.tool(name="save_structure")
+    async def _save_structure(path: str, limit: int = 10, offset: int = 0) -> dict:
+        """Check quotes and braces and page top-level sections in an absolute text .hoi4 save."""
+        return await _run_output("save_structure", path, limit, offset)
+
+    @mcp.tool(name="save_integrity")
+    async def _save_integrity(path: str, limit: int = 10, offset: int = 0) -> dict:
+        """Check country blocks and state owners in an absolute text .hoi4 save and page errors."""
+        return await _run_output("save_integrity", path, limit, offset)
 
     @mcp.tool(name="ai_path_report")
     async def _ai_path_report(

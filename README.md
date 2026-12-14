@@ -137,7 +137,7 @@ Full env-var reference:
 | `MD_MCP_SUBMOD_ROOT` | Optional submod/worktree overlay; matching files take precedence over the mod root. The default cache moves under it. |
 | `HOI4_PATH` | Path to the vanilla `Hearts of Iron IV/` install (optional; doubles cold-build time). |
 | `MD_MCP_CACHE_DIR` | Override the cache location (use this for read-only checkouts). |
-| `MD_MCP_UPLOADS_DIR` | Optional existing directory (`uploads_dir` in TOML) for `summarize_game_log`. Otherwise only the mod root and HOI4 user logs are allowed. |
+| `MD_MCP_UPLOADS_DIR` | Optional existing directory (`uploads_dir` in TOML) for `summarize_game_log` and [uploaded logs and saves](docs/tools.md#uploaded-run-outputs). Otherwise only the mod root and HOI4 user logs are allowed. |
 | `MD_MCP_VALIDATOR_MODE` | `isolated` (default) or `in_process` (faster outside the stdio server; `serve` forces `isolated`). |
 | `MD_MCP_DEFAULT_LANG` | Default loc language for `resolve_loc` (defaults to `en`). |
 | `MD_MCP_LOC_LANGS` | Loc languages to index, e.g. `en,de` or `*` for all (defaults to `default_lang` plus English, which is always included). Other languages still resolve through a slower on-demand scan. Each language set has its own cache (`loc-en`, `loc-de_en`). |

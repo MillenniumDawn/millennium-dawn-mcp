@@ -6,10 +6,11 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, Optional
 
-from ..analysis.issue_delta import new_issue_dicts, prepare_baseline
+from ..analysis.issue_delta import DeltaResult, new_issue_dicts, prepare_baseline
 from ..analysis.suppressions import SUPPRESSION_SOURCE, suppressed_count
 from ..config import Settings
 from ..util.pathing import resolve_scope_file
@@ -80,6 +81,16 @@ def filter_and_cap(
     if limit >= 0 and total > limit:
         return filtered[:limit], True, total
     return filtered, False, total
+
+
+def _set_delta_counts(per_validator: list[dict], delta: DeltaResult) -> None:
+    # Credit each deduplicated issue to the validator that reported its final severity.
+    by_owner: dict[str, list[dict]] = defaultdict(list)
+    for issue, owner in zip(delta.issues, delta.owners, strict=True):
+        by_owner[owner].append(issue)
+    for entry in per_validator:
+        if entry["ok"]:
+            entry["counts"] = count_severities(by_owner[entry["name"]])
 
 
 def validate_tool(
@@ -192,13 +203,7 @@ def validate_tool(
     overall = {"error": 0, "warning": 0, "info": 0}
 
     results: Iterable[dict]
-    if (
-        validator is None
-        and files is None
-        and not staged_only
-        and not delta
-        and runner.mode == "isolated"
-    ):
+    if files is None and not staged_only and not delta and runner.mode == "isolated":
         results = runner.run_many([v.name for v in targets])
     else:
         results = (
@@ -228,9 +233,12 @@ def validate_tool(
                 ),
             }
         )
-        if result.get("ok"):
-            aggregated.extend(result["issues"])
+        if not result.get("ok"):
+            continue
+        if delta:
             issue_records.extend((issue, v.name) for issue in result["issues"])
+        else:
+            aggregated.extend(result["issues"])
             for k, n in result["counts"].items():
                 overall[k] = overall.get(k, 0) + n
 
@@ -245,16 +253,7 @@ def validate_tool(
         aggregated = delta_result.issues
         unclassified = delta_result.unclassified
         overall = count_severities(aggregated)
-        # One owner per deduped issue keeps the breakdown summing to `overall`.
-        for entry in per_validator:
-            if not entry["ok"]:
-                continue
-            owned = [
-                issue
-                for issue, owner in zip(aggregated, delta_result.owners, strict=True)
-                if owner == entry["name"]
-            ]
-            entry["counts"] = count_severities(owned)
+        _set_delta_counts(per_validator, delta_result)
 
     if strict:
         overall = _apply_strict(overall)
@@ -332,11 +331,6 @@ def _classify_scope_files(
         except OSError, RuntimeError:
             missing.append(path)
     return missing, overlay_files
-
-
-def _missing_scope_files(settings: Settings, files: list[str]) -> list[str]:
-    """Scope paths that are a file in neither the overlay nor the base mod."""
-    return _classify_scope_files(settings.mod_root, settings.submod_root, files)[0]
 
 
 def _is_non_english_loc(path: str) -> bool:

@@ -243,15 +243,9 @@ def test_scope_files_resolve_against_the_submod_then_the_base_mod(fake_mod_root,
     submod = tmp_path / "Submod"
     (submod / "events").mkdir(parents=True)
     (submod / "events" / "overlay.txt").write_text("x", encoding="utf-8")
-    settings = Settings(
-        mod_root=fake_mod_root,
-        vanilla_path=None,
-        cache_dir=fake_mod_root / ".md-mcp-cache",
-        submod_root=submod,
-    )
-
-    missing = validation_tools._missing_scope_files(
-        settings,
+    missing, overlay_files = validation_tools._classify_scope_files(
+        fake_mod_root,
+        submod,
         [
             "events/overlay.txt",
             "events\\test_events.txt",
@@ -263,6 +257,7 @@ def test_scope_files_resolve_against_the_submod_then_the_base_mod(fake_mod_root,
 
     # A directory is not a scope file: it would match no input and report nothing.
     assert missing == ["events/absent.txt", "../outside.txt", "events"]
+    assert overlay_files == ["events/overlay.txt"]
 
 
 def test_validate_large_missing_scope_list_is_budgeted(fake_mod_root):
@@ -852,6 +847,27 @@ def test_validate_delta_breakdown_credits_escalated_severity_to_reporter(
     assert per["alpha"] == {"error": 0, "warning": 0, "info": 0}
     assert per["beta"] == {"error": 1, "warning": 0, "info": 0}
     assert result["issues"][0]["detected_by"] == ["beta"]
+
+
+def test_validate_delta_counts_all_owners_before_filtering_and_capping(fake_mod_root, monkeypatch):
+    result = _run_all_delta(
+        fake_mod_root,
+        monkeypatch,
+        {
+            "alpha": [_shared("warning"), {**_shared("info"), "line": 6}],
+            "beta": [_shared("error"), {**_shared("warning"), "line": 7}],
+        },
+        strict=True,
+        severity_min="warning",
+        limit=1,
+    )
+
+    per = {entry["name"]: entry["counts"] for entry in result["validators"]}
+    assert per["alpha"] == {"error": 0, "warning": 0, "info": 1}
+    assert per["beta"] == {"error": 2, "warning": 0, "info": 0}
+    assert result["counts"] == {"error": 2, "warning": 0, "info": 1}
+    assert result["issues_total_after_filter"] == 2
+    assert result["truncated"] and len(result["issues"]) == 1
 
 
 def test_validate_delta_bare_main_is_a_ref_not_a_cwd_file(fake_mod_root, monkeypatch, tmp_path):

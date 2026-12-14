@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from stat import S_ISDIR
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
@@ -651,6 +652,14 @@ def test_subprocess_failure_shapes(unit_mod: Path, monkeypatch: pytest.MonkeyPat
     assert "exited with code 3: boom upstream" in failed["error"]
 
 
+def test_subprocess_run_leaves_no_bytecode_in_the_mod(unit_mod: Path) -> None:
+    # The real subprocess shim, not `inproc_shim`: the flag it sets is what is tested.
+    plan = rename_focus_ids_tool(unit_mod, FOCUS_REL, "TST")
+    assert plan["ok"] is True
+    assert plan["mapping_count"] == 3
+    assert [path for path in unit_mod.rglob("__pycache__")] == []
+
+
 # ---------------------------------------------------------------------------
 # Direct in-process shim coverage
 #
@@ -1027,8 +1036,12 @@ def _count_oracle_replacements(fixture: Path, rel: str, mapping: dict[str, str])
 def _tree_signatures(mod_root: Path, names: tuple[str, ...]) -> dict[str, tuple[int, int]]:
     """size/mtime signatures of every file and directory under `names`.
 
-    Concurrent external edits can change signatures between snapshots; a
-    failure lists the exact paths so accidental tool writes stay separable.
+    `__pycache__` is left out: under xdist, other workers import the mod's
+    `tools/` scripts from this same checkout while the snapshot is open (#369).
+    A directory keeps no mtime, because creating its `__pycache__` bumps it;
+    files appearing or vanishing still change the key set.
+    `test_subprocess_run_leaves_no_bytecode_in_the_mod` covers the tool's own
+    bytecode on a tree nothing else touches.
     """
     signatures: dict[str, tuple[int, int]] = {}
     for name in names:
@@ -1036,9 +1049,14 @@ def _tree_signatures(mod_root: Path, names: tuple[str, ...]) -> dict[str, tuple[
         if not base.is_dir():
             continue
         for path in base.rglob("*"):
+            if "__pycache__" in path.parts:
+                continue
             try:
                 stat = path.stat()
             except OSError:
+                continue
+            if S_ISDIR(stat.st_mode):
+                signatures[path.relative_to(mod_root).as_posix()] = (0, 0)
                 continue
             signatures[path.relative_to(mod_root).as_posix()] = (
                 stat.st_size,
@@ -1054,8 +1072,7 @@ def test_real_mod_rename_plan_and_preview_are_read_only(
     focus_rel = "common/national_focus/05_usa.txt"
     focus_path = real_mod_root / focus_rel
     before = focus_path.read_bytes()
-    # Everything the tool can touch: the four scan trees plus the helper dirs,
-    # so accidental writes or stray __pycache__ cannot hide in them.
+    # Everything the tool can touch: the four scan trees plus the helper dirs.
     watched = ("common", "events", "history", "interface", "tools")
     before_signatures = _tree_signatures(real_mod_root, watched)
 

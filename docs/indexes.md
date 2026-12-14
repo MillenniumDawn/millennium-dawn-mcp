@@ -94,7 +94,11 @@ to `spawn` on Windows.
 |---|---|---|---|
 | `FocusIndex` | `common/national_focus/` | `id` | Detects `focus_tree`, `shared_focus`, `joint_focus`. |
 | `EventIndex` | `events/` | `id` (namespace.n) | Tracks file-level namespaces too. |
-| `DecisionIndex` | `common/decisions/` | `id` | Stores category. |
+| `DecisionIndex` | `common/decisions/` | `id` | Excludes category files. Stores category, timing, cost and gates. |
+| `DecisionCategoryIndex` | `common/decisions/categories/` | `id` | Top-level categories, gates and icons. |
+| `MioIndex` | `common/military_industrial_organization/organizations/` | `id` | Includes generic templates. Inheritance is resolved at lookup. |
+| `AiStrategyIndex` | `common/ai_strategy/` | `id` | Top-level strategies and enable gates. |
+| `ScriptedGuiIndex` | `common/scripted_guis/` | `id` | Windows inside `scripted_gui`, bindings and potential calls. |
 | `IdeaIndex` | `common/ideas/` | `id` | Stores category + slot. |
 | `GfxIndex` | `interface/` | `name` | Sprite name → texture path. |
 | `CountryTagIndex` | `common/country_tags/` | `tag` | Tag → country-history path. |

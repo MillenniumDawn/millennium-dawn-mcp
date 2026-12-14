@@ -1,0 +1,24 @@
+"""Named AI strategies, not the nested ai_strategy directives."""
+
+from functools import partial
+
+from ..paradox.nodes import Node, symbol_or_str
+from ..paradox.schema import summarize_fields
+from .base import FILE_NOT_FOUND, ParsedTxtIndex
+from .definitions import parse_named_blocks_file
+
+
+def _strategy_fields(node: Node, text: str) -> dict:
+    allowed = node.get("allowed")
+    tag = symbol_or_str(allowed.get("original_tag") or allowed.get("tag")) if allowed else None
+    return {"tag": tag, **summarize_fields(node, text, "enable")}
+
+
+class AiStrategyIndex(ParsedTxtIndex):
+    cache_name = "ai_strategy"
+    subdir = "common/ai_strategy"
+    parser_fn = staticmethod(
+        partial(parse_named_blocks_file, kind="ai_strategy", project=_strategy_fields)
+    )
+    missing_result = FILE_NOT_FOUND
+    track_parse_errors = True

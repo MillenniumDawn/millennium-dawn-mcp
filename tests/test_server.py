@@ -18,6 +18,7 @@ import pytest
 from md_mcp import server as server_module
 from md_mcp.config import Settings
 from md_mcp.server import build_server
+from tests.support.indexes import write_stepped
 from tests.support.mcp_protocol import tool_payload
 from tests.support.mod import in_process_settings
 
@@ -85,6 +86,10 @@ TOOL_SIGNATURES = {
     "resolve_sprite": "name",
     "resolve_event": "event_id",
     "resolve_decision": "decision_id",
+    "resolve_decision_category": "category_id",
+    "resolve_mio": "mio_id, limit=50, offset=0",
+    "resolve_ai_strategy": "strategy_id",
+    "resolve_scripted_gui": "gui_id, limit=50, offset=0",
     "resolve_idea": "idea_id",
     "resolve_country_tag": "tag",
     "resolve_character": "character_id",
@@ -106,6 +111,7 @@ TOOL_SIGNATURES = {
     "find_traits": "query=None, limit=200, offset=0",
     "find_scripted_effects": "query=None, limit=200, offset=0",
     "find_scripted_triggers": "query=None, limit=200, offset=0",
+    "find_mios": "query=None, limit=50, offset=0",
     "find_on_actions": "query=None, limit=200, offset=0",
     "find_technologies": "query=None, limit=200, offset=0",
     "find_dynamic_modifiers": "query=None, limit=200, offset=0",
@@ -344,6 +350,19 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
         {"decision_id": "TST_simple_decision"},
         {"ok": True, "category": "TST_category"},
     ),
+    "resolve_decision_category": (
+        {"category_id": "missing"},
+        {"ok": False, "error": "Decision category not found"},
+    ),
+    "resolve_mio": ({"mio_id": "missing"}, {"ok": False, "error": "MIO not found"}),
+    "resolve_ai_strategy": (
+        {"strategy_id": "missing"},
+        {"ok": False, "error": "AI strategy not found"},
+    ),
+    "resolve_scripted_gui": (
+        {"gui_id": "missing"},
+        {"ok": False, "error": "Scripted GUI not found"},
+    ),
     "resolve_idea": ({"idea_id": "TST_simple_idea"}, {"ok": True, "category": "country"}),
     "resolve_country_tag": (
         {"tag": "TST"},
@@ -395,6 +414,7 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
         },
     ),
     "parse_string": ({"text": "a = 1"}, {"ok": True}),
+    "find_mios": ({}, {"ok": True, "total": 0}),
     "find_on_actions": ({}, {"ok": True}),
     "find_technologies": ({}, {"ok": True}),
     "find_dynamic_modifiers": ({}, {"ok": True}),
@@ -845,6 +865,71 @@ def test_summarize_game_log_forwards_every_option(
     assert payload == {"ok": True, "path": "/tmp/session.log", "offset": 1}
     assert observed["uploads_dir"] == tmp_path
     assert {key: observed[key] for key in arguments} == arguments
+
+
+def test_registry_content_tools_share_their_indexes(server, fake_mod_root):
+    org = "common/military_industrial_organization/organizations/MD_TST_organizations.txt"
+    strategy = "common/ai_strategy/TST.txt"
+    gui = "common/scripted_guis/99_TST_scripted_guis.txt"
+    category = "common/decisions/categories/test.txt"
+    event = "events/refs.txt"
+    files = {
+        org: "local_org = { include = missing_template }\nTST_factory = { }",
+        strategy: "local_plan = { enable = { always = yes } }",
+        "common/ai_strategy/shared.txt": "shared_plan = { allowed = { original_tag = TST } }",
+        "common/scripted_guis/zz.txt": "scripted_gui = { OTHER_panel = { } }",
+        gui: 'scripted_gui = { local_panel = { window_name = "window" } }',
+        category: "TST_category = { icon = test_icon scripted_gui = local_panel }",
+        event: """mio:TST_factory = { }
+            design_team = mio:missing_team
+            is_military_industrial_organization = local_org
+            has_military_industrial_organization = absent
+            has_military_industrial_organization = var:org
+            include = unrelated
+            ai_strategy = local_plan
+            ai_strategy = { type = role_ratio id = not_a_strategy }
+            has_ai_strategy = missing_plan
+            scripted_gui = missing_panel
+        """,
+    }
+    for path, text in files.items():
+        write_stepped(fake_mod_root / path, text, 1)
+
+    manifest = _call(server, "list_country_content", {"tag": "TST", "include": ["*"]})
+    assert manifest["mios"] == ["TST_factory", "local_org"]
+    assert manifest["mio_files"] == [org]
+    assert manifest["ai_strategies"] == ["local_plan", "shared_plan"]
+    assert manifest["ai_strategy_files"] == [strategy, "common/ai_strategy/shared.txt"]
+    assert manifest["scripted_guis"] == ["local_panel"]
+    assert manifest["scripted_gui_files"] == [gui]
+    page = _call(server, "find_mios", {"limit": 1, "offset": 0})
+    assert page["total"] == 2 and page["truncated"]
+    assert page["matches"][0] == {"id": "TST_factory", "file": org, "line": 2, "kind": "mio"}
+    assert _call(server, "resolve_mio", {"mio_id": "TST_factory"})["file"] == org
+    assert _call(server, "resolve_ai_strategy", {"strategy_id": "local_plan"})["file"] == strategy
+    panel = _call(server, "resolve_scripted_gui", {"gui_id": "local_panel"})
+    assert panel["window_name"] == "window"
+    cat = _call(server, "resolve_decision_category", {"category_id": "TST_category"})
+    assert cat["parsed"]["icon"] == "test_icon"
+    audit = _call(
+        server,
+        "check_refs",
+        {"files": list(files), "kinds": ["mio", "ai_strategy", "scripted_gui"]},
+    )
+    assert audit["counts"]["mio"] == {"checked": 5, "unresolved": 3}
+    assert [(ref["kind"], ref["ref"]) for ref in audit["unresolved"]] == [
+        ("ai_strategy", "missing_plan"),
+        ("mio", "absent"),
+        ("mio", "missing_team"),
+        ("mio", "missing_template"),
+        ("scripted_gui", "missing_panel"),
+    ]
+    for kind, target, path in (
+        ("scripted_gui", "local_panel", category),
+        ("ai_strategy", "local_plan", event),
+    ):
+        refs = _call(server, "find_references", {"kind": kind, "target": target})
+        assert [match["file"] for match in refs["matches"]] == [path]
 
 
 def test_definition_finder_ignores_client_kind_override(server):

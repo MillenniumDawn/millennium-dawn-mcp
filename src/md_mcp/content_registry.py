@@ -11,9 +11,11 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from .indexes import (
+    AiStrategyIndex,
     CharacterIndex,
     CountryHistoryIndex,
     CountryTagIndex,
+    DecisionCategoryIndex,
     DecisionIndex,
     DynamicModifierIndex,
     EventIndex,
@@ -21,9 +23,11 @@ from .indexes import (
     GfxIndex,
     IdeaIndex,
     LocalisationIndex,
+    MioIndex,
     ModifierDefinitionIndex,
     OnActionIndex,
     ScriptedEffectIndex,
+    ScriptedGuiIndex,
     ScriptedTriggerIndex,
     TechnologyIndex,
     TraitIndex,
@@ -89,6 +93,13 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
         audit_resolver=True,
         encoding_dirs=("events",),
         encoding_order=1,
+    ),
+    ContentType(
+        "decision_category",
+        "DecisionCategoryIndex",
+        ("common/decisions/categories/",),
+        "decision_category_index",
+        index_class=DecisionCategoryIndex,
     ),
     ContentType(
         "decision",
@@ -253,9 +264,36 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "mio",
-        path_prefixes=("common/military_industrial_organization/",),
-        manifest_categories=("mio_files",),
+        "MioIndex",
+        ("common/military_industrial_organization/",),
+        "mio_index",
+        ("mios", "mio_files"),
+        index_class=MioIndex,
+        manifest_extractor="tagged_definitions",
+        audit_resolver=True,
         encoding_dirs=("common",),
+    ),
+    ContentType(
+        "ai_strategy",
+        "AiStrategyIndex",
+        ("common/ai_strategy/",),
+        "ai_strategy_index",
+        ("ai_strategies", "ai_strategy_files"),
+        index_class=AiStrategyIndex,
+        manifest_extractor="tagged_definitions",
+        audit_resolver=True,
+        audit_symbol_nodes=("ai_strategy", "has_ai_strategy"),
+    ),
+    ContentType(
+        "scripted_gui",
+        "ScriptedGuiIndex",
+        ("common/scripted_guis/",),
+        "scripted_gui_index",
+        ("scripted_guis", "scripted_gui_files"),
+        index_class=ScriptedGuiIndex,
+        manifest_extractor="tagged_definitions",
+        audit_resolver=True,
+        audit_symbol_nodes=("scripted_gui",),
     ),
     ContentType(
         "history",
@@ -343,6 +381,14 @@ def _decision_pattern(target: str) -> re.Pattern:
         r"\b(?:activate_decision|unlock_decision_tooltip|remove_decision|decision)\s*=\s*"
         + _identifier(target)
     )
+
+
+def _ai_strategy_pattern(target: str) -> re.Pattern:
+    return re.compile(r"\b(?:ai_strategy|has_ai_strategy)\s*=\s*" + _identifier(target))
+
+
+def _scripted_gui_pattern(target: str) -> re.Pattern:
+    return re.compile(r"\bscripted_gui\s*=\s*" + _identifier(target))
 
 
 def _idea_pattern(target: str) -> re.Pattern:
@@ -443,6 +489,8 @@ _REFERENCE_PATTERN_BUILDERS = {
     "focus": _focus_pattern,
     "event": _event_pattern,
     "decision": _decision_pattern,
+    "ai_strategy": _ai_strategy_pattern,
+    "scripted_gui": _scripted_gui_pattern,
     "idea": _idea_pattern,
     "loc": _loc_pattern,
     "sprite": _sprite_pattern,
@@ -460,6 +508,22 @@ KIND_ALIASES = REFERENCE_KIND_ALIASES
 
 # Directories to scan per reference kind. Keep the set small to minimise false positives.
 _REFERENCE_DIRS = {
+    "ai_strategy": [
+        "common/ai_strategy",
+        "common/ai_strategy_plans",
+        "common/national_focus",
+        "common/decisions",
+        "common/scripted_effects",
+        "common/scripted_triggers",
+        "events",
+    ],
+    "scripted_gui": [
+        "common/decisions",
+        "common/scripted_guis",
+        "common/scripted_effects",
+        "common/scripted_triggers",
+        "events",
+    ],
     "focus": [
         "common/national_focus",
         "events",
@@ -560,6 +624,8 @@ _REFERENCE_DIRS = {
         "history/units",
     ],
     "scripted_effect": [
+        "common/ai_strategy",
+        "common/scripted_guis",
         "common/scripted_effects",
         "common/scripted_triggers",
         "common/national_focus",
@@ -570,6 +636,8 @@ _REFERENCE_DIRS = {
         "history/countries",
     ],
     "scripted_trigger": [
+        "common/ai_strategy",
+        "common/scripted_guis",
         "common/scripted_triggers",
         "common/scripted_effects",
         "common/national_focus",

@@ -76,7 +76,50 @@ isn't declared at the top.
 
 ### `resolve_decision(decision_id: str) -> dict`
 
-Returns `{id, category, file, line}`.
+Returns `{id, category, file, line, parsed}`. `parsed` includes `cost`,
+`days_remove`, `fire_only_once`, whether `ai_will_do` is present, and summaries
+of `visible`, `available` and `target_root_trigger`. Missing fields are `null`
+except for the `ai_will_do` presence flag. Script excerpts here and in the
+resolvers below are capped at 240 characters, ending in `...` when clipped.
+Read `md://decision/{id}` for the complete decision.
+
+### `resolve_decision_category(category_id: str) -> dict`
+
+Looks up the top-level category in `common/decisions/categories/`. Returns
+its file and line plus `parsed.allowed`, `parsed.visible` and `parsed.icon`.
+
+### `find_mios(query?, limit=50, offset=0) -> dict`
+
+Search organization and template IDs by substring. Each match gives the ID,
+kind, file and line. `total`, `returned` and `truncated` describe the page.
+
+### `resolve_mio(mio_id, limit=50, offset=0) -> dict`
+
+Returns the definition's file and line, `include_chain` (nearest parent first,
+up to 50 IDs), and the effective `allowed`, `visible` and `available` entries
+in `gates`. Each entry names its source organization and summarizes the script.
+A child replaces a gate or clears it with `delete_included_values`. A cycle or
+missing template returns `ok: false` and the failing `target`, not partial gates.
+
+`initial_trait_source` names the last organization to set the initial trait.
+`traits` pages the remaining tokens with their source and last `overridden_by`,
+if any, after additions and removals. `traits_total`, `traits_returned` and
+`traits_truncated` describe the page. This does not score bonuses.
+
+### `resolve_ai_strategy(strategy_id: str) -> dict`
+
+Returns a named strategy's file, line and `enable` summary. A direct tag in
+`allowed`, a tag filename or a tag prefix can identify the country. When its
+`TAG_ai_behavior` rule exists, `ai_behavior` gives the rule ID, file, line and
+arguments for `ai_path_report`. Otherwise `ai_behavior` is `null`.
+
+### `resolve_scripted_gui(gui_id, limit=50, offset=0) -> dict`
+
+Returns the GUI's file, line, `context_type` and `window_name`. `effects` and
+`triggers` list the GUI's bindings. `scripted_effects` and `scripted_triggers`
+list direct calls that match indexed definitions, including nested calls.
+`limit` and `offset` apply to each list, with separate `_total`, `_returned`
+and `_truncated` fields.
 
 ### `resolve_idea(idea_id: str) -> dict`
 
@@ -129,7 +172,8 @@ Per-country manifest. **Default returns counts + 5-item samples only.** Pass
 `limit_per_category` (default 100).
 
 Categories: `focuses`, `events`, `event_files`, `decisions`, `ideas`,
-`loc_files`, `mio_files`, `history_files`, `oob_files`, `namelist_files`,
+`loc_files`, `mios`, `mio_files`, `ai_strategies`, `ai_strategy_files`,
+`scripted_guis`, `scripted_gui_files`, `history_files`, `oob_files`, `namelist_files`,
 `country_tags`, `characters`, `character_files`, `traits`, `trait_files`,
 `scripted_effects`, `scripted_effect_files`, `scripted_triggers`, and
 `scripted_trigger_files`.
@@ -630,10 +674,10 @@ budget-guarded `matches` page.
 
 Reverse-lookup: every place a focus / event / decision / idea / loc-key /
 sprite / flag / variable / country tag / character / trait / scripted effect /
-scripted trigger is referenced.
+scripted trigger / AI strategy / scripted GUI is referenced.
 
 - **`kind`** — one of `focus, event, decision, idea, loc, sprite, flag, variable,
-  country_tag, character, trait, scripted_effect, scripted_trigger`.
+  country_tag, character, trait, scripted_effect, scripted_trigger, ai_strategy, scripted_gui`.
 - **`limit=100`**, **`offset=0`** — pagination over the match list.
 - **`snippet_chars=120`** — per-match snippet length.
 - **`files_only=True`** — collapse to a unique file list with hit counts (much
@@ -774,6 +818,12 @@ validators can't be scoped to a file, and `resolve_*` is one id per call.
   in the index), `scripted_trigger` (same caveat). Omitting `kinds` runs all
   of these. `duplicate_icons` (focuses in one file sharing an icon id) runs
   only when named.
+- Opt in to `mio` for organization `include` targets, `mio:ID` scopes and
+  values, and literal `has_military_industrial_organization` and
+  `is_military_industrial_organization` targets. `scripted_gui` and
+  `ai_strategy` check literal assignments (`scripted_gui = ID`, `ai_strategy = ID`,
+  `has_ai_strategy = ID`). The `id` inside an `ai_strategy = { ... }` directive
+  names its target, not a strategy definition, so it is not checked.
 - Unresolved refs are deduped by (kind, id) with `count` and up to 3 `sites`
   (`{file, line, via, referrer}`).
 - **`limit=200`**, **`offset=0`** — paginate the unresolved list. `-1` returns

@@ -88,8 +88,9 @@ return {"total": total, "returned": len(sliced), "truncated": truncated, "matche
 
 If the SDK-serialized MCP result exceeds `budget`, drop keys from `heavy_keys`
 (in order) until it fits. Each dropped key gets a `<key>_dropped: <original_count>`
-sibling and the result is tagged `size_truncated=True`.
-Wrappers with pagination metadata should update `returned` and `truncated` after
+sibling and the result is tagged `size_truncated=True`. If the result has
+`<key>_returned` or `<key>_truncated`, they become `0` and `True`.
+Wrappers with other pagination metadata should update `returned` and `truncated` after
 a payload is dropped, then check the corrected response against the same budget.
 
 ```python

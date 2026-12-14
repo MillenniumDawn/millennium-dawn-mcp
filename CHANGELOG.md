@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- When the response budget drops a list, its `<list>_returned` and `<list>_truncated`
+  counters now say 0 and true instead of keeping the pre-drop values.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

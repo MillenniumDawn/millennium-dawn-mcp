@@ -88,6 +88,22 @@ def test_enforce_budget_drops_heavy_keys_on_a_copy():
     assert result == before
 
 
+def test_enforce_budget_resets_counters_of_a_dropped_key():
+    result = {
+        "ok": True,
+        "items": ["x" * 50_000],
+        "items_returned": 1,
+        "items_truncated": False,
+        "other_returned": 3,
+    }
+
+    out = enforce_budget(result, budget=1000, heavy_keys=("items",))
+
+    assert out["items_returned"] == 0
+    assert out["items_truncated"] is True
+    assert out["other_returned"] == 3
+
+
 def test_enforce_budget_measures_utf8_bytes_not_chars():
     # 400 three-byte characters: about 425 chars of JSON, but about 1225 bytes.
     result = {"ok": True, "items": ["€" * 400]}

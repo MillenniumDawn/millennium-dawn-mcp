@@ -88,7 +88,7 @@ def generate_event(
         opt_id = f"{eid}.{option_letters[i]}"
         parts.append("\toption = {")
         parts.append(f"\t\tname = {opt_id}")
-        parts.append(f'\t\tlog = "[GetDateText]: [This.GetName]: {opt_id} executed"')
+        parts.append(f'\t\tlog = "[GetDateText]: [This.GetTag]: {opt_id} executed"')
         if opt.get("ai_chance") is not None:
             try:
                 ai_chance = int(opt["ai_chance"])

@@ -100,7 +100,7 @@ def generate_decision(
         parts.append("")
 
     parts.append("\t\tcomplete_effect = {")
-    parts.append(f'\t\t\tlog = "[GetDateText]: [Root.GetName]: Decision {id} completed"')
+    parts.append(f'\t\t\tlog = "[GetDateText]: [Root.GetTag]: Decision {id} completed"')
     if complete_effect:
         parts.extend(indent(complete_effect, 3))
     parts.append("\t\t}")

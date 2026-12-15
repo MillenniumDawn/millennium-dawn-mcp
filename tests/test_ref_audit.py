@@ -200,6 +200,8 @@ def test_counts_only_and_pagination(audit_mod):
     out = check_refs(root, files=["common/national_focus/TST_audit.txt"], counts_only=True, **idx)
     assert "unresolved" not in out
     assert out["total_unresolved"] > 0
+    assert out["returned"] == 0
+    assert out["truncated"] is True
 
     page = check_refs(root, files=["common/national_focus/TST_audit.txt"], limit=2, offset=0, **idx)
     assert len(page["unresolved"]) == 2
@@ -265,6 +267,8 @@ def test_duplicate_icons_groups_focus_sites_and_paginates(audit_mod):
     )
     assert "duplicate_icons" not in counts_only
     assert counts_only["total_duplicate_icons"] == 2
+    assert counts_only["returned_duplicate_icons"] == 0
+    assert counts_only["duplicate_icons_truncated"] is True
     last_page = check_refs(
         root,
         files=["common/national_focus/TST_audit.txt"],
@@ -986,6 +990,126 @@ def test_block_valued_reference_nodes_are_read_through_their_inner_key(fake_mod_
         ("sprite", "GFX_missing_block_icon"),
         ("character", "TST_missing_character"),
     }
+
+
+def test_recruited_and_retired_characters_are_audited(fake_mod_root, cache_dir):
+    source = fake_mod_root / "events" / "recruits.txt"
+    source.write_text(
+        "recruit_character = TST_missing_recruit\n"
+        "retire_character = TST_missing_retiree\n"
+        "recruit_character = TST_test_character\n",
+        encoding="utf-8",
+    )
+
+    out = check_refs(
+        fake_mod_root,
+        files=["events/recruits.txt"],
+        kinds=["character"],
+        **_indexes(fake_mod_root, cache_dir),
+        character_index=CharacterIndex(fake_mod_root, cache_dir, include_vanilla=False),
+    )
+
+    assert {(entry["kind"], entry["ref"]) for entry in out["unresolved"]} == {
+        ("character", "TST_missing_recruit"),
+        ("character", "TST_missing_retiree"),
+    }
+
+
+def test_promotions_only_audit_character_arguments(fake_mod_root, cache_dir):
+    (fake_mod_root / "events/promotions.txt").write_text(
+        "TST_test_character = { promote_character = yes if = { promote_character = nazism } }\n"
+        "every_character = { promote_character = Western_Autocracy }\n"
+        "random_character = { promote_character = { ideology = socialism } }\n"
+        "promote_character = TST_test_character\n"
+        "promote_character = missing_person\n"
+        "promote_character = { character = TST_absent ideology = liberalism }\n"
+    )
+    out = check_refs(
+        fake_mod_root,
+        files=["events/promotions.txt"],
+        kinds=["character"],
+        **_indexes(fake_mod_root, cache_dir),
+        character_index=CharacterIndex(fake_mod_root, cache_dir, include_vanilla=False),
+    )
+    assert out["counts"]["character"] == {"checked": 3, "unresolved": 2}
+    assert {item["ref"] for item in out["unresolved"]} == {"missing_person", "TST_absent"}
+
+
+def test_trait_lists_and_leader_trait_effects_are_audited(fake_mod_root, cache_dir):
+    source = fake_mod_root / "events" / "leader_traits.txt"
+    source.write_text(
+        'create_country_leader = { traits = { "TST_test_trait" TST_missing_listed } }\n'
+        "add_country_leader_trait = TST_missing_added\n"
+        "generate_scientist_character = { traits = { scientist_trait_genius } }\n",
+        encoding="utf-8",
+    )
+
+    out = check_refs(
+        fake_mod_root,
+        files=["events/leader_traits.txt"],
+        kinds=["trait"],
+        **_indexes(fake_mod_root, cache_dir),
+        trait_index=TraitIndex(fake_mod_root, cache_dir, include_vanilla=False),
+    )
+
+    assert {(entry["kind"], entry["ref"]) for entry in out["unresolved"]} == {
+        ("trait", "TST_missing_listed"),
+        ("trait", "TST_missing_added"),
+    }
+
+
+def test_nested_leader_references_count_each_site_once(fake_mod_root, cache_dir):
+    (fake_mod_root / "events" / "leaders.txt").write_text(
+        "promote_character = {\n character = TST_absent\n}\n"
+        "add_unit_leader_trait = {\n trait = TST_unknown\n}\n"
+    )
+    out = check_refs(
+        fake_mod_root,
+        files=["events/leaders.txt"],
+        kinds=["character", "trait"],
+        **_indexes(fake_mod_root, cache_dir),
+    )
+    assert [(e["ref"], e["count"], e["sites"][0]["line"]) for e in out["unresolved"]] == [
+        ("TST_absent", 1, 2),
+        ("TST_unknown", 1, 5),
+    ]
+
+
+def test_audit_dropped_lists_do_not_claim_returned_items(fake_mod_root, cache_dir):
+    source = fake_mod_root / "events" / "many.txt"
+    source.write_text(
+        "".join(
+            f"focus = {{ id = TST_{i} icon = GFX_same recruit_character = TST_absent_{i} }}\n"
+            for i in range(1000)
+        )
+    )
+    out = check_refs(
+        fake_mod_root,
+        files=["events/many.txt"],
+        kinds=["duplicate_icons", "character"],
+        limit=-1,
+        **_indexes(fake_mod_root, cache_dir),
+    )
+    assert out["duplicate_icons_dropped"] == 1
+    assert out["unresolved_dropped"] == 1000
+    assert out["returned_duplicate_icons"] == out["returned"] == 0
+    assert out["duplicate_icons_truncated"] and out["truncated"]
+
+
+def test_missing_scope_files_are_not_counted_as_scanned(fake_mod_root, cache_dir):
+    indexes = _indexes(fake_mod_root, cache_dir)
+
+    partial = check_refs(
+        fake_mod_root, files=["common/national_focus/test.txt", "events/typo.txt"], **indexes
+    )
+    nothing = check_refs(fake_mod_root, files=["events/typo.txt"], **indexes)
+
+    assert partial["ok"] is True
+    assert partial["files_scanned"] == 1
+    assert partial["parse_errors"] == [{"file": "events/typo.txt", "error": "not found"}]
+    assert nothing["ok"] is False
+    assert nothing["files_scanned"] == 0
+    assert nothing["parse_errors"] == [{"file": "events/typo.txt", "error": "not found"}]
 
 
 # ----- country tag, character, trait, and scripted definition kinds ------------

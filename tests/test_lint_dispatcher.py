@@ -52,6 +52,15 @@ sys.exit(1)
 # ---------------------------------------------------------------------------
 
 
+def _scope(root, files):
+    """Create the input files referenced by the stand-in scripts."""
+    for name in files:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    return files
+
+
 def test_lint_runs_every_script_check_when_validators_disabled(tmp_path):
     seed_all_scripts(tmp_path, {})
     (tmp_path / "descriptor.mod").write_text('name = "x"\n')
@@ -177,7 +186,7 @@ sys.exit(1)
     out = lint_tool(
         tmp_path,
         checks=["common_mistakes", "mod_encoding"],
-        files=["common/a.txt", "descriptor.mod"],
+        files=_scope(tmp_path, ["common/a.txt", "descriptor.mod"]),
         validators=[],
     )
     assert out["ok"] is True
@@ -206,7 +215,7 @@ sys.exit(1)
     out = lint_tool(
         tmp_path,
         checks=["common_mistakes", "mod_encoding"],
-        files=["common/a.txt", "descriptor.mod"],
+        files=_scope(tmp_path, ["common/a.txt", "descriptor.mod"]),
         severity_min="error",
         validators=[],
     )
@@ -230,7 +239,7 @@ sys.exit(1)
     out = lint_tool(
         tmp_path,
         checks=["common_mistakes"],
-        files=["common/a.txt"],
+        files=_scope(tmp_path, ["common/a.txt"]),
         counts_only=True,
         validators=[],
     )
@@ -255,7 +264,7 @@ sys.exit(1)
     out = lint_tool(
         tmp_path,
         checks=["common_mistakes"],
-        files=["common/a.txt"],
+        files=_scope(tmp_path, ["common/a.txt"]),
         validators=[],
     )
     cm = next(c for c in out["checks"] if c["name"] == "common_mistakes")
@@ -274,7 +283,7 @@ def test_lint_limit_truncates(tmp_path):
     out = lint_tool(
         tmp_path,
         checks=["common_mistakes"],
-        files=["common/a.txt"],
+        files=_scope(tmp_path, ["common/a.txt"]),
         limit=5,
         validators=[],
     )
@@ -309,7 +318,7 @@ def test_lint_preserves_complete_counts_when_check_wrapper_caps_diagnostics(
 
     out = lint_tool(
         tmp_path,
-        files=[file_pattern.format(i=i) for i in range(count)],
+        files=_scope(tmp_path, [file_pattern.format(i=i) for i in range(count)]),
         checks=[check],
         validators=[],
         limit=500,
@@ -342,7 +351,7 @@ def test_lint_encoding_wrapper_caps_preserve_counts_and_respect_limit(
     tmp_path, check, script, file_pattern, diagnostic
 ):
     count = 225
-    files = [file_pattern.format(i=i) for i in range(count)]
+    files = _scope(tmp_path, [file_pattern.format(i=i) for i in range(count)])
     body = "\n".join(f"print({diagnostic.format(i=i)!r})" for i in range(count))
     make_script(tmp_path, script, body + "\n")
 
@@ -386,7 +395,7 @@ def test_lint_encoding_wrapper_counts_only_preserves_complete_totals(
 
     out = lint_tool(
         tmp_path,
-        files=[file_pattern.format(i=i) for i in range(count)],
+        files=_scope(tmp_path, [file_pattern.format(i=i) for i in range(count)]),
         checks=[check],
         validators=[],
         counts_only=True,
@@ -431,7 +440,7 @@ def test_lint_mixed_check_totals_include_wrapper_omissions(
 
     out = lint_tool(
         tmp_path,
-        files=["common/example.txt", sample_file],
+        files=_scope(tmp_path, ["common/example.txt", sample_file]),
         checks=["common_mistakes", check],
         validators=[],
         limit=500,
@@ -512,6 +521,7 @@ def test_lint_per_check_failure_isolated(tmp_path):
     ],
 )
 def test_lint_script_crash_without_recognized_output_fails(tmp_path, check, script, files):
+    _scope(tmp_path, files)
     seed_all_scripts(tmp_path, {script: "raise RuntimeError('synthetic crash')\n"})
 
     out = lint_tool(tmp_path, checks=[check], files=files, validators=[])
@@ -550,6 +560,7 @@ def test_lint_script_crash_without_recognized_output_fails(tmp_path, check, scri
 def test_lint_unexpected_exit_code_fails_even_with_parsed_issue(
     tmp_path, check, script, files, diagnostic
 ):
+    _scope(tmp_path, files)
     seed_all_scripts(tmp_path, {script: f"import sys\n{diagnostic}\nsys.exit(2)\n"})
 
     out = lint_tool(tmp_path, checks=[check], files=files, validators=[])
@@ -561,6 +572,8 @@ def test_lint_unexpected_exit_code_fails_even_with_parsed_issue(
 
 def test_lint_negative_exit_code_is_a_failure(tmp_path, monkeypatch):
     seed_all_scripts(tmp_path, {})
+
+    _scope(tmp_path, ["common/x.txt"])
 
     def killed(command, **kwargs):
         return subprocess.CompletedProcess(
@@ -609,6 +622,7 @@ def test_lint_negative_exit_code_is_a_failure(tmp_path, monkeypatch):
 def test_lint_traceback_with_parsed_issue_is_a_failure(tmp_path, check, script, files, diagnostic):
     """Regression: exit 1 + a parseable issue used to read as success even when
     the script crashed mid-scan and the issues were partial."""
+    _scope(tmp_path, files)
     seed_all_scripts(tmp_path, {script: f"import sys\n{diagnostic}\nraise RuntimeError('boom')\n"})
 
     out = lint_tool(tmp_path, checks=[check], files=files, validators=[])
@@ -625,6 +639,8 @@ def test_lint_traceback_with_parsed_issue_is_a_failure(tmp_path, check, script, 
 def test_lint_traceback_exit_0_is_a_failure(tmp_path, monkeypatch):
     """A script that prints a traceback but exits 0 still aborted its scan."""
     seed_all_scripts(tmp_path, {})
+
+    _scope(tmp_path, ["common/x.txt"])
 
     def traced(command, **kwargs):
         return subprocess.CompletedProcess(
@@ -927,6 +943,8 @@ def test_lint_staged_mode_passes_non_ascii_path_to_checks(tmp_path, monkeypatch)
 def test_lint_explicit_and_all_modes_skip_git_discovery(tmp_path, monkeypatch, scope_kwargs):
     seed_all_scripts(tmp_path, {})
 
+    _scope(tmp_path, scope_kwargs.get("files", []))
+
     def unexpected_discovery(*args, **kwargs):
         pytest.fail("explicit and all-file scopes must not invoke Git discovery")
 
@@ -936,6 +954,44 @@ def test_lint_explicit_and_all_modes_skip_git_discovery(tmp_path, monkeypatch, s
     out = lint_tool(tmp_path, checks=["common_mistakes"], validators=[], **scope_kwargs)
 
     assert out["ok"] is True
+
+
+def test_lint_rejects_an_entirely_missing_explicit_scope(tmp_path):
+    from tests.test_lint_validators import FakeRunner
+
+    runner = FakeRunner(names=["events"])
+    out = lint_tool(
+        tmp_path, files=["events/typo.txt"], validators=["events"], validator_runner=runner
+    )
+    assert out["ok"] is False
+    assert out["missing"] == ["events/typo.txt"]
+    assert out["error"]
+    assert runner.calls == []
+    assert all(check.get("skipped") for check in out["checks"])
+
+
+def test_lint_reports_requested_files_that_do_not_exist(tmp_path):
+    seed_all_scripts(
+        tmp_path,
+        {
+            "tools/linting/check_common_mistakes.py": (
+                "import sys\nassert 'events/typo.txt' not in sys.argv\n"
+                "assert 'events/real.txt' in sys.argv\n"
+            )
+        },
+    )
+    (tmp_path / "events").mkdir()
+    (tmp_path / "events" / "real.txt").write_text("", encoding="utf-8")
+
+    out = lint_tool(
+        tmp_path,
+        files=["events/real.txt", "events/typo.txt"],
+        checks=["common_mistakes"],
+        validators=[],
+    )
+
+    assert out["ok"] is True
+    assert out["missing"] == ["events/typo.txt"]
 
 
 def test_lint_empty_files_scope_skips_every_check(tmp_path):
@@ -1007,14 +1063,17 @@ sys.exit(0)
         tmp_path,
         checks=["common_mistakes"],
         validators=[],
-        files=[
-            "common/a.txt",
-            "events/b.txt",
-            "interface/goals_shine.gfx",
-            "gfx/flags/ISR.tga",
-            "map/buildings.txt",
-            "localisation/english/x_l_english.yml",
-        ],
+        files=_scope(
+            tmp_path,
+            [
+                "common/a.txt",
+                "events/b.txt",
+                "interface/goals_shine.gfx",
+                "gfx/flags/ISR.tga",
+                "map/buildings.txt",
+                "localisation/english/x_l_english.yml",
+            ],
+        ),
     )
     assert {i.get("file") for i in out["issues"]} == {"common/a.txt", "events/b.txt"}
 
@@ -1025,7 +1084,7 @@ def test_lint_non_script_scope_skips_common_mistakes(tmp_path):
         tmp_path,
         checks=["common_mistakes"],
         validators=[],
-        files=["interface/goals_shine.gfx"],
+        files=_scope(tmp_path, ["interface/goals_shine.gfx"]),
     )
     assert out["checks"][0]["skipped"] == "no files in scope"
 

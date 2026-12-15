@@ -24,6 +24,7 @@ from md_mcp.indexes import (
     TraitIndex,
 )
 from md_mcp.indexes.event import _parse_event_file
+from md_mcp.util.response import BUDGET_BYTES, mcp_result_size
 from tests.support.indexes import write_loc
 from tests.support.mod import make_mod_root
 
@@ -78,6 +79,25 @@ def test_manifest_include_wildcard(fake_mod_root, cache_dir):
     assert "decisions" in result
     assert "ideas" in result
     assert "loc_files" in result
+
+
+def test_manifest_rejects_unknown_include_categories(fake_mod_root, cache_dir):
+    result = list_country_content(
+        "TST",
+        fake_mod_root,
+        include=["focuses", "focus"],
+        **_build_indexes(fake_mod_root, cache_dir),
+    )
+    assert result["ok"] is False
+    assert "['focus']" in result["error"]
+    assert "focuses" in result["error"]
+
+
+def test_manifest_bounds_unknown_include_error(fake_mod_root):
+    result = list_country_content("TST", fake_mod_root, include=["*", "x" * BUDGET_BYTES])
+    assert result["ok"] is False
+    assert mcp_result_size(result) <= BUDGET_BYTES
+    assert "focuses" in result["error"]
 
 
 def test_manifest_limit_per_category(fake_mod_root, cache_dir):

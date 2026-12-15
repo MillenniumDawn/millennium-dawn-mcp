@@ -475,6 +475,8 @@ def lint_tool(
     #   relevant=None means "no filter — let each script do its native --mode all"
     #   relevant=[]   means "user has nothing in scope — every check no-ops"
     removed_paths: list[str] = []
+    missing_files: list[str] = []
+    overlay_files: list[str] = []
     relevant: Optional[list[str]]
     try:
         if files is not None:
@@ -487,7 +489,11 @@ def lint_tool(
                         return {"ok": False, "error": f"{file!r} is outside the mod root"}
                     normalized = resolved.relative_to(mod_root.resolve()).as_posix()
                 explicit_files.append(normalized)
-            relevant = explicit_files
+            missing_files, overlay_files = _classify_scope_files(
+                mod_root, submod_root, explicit_files
+            )
+            missing_set = set(missing_files)
+            relevant = [path for path in explicit_files if path not in missing_set]
         elif mode == "all":
             relevant = None
         elif mode == "changed":
@@ -510,8 +516,7 @@ def lint_tool(
     validator_relevant_set = (
         relevant_set | set(removed_variant_paths) if relevant_set is not None else None
     )
-    # Git includes staged deletions in the scope, but file-based scripts cannot
-    # inspect a missing path. Explicit files= keeps its existing behavior.
+    # Explicit files were checked above. Git scopes can include staged deletions.
     present_relevant = (
         [
             path
@@ -751,9 +756,8 @@ def lint_tool(
                 (validator_relevant_set or set()) | set(removed_paths)
             )
         elif distinct_overlay:
-            unchecked_scope_files, unsupported_overlay_files = _classify_scope_files(
-                mod_root, submod_root, sorted(validator_relevant_set or ())
-            )
+            unchecked_scope_files = sorted(set(missing_files))
+            unsupported_overlay_files = sorted(set(overlay_files))
     if unsupported_overlay_files or unchecked_scope_files:
         per_check.extend(
             {
@@ -766,7 +770,7 @@ def lint_tool(
             }
             for name in validator_names
         )
-    elif validator_names and runner is not None:
+    elif validator_names and runner is not None and not (missing_files and not relevant):
         validators_ran = True
         v_entries, v_issues = run_validators_for_lint(
             runner,
@@ -806,6 +810,10 @@ def lint_tool(
         "truncated": truncated,
         "checks": per_check,
     }
+    if missing_files:
+        summary["missing"] = missing_files
+        if not relevant:
+            summary.update(ok=False, error="None of the requested files exist.")
     if unsupported_overlay_files:
         summary["unsupported_overlay_files"] = unsupported_overlay_files
     if unchecked_scope_files:
@@ -827,7 +835,8 @@ def lint_tool(
         summary = fit_prefix(summary, len(issues_capped), clipped)
 
     return enforce_budget(
-        summary, heavy_keys=("issues", "unsupported_overlay_files", "unchecked_scope_files")
+        summary,
+        heavy_keys=("issues", "unsupported_overlay_files", "unchecked_scope_files", "missing"),
     )
 
 

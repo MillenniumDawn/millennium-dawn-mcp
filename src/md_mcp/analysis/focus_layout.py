@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Optional
 
-from ..util.response import coerce_int, enforce_budget, paginate
+from ..util.response import coerce_int, enforce_budget, fit_prefix, paginate
 from .focus_tree import (
     SupportsFilesForTag,
     assemble_tree_instances,
@@ -66,6 +66,16 @@ def focus_layout(
         parse_files, mod_root, vanilla_path, parse_errors, submod_root=submod_root
     ):
         files.append(layout_file(parsed.relpath, parsed.root, parsed.text))
+    if parse_files and not files:
+        return enforce_budget(
+            {
+                "ok": False,
+                "error": "None of the scope files could be read.",
+                "files_scanned": 0,
+                "parse_errors": parse_errors,
+            },
+            heavy_keys=("parse_errors",),
+        )
 
     if any(tree["shared_refs"] for source in files for tree in source["trees"]):
         shared_files = available_shared_files(mod_root, vanilla_path, submod_root, focus_index)
@@ -73,7 +83,6 @@ def focus_layout(
         additional_shared_files = [
             relpath for relpath in shared_files if relpath not in parsed_paths
         ]
-        parse_files.extend(additional_shared_files)
         for parsed in iter_scope_files(
             additional_shared_files,
             mod_root,
@@ -259,7 +268,7 @@ def focus_layout(
     result: dict = {
         "ok": True,
         "scope": scope_desc,
-        "files_scanned": len(parse_files),
+        "files_scanned": len(files),
         "focus_count": sum(len(instance["reported"]) for instance in scope_instances),
         "resolved_count": resolved_total,
         "collisions_total": collisions_total,
@@ -284,26 +293,40 @@ def focus_layout(
             duplicate_definitions_total=duplicates_total,
             duplicate_definitions_truncated=duplicates_truncated,
         )
-    if include_positions:
-        positions_page, positions_truncated, positions_total = paginate(
-            output_positions, offset, limit
-        )
-        result.update(
-            positions_total=positions_total,
-            positions=positions_page,
-            positions_truncated=positions_truncated,
-        )
-    return enforce_budget(
-        result,
-        heavy_keys=(
-            "positions",
-            "spacing_warnings",
-            "collisions",
-            "chain_errors",
-            "parse_errors",
-            "duplicate_definitions",
-        ),
+    heavy_keys = (
+        "spacing_warnings",
+        "collisions",
+        "chain_errors",
+        "parse_errors",
+        "duplicate_definitions",
     )
+    if not include_positions:
+        return enforce_budget(result, heavy_keys=heavy_keys)
+    positions_page, positions_truncated, positions_total = paginate(output_positions, offset, limit)
+    # Even an empty page needs room for counters alongside the diagnostics.
+    result.update(
+        positions_total=positions_total,
+        positions_returned=0,
+        positions=[],
+        positions_truncated=positions_truncated or bool(positions_page),
+    )
+    base = enforce_budget(result, heavy_keys=heavy_keys)
+    if not base["ok"]:
+        return base
+
+    def with_positions(n: int) -> dict:
+        trimmed = {"size_truncated": True} if n < len(positions_page) else {}
+        return {
+            **base,
+            **trimmed,
+            "positions_returned": n,
+            "positions": positions_page[:n],
+            "positions_truncated": positions_truncated or n < len(positions_page),
+        }
+
+    # Positions take the room the other lists leave, and keep a prefix rather than none.
+    fitted = fit_prefix(with_positions(len(positions_page)), len(positions_page), with_positions)
+    return enforce_budget(fitted, heavy_keys=heavy_keys)
 
 
 def _relative_ancestors(focus_ids: set[str], by_id: dict[str, list[dict]]) -> set[str]:

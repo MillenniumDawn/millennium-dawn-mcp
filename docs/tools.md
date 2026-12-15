@@ -22,6 +22,13 @@ its index could not read or parse some files, the not-found response adds
 `{file, error}` entries. The id may be defined in one of those files, so the miss is
 not proof. The key is absent when the index read every file.
 
+When an id is defined more than once, `resolve_ai_strategy` and the name-indexed
+resolvers (country tag, character, trait, scripted effect and trigger, technology,
+dynamic modifier, modifier definition, history, division template, OOB) report the
+winning definition and add `also_defined_in: [{file, line}]` (at most 20) with
+`also_defined_in_total` and `also_defined_in_truncated` for the ones it shadows.
+`resolve_on_action` lists additive definitions in `sources` instead (up to 100).
+
 ### `resolve_focus(focus_id: str) -> dict`
 
 Look up a focus by ID and return file/line plus parsed metadata.
@@ -169,7 +176,8 @@ at 200 files; results use the standard output budget and pagination.
 Per-country manifest. **Default returns counts + 5-item samples only.** Pass
 `include=["focuses", "events"]` for full lists of those categories, or
 `include=["*"]` for everything. Each included category is capped at
-`limit_per_category` (default 100).
+`limit_per_category` (default 100). An unknown category name returns `ok: false`
+listing the valid ones.
 
 Categories: `focuses`, `events`, `event_files`, `decisions`, `ideas`,
 `loc_files`, `mios`, `mio_files`, `ai_strategies`, `ai_strategy_files`,
@@ -211,9 +219,12 @@ paths must resolve (after following symlinks and `..`) inside `mod_root` or
 unsupported extensions, is rejected with `ok=False`.
 
 - **`max_bytes=500_000`** (default) — files larger than this are refused with
-  a pointer to the right `resolve_*` tool. Set to `0` to disable.
-- **`top_level_only=True`** — returns only `{name, line}` per top-level node.
-  A compact orienting view for big files (e.g. an entire `focus_tree`).
+  a pointer to the right `resolve_*` tool. Set to `0` to disable. It does not
+  apply to `top_level_only`.
+- **`top_level_only=True`** — returns only `{name, line}` per top-level node,
+  with `top_level_total` and `top_level_truncated`. A compact orienting view for
+  big files (e.g. an entire `focus_tree`); a list over the response budget keeps
+  the nodes that fit.
 
 Default returns `{"ok": true, "path": ..., "size": ..., "root": <AST>}`.
 
@@ -250,8 +261,8 @@ Exact results return every definition for the key in `entries`, preserving
 repeated upstream definitions. Each definition includes the Markdown `content`,
 `file`, `line`, and `end_line`. List results include key and source location
 without content. Both modes return `total`, `returned`, and `truncated`, and
-are protected by the normal 100 KB output budget. When the size guard drops
-entries, `returned` and `truncated` reflect what was actually delivered.
+keep the entries that fit the 100 KB output budget. Continue at `offset + returned`.
+If the first definition is too large, use a content window.
 
 ### Within-entry content windows
 
@@ -431,6 +442,8 @@ for "check this code's quality."
   root. Absolute paths are normalized to mod-relative paths; escapes are errors.
   Overrides `mode`. Each check filters this list by its own file-pattern (e.g. `mod_encoding` only looks at `.mod`,
   and `common_mistakes` only at `.txt` under `common/`, `events/`, `history/`, or `music/`).
+  Paths that exist in neither the mod nor the submod are listed in `missing`.
+  If all requested paths are missing, the call returns `ok: false`.
 - **`checks=[...]`** — subset of:
   - `common_mistakes` (`check_common_mistakes.py` — threat scale, scope, modifiers)
   - `mod_encoding` (`validate_mod_encoding.py` — `.mod` UTF-8 validity)
@@ -579,7 +592,9 @@ Pass `files` for a targeted scan; without it, walks the standard subdirs
 (`common/`, `events/`, `history/`, `interface/`, `localisation/`).
 
 Returns `{ok, checked, total, returned, truncated, violations: [{file,
-expected, actual}], counts}`.
+expected, actual}], counts}`. Requested `files` that do not exist are listed in
+`missing`. Read failures are listed in `unreadable`. If none of the requested files
+can be read, the call returns `ok: false`. An empty `files=[]` checks nothing.
 `limit` (default 200) and `offset` (default 0) paginate violations while
 `checked` and `counts.violations` remain full-scan totals.
 
@@ -684,7 +699,10 @@ scripted trigger / AI strategy / scripted GUI is referenced.
   smaller for hot loc keys; default cap is 100 KB scan budget — see source).
 
 Returns `{ok, kind, target, total, returned, truncated, scan_truncated, matches}` or, with
-`files_only`, `{..., mode: "files_only", total_files, files_returned, files}`.
+`files_only`, `{..., mode: "files_only", total_files, files_returned, files}`. A page over
+the response budget keeps the matches (or files) that fit. Advance `offset` by
+`returned` or, in `files_only` mode, `files_returned`. If a single snippet is too
+large, the match includes a shorter snippet and `snippet_truncated: true`.
 
 **Performance.** Each call re-walks the kind's scan directories (so added and
 removed files are always seen) but reads file contents through a stat-keyed
@@ -775,9 +793,8 @@ use the shared text cache (`MD_MCP_TEXT_CACHE_BYTES`).
 Prereq/mutex DAG for a tag's focuses, with **four detail tiers**:
 
 - **`detail="summary"`** (default) — `{node_count, edge_count, roots, cycles,
-  dangling_prereqs, sample_node_ids}`. ~1 KB even for ISR (667 focuses).
+  dangling_prereqs, sample_node_ids}`.
 - **`detail="ids"`** — adds `nodes: [{id, line, kind, file}]` and `edges: [{from, to, kind}]`.
-  ~70 KB for ISR.
 - **`detail="full"`** — full per-node metadata (x, y, cost, icon, prereqs, mutex,
   ai_will_do). Always combine with `focus_ids=[...]` or `node_limit` for big tags.
 - **`detail="paths"`** (requires `focus_ids=[...]`) — per focus: an approximate
@@ -792,8 +809,10 @@ Prereq/mutex DAG for a tag's focuses, with **four detail tiers**:
   `unresolved_prereq_groups` when every member of a group is missing, and
   `estimate_unreliable` for a prerequisite cycle or an exhausted budget.
 
-`cycles` and `dangling_prereqs` are always computed (they're small and
-load-bearing for review).
+`ids` and `full` return up to `node_limit=100` nodes and `edge_limit=500` edges.
+If the page exceeds the budget, nodes get priority over edges. Check `nodes_returned`,
+`nodes_truncated`, `edges_returned` and `edges_truncated` before using a partial graph.
+`cycles` and `dangling_prereqs` are computed from the whole tree.
 
 ### `check_refs(tag?, files?, kinds?, limit?, offset?, counts_only?) -> dict`
 
@@ -813,8 +832,9 @@ validators can't be scoped to a file, and `resolve_*` is one id per call.
   `tag`, `change_tag`, `target_tag`, `tag_to_check`; scope keywords
   `ROOT`/`FROM`/`PREV`/`THIS`/`OWNER`/`CONTROLLER` and dotted `var:` /
   `event_target:` references are skipped — `set_cosmetic_tag` carries a
-  cosmetic-tag *name*, not a country tag), `character` (and friends),
-  `trait` (and friends), `scripted_effect` (only direct calls whose key is
+  cosmetic-tag *name*, not a country tag), `character` (including recruitment,
+  retirement, promotion and `is_character`), `trait` (including leader effects and
+  non-scientist trait lists), `scripted_effect` (only direct calls whose key is
   in the index), `scripted_trigger` (same caveat). Omitting `kinds` runs all
   of these. `duplicate_icons` (focuses in one file sharing an icon id) runs
   only when named.
@@ -863,13 +883,16 @@ remain.
 Returns `{ok, scope, files_scanned, kinds_checked, not_checked,
 vanilla_indexed, vanilla_manifest, counts: {kind: {checked, unresolved,
 incomplete?}}, total_unresolved, returned, truncated, unresolved: [...],
-index_errors?}`.
+index_errors?}`. `files_scanned` counts the files that parsed. Missing and
+unparseable files are listed in `parse_errors`. If no requested file could be
+parsed, the call returns `ok: false`.
 
 ### `focus_layout(tag?, file?, include_positions?, limit?, offset?) -> dict`
 
-Focus tree geometry. Resolves every focus to absolute grid coordinates by
-walking `relative_position_id` chains, then reports what only shows up in-game
-otherwise:
+Focus tree geometry. `files_scanned` counts the files that parsed. If none of
+the requested files can be parsed, the call returns `ok: false` with `parse_errors`.
+Resolves every focus to absolute grid coordinates by walking
+`relative_position_id` chains, then reports what only shows up in-game otherwise:
 
 - **`collisions`** — two+ distinct focuses at the same resolved cell.
 - **`spacing_warnings`** — static same-row pairs less than two grid columns apart.
@@ -885,7 +908,9 @@ otherwise:
   `duplicate_definitions_truncated` support the same `limit`/`offset` paging.
 - **`bounding_box`** — the tree's extent.
 - **`include_positions=True`** — per-instance `{id, x, y, relative_to, tree,
-  file, line, dynamic}` coordinates.
+  file, line, dynamic}` coordinates, with `positions_total`, `positions_returned` and
+  `positions_truncated`. Positions take the room the other lists leave; a page over the
+  response budget keeps the positions that fit.
 
 Scope by `tag=` (prefix-matching focuses within assembled trees) or `file=`.
 With `tag=`, collisions and spacing are checked against every focus in the
@@ -1468,6 +1493,10 @@ whitespace are preserved.
 | `md://idea/{idea_id}` | The full `<idea_id> = { ... }` block. |
 | `md://loc/{key}` | The localised value (just the string, not the YAML line). |
 | `md://sprite/{name}` | The full `spriteType = { ... }` block (or variant kind). |
+
+An unknown id is a resource-not-found error (`-32602`) whose message names it, such as
+`Focus 'x' not found`. A stale index or an indexed file missing on disk is a resource
+error (`-32603`) with the reason.
 
 `{focus_id}`, `{key}`, `{name}` are path-safe — URL-encode embedded slashes or
 spaces. (HOI4 IDs by convention don't contain either.)

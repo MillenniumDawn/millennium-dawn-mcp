@@ -15,6 +15,8 @@ from dataclasses import replace
 from functools import partial
 from typing import Any, Callable, Optional, TypeVar, cast
 
+from mcp.server.mcpserver.exceptions import ResourceError
+
 from .analysis.diff_summary import diff_summary
 from .analysis.encoding import check_encoding
 from .analysis.focus_graph import focus_graph
@@ -39,6 +41,7 @@ from .generators import (
 )
 from .indexes import LocalisationIndex
 from .indexes.base import GenericTxtIndex
+from .paradox import ParseError
 from .resources import (
     decision_resource,
     event_resource,
@@ -89,6 +92,7 @@ from .tools.upstream_analysis import (
     tick_spot_check_tool,
 )
 from .tools.validation_tools import validate_list_tool, validate_tool
+from .util.index_anchor import IndexAnchorError
 from .util.offload import BoundedOffloader
 from .validators import ValidatorRunner
 
@@ -330,7 +334,7 @@ def build_server(settings: Settings):
         max_bytes: int = 500_000,
         top_level_only: bool = False,
     ) -> dict:
-        """Parse a .txt/.gfx file under mod_root or vanilla_path to a JSON AST. Refuses files > max_bytes; top_level_only returns just top-level node names+lines."""
+        """Parse a .txt/.gfx file under a content root. max_bytes limits the full AST; top_level_only lists names and lines even for larger files."""
         return parse_file_tool(
             path,
             settings.mod_root,
@@ -1068,35 +1072,43 @@ def build_server(settings: Settings):
 
     # ---------- resources ----------
 
+    def _read_resource(read: Callable, ident: str, index: GenericTxtIndex) -> str:
+        try:
+            return read(ident, settings, index)
+        except IndexAnchorError as exc:
+            raise ResourceError(str(exc.args[0])) from exc
+        except (ParseError, OSError) as exc:
+            raise ResourceError(f"Could not read or parse '{ident}': {exc}") from exc
+
     @mcp.resource("md://focus/{focus_id}")
     def focus_raw(focus_id: str) -> str:
         """Raw text of the `focus = { ... }` block, preserving original formatting."""
-        return focus_resource(focus_id, settings, focus_index)
+        return _read_resource(focus_resource, focus_id, focus_index)
 
     @mcp.resource("md://loc/{key}")
     def loc_raw(key: str) -> str:
         """Localised value for the given key in the default language."""
-        return loc_resource(key, settings, loc_index)
+        return _read_resource(loc_resource, key, loc_index)
 
     @mcp.resource("md://sprite/{name}")
     def sprite_raw(name: str) -> str:
         """Raw text of the `spriteType = { ... }` block for the named sprite."""
-        return sprite_resource(name, settings, gfx_index)
+        return _read_resource(sprite_resource, name, gfx_index)
 
     @mcp.resource("md://event/{event_id}")
     def event_raw(event_id: str) -> str:
         """Raw text of the event block for `<namespace>.<n>`."""
-        return event_resource(event_id, settings, event_index)
+        return _read_resource(event_resource, event_id, event_index)
 
     @mcp.resource("md://decision/{decision_id}")
     def decision_raw(decision_id: str) -> str:
         """Raw text of the decision block."""
-        return decision_resource(decision_id, settings, decision_index)
+        return _read_resource(decision_resource, decision_id, decision_index)
 
     @mcp.resource("md://idea/{idea_id}")
     def idea_raw(idea_id: str) -> str:
         """Raw text of the idea block."""
-        return idea_resource(idea_id, settings, idea_index)
+        return _read_resource(idea_resource, idea_id, idea_index)
 
     return mcp
 

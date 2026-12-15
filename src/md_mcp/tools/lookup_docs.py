@@ -7,7 +7,14 @@ from pathlib import Path
 from typing import Any, Optional, Sequence
 
 from ..config import Settings
-from ..util.response import BUDGET_BYTES, coerce_int, enforce_budget, mcp_result_size, paginate
+from ..util.response import (
+    BUDGET_BYTES,
+    coerce_int,
+    enforce_budget,
+    fit_prefix,
+    mcp_result_size,
+    paginate,
+)
 
 _DOC_KINDS = frozenset(("effect", "trigger", "modifier"))
 _SYSTEM_DOC_KINDS = {
@@ -220,21 +227,25 @@ def _lookup_system_docs(
 
 def _paged(leading: dict, list_key: str, items: Sequence[Any], limit: int, offset: int) -> dict:
     page, truncated, total = paginate(items, offset=offset, limit=limit)
-    result = enforce_budget(
-        {
+
+    def build(n: int) -> dict:
+        trimmed = {"size_truncated": True} if n < len(page) else {}
+        return {
             **leading,
             "total": total,
-            "returned": len(page),
-            "truncated": truncated,
-            list_key: page,
-        },
-        heavy_keys=(list_key,),
-    )
-    # Budget trimming changes delivery counts.
-    if list_key not in result:
-        result["returned"] = 0
-        result["truncated"] = True
-    return result
+            "returned": n,
+            "truncated": truncated or n < len(page),
+            list_key: page[:n],
+            **trimmed,
+        }
+
+    full = build(len(page))
+    fitted = fit_prefix(full, len(page), build)
+    if page and not fitted[list_key]:
+        # Preserve the dropped-entry signal for a single oversized definition.
+        del fitted[list_key]
+        fitted[f"{list_key}_dropped"] = len(page)
+    return enforce_budget(fitted, heavy_keys=(list_key,))
 
 
 def _windowed_page(

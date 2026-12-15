@@ -85,9 +85,10 @@ def enforce_budget(
 ) -> dict:
     """If the emitted MCP result exceeds `budget` bytes, drop heavy list keys.
 
-    Drops in `heavy_keys` order until the result fits or we run out of keys.
+    Drops in `heavy_keys` order until the result fits, leaving empty lists intact.
     Replaces each dropped key with `<key>_dropped: <original_count>` and sets
-    `size_truncated=True` on the result. This is a safety net — tools should
+    `size_truncated=True` on the result. A dropped key's `<key>_returned` and
+    `<key>_truncated` counters, when present, become 0 and True. This is a safety net — tools should
     still apply their own paginate/detail defaults so they never reach here.
 
     The caller's input dict is never mutated: when over budget, drops are applied
@@ -113,9 +114,15 @@ def enforce_budget(
         if k not in result:
             continue
         v = result[k]
+        if isinstance(v, list) and not v:
+            continue
         count = len(v) if hasattr(v, "__len__") else None
         del result[k]
         result[f"{k}_dropped"] = count
+        if f"{k}_returned" in result:
+            result[f"{k}_returned"] = 0
+        if f"{k}_truncated" in result:
+            result[f"{k}_truncated"] = True
         result["size_truncated"] = True
         if mcp_result_size(result) <= budget:
             return result

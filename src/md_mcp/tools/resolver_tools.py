@@ -8,6 +8,7 @@ the absence without exceptions.
 from __future__ import annotations
 
 import re
+from itertools import islice
 from pathlib import Path
 from typing import Optional
 
@@ -312,7 +313,15 @@ def resolve_ai_strategy_tool(strategy_id: str, index: AiStrategyIndex) -> dict:
                 "line": text.count("\n", 0, match.start()) + 1,
                 "ai_path_report": {"tag": tag},
             }
-    return enforce_budget({"ok": True, **record, "ai_behavior": behavior})
+    return enforce_budget(
+        {
+            "ok": True,
+            **record,
+            "ai_behavior": behavior,
+            **_also_defined_in(index, strategy_id),
+        },
+        heavy_keys=("also_defined_in",),
+    )
 
 
 def resolve_scripted_gui_tool(
@@ -353,18 +362,47 @@ def resolve_idea_tool(idea_id: str, idea_index: IdeaIndex) -> dict:
     }
 
 
-def _resolve_definition(index: GenericTxtIndex, target: str, *, label: str) -> dict:
+def _resolve_definition(
+    index: GenericTxtIndex, target: str, *, label: str, expected_kind: Optional[str] = None
+) -> dict:
     rec = index.resolve(target)
-    if rec is None:
-        return _miss(index, {"ok": False, "id": target, "error": f"{label} not found"})
-    return {
+    if rec is None or (expected_kind and rec.get("kind") != expected_kind):
+        return enforce_budget(
+            _miss(index, {"ok": False, "id": target, "error": f"{label} not found"})
+        )
+    result = {
         "ok": True,
         "id": rec["id"],
-        "name": rec["id"],
+        "name": rec.get("name", rec["id"]),
         "kind": rec.get("kind"),
         "file": rec["file"],
         "line": rec["line"],
         **{key: rec[key] for key in ("tag", "country_file") if key in rec},
+    }
+    if rec.get("kind") != "on_action":
+        result.update(_also_defined_in(index, target))
+    return enforce_budget(result, heavy_keys=("also_defined_in",))
+
+
+_MAX_OTHER_DEFINITIONS = 20
+
+
+def _also_defined_in(index: GenericTxtIndex, target: str) -> dict:
+    shadowed = index.duplicates().get(target)
+    if not shadowed:
+        return {}
+    # The last record wins, even when two definitions share a line.
+    definitions = (
+        {"file": path, "line": record["line"]}
+        for path in dict.fromkeys(shadowed)
+        for record in index.records_for_file(path)
+        if record.get("id") == target
+    )
+    sample = list(islice(definitions, min(len(shadowed), _MAX_OTHER_DEFINITIONS)))
+    return {
+        "also_defined_in": sample,
+        "also_defined_in_total": len(shadowed),
+        "also_defined_in_truncated": len(sample) < len(shadowed),
     }
 
 
@@ -372,13 +410,7 @@ def resolve_content_tool(
     target: str, index: GenericTxtIndex, *, label: str, expected_kind: Optional[str] = None
 ) -> dict:
     """Resolve a named content definition to its source location."""
-    result = _resolve_definition(index, target, label=label)
-    record = index.resolve(target)
-    if record is not None and expected_kind and record.get("kind") != expected_kind:
-        return _miss(index, {"ok": False, "id": target, "error": f"{label} not found"})
-    if record is not None and "name" in record:
-        result["name"] = record["name"]
-    return result
+    return _resolve_definition(index, target, label=label, expected_kind=expected_kind)
 
 
 def resolve_on_action_content_tool(target: str, index: GenericTxtIndex) -> dict:
@@ -401,11 +433,7 @@ def resolve_on_action_content_tool(target: str, index: GenericTxtIndex) -> dict:
     result["sources_total"] = len(sources)
     result["sources_returned"] = min(len(sources), 100)
     result["sources_truncated"] = len(sources) > 100
-    result = enforce_budget(result, heavy_keys=("sources",))
-    if result.get("sources_dropped") is not None:
-        result["sources_returned"] = 0
-        result["sources_truncated"] = True
-    return result
+    return enforce_budget(result, heavy_keys=("sources",))
 
 
 def resolve_country_tag_tool(tag: str, country_tag_index: CountryTagIndex) -> dict:

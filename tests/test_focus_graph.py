@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from functools import partial
+
+from md_mcp.analysis import focus_graph as focus_graph_module
 from md_mcp.analysis.focus_graph import focus_graph
 from md_mcp.indexes import FocusIndex
+from md_mcp.util.response import enforce_budget, fit_prefix, mcp_result_size
 
 
 def test_focus_graph_summary_default(fake_mod_root, cache_dir):
@@ -64,6 +68,35 @@ def test_focus_graph_full_tier(fake_mod_root, cache_dir):
         "TST_branch_b",
         "mutex",
     ) in edges
+
+
+def test_focus_graph_full_tier_keeps_a_prefix_over_budget(fake_mod_root, cache_dir, monkeypatch):
+    """Over budget, full detail returns fewer nodes and edges instead of none."""
+    budget = 2500
+    monkeypatch.setattr(focus_graph_module, "fit_prefix", partial(fit_prefix, budget=budget))
+    monkeypatch.setattr(
+        focus_graph_module, "enforce_budget", partial(enforce_budget, budget=budget)
+    )
+    fi = FocusIndex(fake_mod_root, cache_dir)
+
+    g = focus_graph("TST", fake_mod_root, fi, detail="full")
+
+    assert mcp_result_size(g) <= budget
+    assert "nodes_dropped" not in g
+    assert g["nodes_returned"] == len(g["nodes"]) > 0
+    assert g["edges_returned"] == len(g["edges"])
+    assert g["edges_truncated"] is True
+
+
+def test_focus_graph_uses_space_left_after_trimming_nodes(fake_mod_root, cache_dir, monkeypatch):
+    index = FocusIndex(fake_mod_root, cache_dir)
+    small = focus_graph("TST", fake_mod_root, index, detail="full", node_limit=1, edge_limit=1)
+    budget = mcp_result_size(small)
+    monkeypatch.setattr(focus_graph_module, "fit_prefix", partial(fit_prefix, budget=budget))
+    out = focus_graph("TST", fake_mod_root, index, detail="full")
+    assert out["nodes_returned"] == out["edges_returned"] == 1
+    assert out["nodes_truncated"] and out["edges_truncated"]
+    assert mcp_result_size(out) <= budget
 
 
 def test_focus_graph_focus_ids_subset(fake_mod_root, cache_dir):

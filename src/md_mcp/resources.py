@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
+from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError
+
 from .config import Settings
 from .indexes import (
     DecisionIndex,
@@ -29,7 +31,7 @@ from .paradox.schema import (
     find_idea_nodes,
     find_sprite_nodes,
 )
-from .util.index_anchor import select_indexed_anchor
+from .util.index_anchor import IndexAnchorError, select_indexed_anchor
 from .util.line_numbers import line_starts, pos_to_line
 from .util.pathing import is_under_vanilla, resolve_scope_file
 
@@ -42,12 +44,12 @@ def focus_resource(focus_id: str, settings: Settings, focus_index: FocusIndex) -
     """
     cached = focus_index.resolve(focus_id)
     if cached is None:
-        raise KeyError(f"Focus '{focus_id}' not found")
+        raise ResourceNotFoundError(f"Focus '{focus_id}' not found")
     abs_path = resolve_scope_file(
         cached["file"], settings.mod_root, settings.vanilla_path, settings.submod_root
     )
     if abs_path is None:
-        raise FileNotFoundError(f"Indexed file missing on disk: {cached['file']}")
+        raise ResourceError(f"Indexed file missing on disk: {cached['file']}")
 
     # Vanilla files parse with EOF recovery; mod files stay strict.
     # pi-lens-ignore: python-path-traversal
@@ -63,7 +65,7 @@ def loc_resource(
     """Return the value of a single loc key, falling back to English."""
     rec = loc_index.resolve(key, lang or settings.default_lang)
     if rec is None:
-        raise KeyError(f"Loc key '{key}' not found")
+        raise ResourceNotFoundError(f"Loc key '{key}' not found")
     return rec["value"]
 
 
@@ -99,12 +101,12 @@ def _definition_resource(
 ) -> str:
     rec = index.resolve(ident)
     if rec is None:
-        raise KeyError(f"{kind} '{ident}' not found")
+        raise ResourceNotFoundError(f"{kind} '{ident}' not found")
     abs_path = resolve_scope_file(
         rec["file"], settings.mod_root, settings.vanilla_path, settings.submod_root
     )
     if abs_path is None:
-        raise FileNotFoundError(f"Indexed file missing on disk: {rec['file']}")
+        raise ResourceError(f"Indexed file missing on disk: {rec['file']}")
     # Vanilla files parse with EOF recovery; mod files stay strict.
     # pi-lens-ignore: python-path-traversal
     text, root = parse_cached(
@@ -136,7 +138,7 @@ def _anchor(
 def _slice_node(text: str, node: Node) -> str:
     """Slice the exact source text for a definition node, comments and whitespace included."""
     if node.name_token is None or node.value_end_token is None:
-        raise KeyError("Definition node has no position information (malformed parse)")
+        raise IndexAnchorError("Definition node has no position information (malformed parse)")
     start = _slice_start(text, node.name_token.start)
     return text[start : node.value_end_token.end]
 
@@ -159,7 +161,7 @@ def _extract_focus_block(
 
     # Slice from `name_token` (plus any indentation before it) to the matching `}`.
     if cand.name_token is None or cand.value_end_token is None:
-        raise KeyError(f"Focus '{focus_id}' has no position information (malformed parse)")
+        raise IndexAnchorError(f"Focus '{focus_id}' has no position information (malformed parse)")
     start = _slice_start(text, cand.name_token.start)
     end = cand.value_end_token.end
     return text[start:end]

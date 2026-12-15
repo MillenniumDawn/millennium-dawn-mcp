@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 
 from md_mcp.tools import parser_tools
 from md_mcp.tools.parser_tools import parse_file_tool, parse_string_tool
+from md_mcp.util.response import fit_prefix, mcp_result_size
 
 SCRIPT = "focus = { id = X cost = 1 }"
 
@@ -78,6 +81,59 @@ def test_parse_file_top_level_only_lists_names_and_lines(tmp_path):
         {"name": "shared_focus", "line": 2},
         {"name": "last", "line": 4},
     ]
+
+
+def test_parse_file_top_level_only_preserves_nested_syntax_and_line_numbers(tmp_path):
+    f = tmp_path / "top.txt"
+    f.write_text('tree { nested = { name = "a } b" } }\n{\n x = 1\n}\ncolour = rgb { 0 1 2 }\n')
+    result = parse_file_tool(str(f), tmp_path, max_bytes=1, top_level_only=True)
+    assert result["ok"] is True
+    assert result["top_level"] == [
+        {"name": "tree", "line": 1},
+        {"name": None, "line": 2},
+        {"name": "colour", "line": 5},
+    ]
+
+
+def test_parse_file_top_level_only_validates_past_its_saved_prefix(tmp_path, monkeypatch):
+    monkeypatch.setattr(parser_tools, "BUDGET_BYTES", 8)
+    f = tmp_path / "top.txt"
+    source = "a = 1\n" * 10
+    f.write_text(source, encoding="utf-8")
+    result = parse_file_tool(str(f), tmp_path, top_level_only=True)
+    assert result["ok"] is True
+    assert result["top_level_total"] == 10
+    assert result["top_level_truncated"] is True
+    assert result["top_level"] == [{"name": "a", "line": line} for line in (1, 2)]
+
+    f.write_text(source + "broken = { nested = }", encoding="utf-8")
+    result = parse_file_tool(str(f), tmp_path, top_level_only=True)
+    assert result["ok"] is False
+    assert "at (11," in result["error"]
+
+
+def test_parse_file_top_level_only_ignores_max_bytes(tmp_path):
+    big = tmp_path / "big.txt"
+    big.write_text("a = 1\n" * 1000)
+
+    out = parse_file_tool(str(big), tmp_path, max_bytes=100, top_level_only=True)
+
+    assert out["ok"] is True
+    assert out["top_level_total"] == 1000
+    assert out["top_level_truncated"] is False
+
+
+def test_parse_file_top_level_only_keeps_a_prefix_over_budget(tmp_path, monkeypatch):
+    budget = 2000
+    monkeypatch.setattr(parser_tools, "fit_prefix", partial(fit_prefix, budget=budget))
+    big = tmp_path / "big.txt"
+    big.write_text("a = 1\n" * 1000)
+
+    out = parse_file_tool(str(big), tmp_path, top_level_only=True)
+
+    assert mcp_result_size(out) <= budget
+    assert 0 < len(out["top_level"]) < out["top_level_total"] == 1000
+    assert out["top_level_truncated"] is True
 
 
 def test_parse_file_reports_a_parse_error_with_the_path(tmp_path):

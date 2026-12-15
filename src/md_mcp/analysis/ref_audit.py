@@ -189,15 +189,21 @@ def check_refs(
         if kind in selected_set and index is not None
     ]
 
+    character_scopes = {"every_character", "random_character"}
+    if "character" in selected_set and indexes.get("character") is not None:
+        character_scopes.update(indexes["character"].list_keys())
+
     # Collect raw references: (kind, ref, via, file, line, referrer).
     refs: list[dict] = []
     parse_errors: list[dict] = []
     focus_defs: list[dict] = []  # focus ids defined in scope, for loc coverage
     focus_icons: list[dict] = []
 
+    files_read = 0
     for parsed in iter_scope_files(
         scope_files, mod_root, vanilla_path, parse_errors, submod_root=submod_root
     ):
+        files_read += 1
         starts = line_starts(parsed.text)
         _walk(
             parsed.root,
@@ -208,8 +214,20 @@ def check_refs(
             focus_defs,
             focus_icons,
             referrer=None,
+            character_scopes=character_scopes,
             symbol_ref_nodes=symbol_ref_nodes,
             scripted_calls=scripted_calls,
+        )
+    if scope_files and not files_read:
+        return enforce_budget(
+            {
+                "ok": False,
+                "error": "None of the scope files could be read.",
+                "files_scanned": 0,
+                "files_truncated": files_truncated,
+                "parse_errors": parse_errors,
+            },
+            heavy_keys=("parse_errors",),
         )
 
     if "loc" in selected_set:
@@ -310,12 +328,12 @@ def check_refs(
     total = len(unresolved)
     offset = max(offset, 0)
     end = offset + limit if limit >= 0 else None
-    sliced = unresolved[offset:end]
+    sliced = [] if counts_only else unresolved[offset:end]
 
     result: dict = {
         "ok": True,
         "scope": {"tag": tag.upper()} if tag and not files else {"files": len(scope_files)},
-        "files_scanned": len(scope_files),
+        "files_scanned": files_read,
         "files_truncated": files_truncated,
         "kinds_checked": selected,
         "not_checked": [
@@ -334,7 +352,7 @@ def check_refs(
         },
         "total_unresolved": total,
         "returned": len(sliced),
-        "truncated": offset + len(sliced) < total,
+        "truncated": (0 if counts_only else offset) + len(sliced) < total,
     }
     if parse_errors:
         result["parse_errors"] = parse_errors
@@ -345,20 +363,33 @@ def check_refs(
     if not counts_only:
         result["unresolved"] = sliced
     if "duplicate_icons" in selected_set:
-        page = duplicate_icons[offset:end]
+        page = [] if counts_only else duplicate_icons[offset:end]
         result["counts"]["duplicate_icons"] = {
             "checked": len(focus_icons),
             "unresolved": len(duplicate_icons),
         }
         result["total_duplicate_icons"] = len(duplicate_icons)
         result["returned_duplicate_icons"] = len(page)
-        result["duplicate_icons_truncated"] = offset + len(page) < len(duplicate_icons)
+        result["duplicate_icons_truncated"] = (0 if counts_only else offset) + len(page) < len(
+            duplicate_icons
+        )
         if not counts_only:
             result["duplicate_icons"] = page
 
-    return enforce_budget(
+    output = enforce_budget(
         result, heavy_keys=("duplicate_icons", "unresolved", "parse_errors", "index_errors")
     )
+    if "duplicate_icons_dropped" in output:
+        output["returned_duplicate_icons"] = 0
+    if "unresolved_dropped" in output:
+        output.update(returned=0, truncated=True)
+    return output
+
+
+_SCIENTIST_BLOCKS = frozenset({"scientist", "generate_scientist_character"})
+_EFFECT_WRAPPERS = frozenset(
+    {"if", "else_if", "else", "hidden_effect", "effect_tooltip", "while", "random", "random_list"}
+)
 
 
 def _walk(
@@ -371,6 +402,8 @@ def _walk(
     focus_icons: list[dict],
     referrer: Optional[str],
     *,
+    character_scopes: set[str],
+    in_character_scope: bool = False,
     symbol_ref_nodes: list[tuple[str, frozenset[str]]],
     scripted_calls: list[tuple[str, frozenset[str]]],
 ) -> None:
@@ -456,8 +489,16 @@ def _walk(
                         ref = _symbol_or_str(_child_get(child, "tag")) or _symbol_or_str(
                             _child_get(child, "original_tag")
                         )
-                    elif kind in {"character", "trait"}:
-                        ref = _symbol_or_str(_child_get(child, kind))
+                    elif kind == "trait" and name == "traits":
+                        # Scientist traits live in common/scientist_traits, outside the index.
+                        if node.name in _SCIENTIST_BLOCKS:
+                            continue
+                        refs.extend(
+                            _ref(kind, item.name.strip('"'), name, relpath, item, starts, ctx)
+                            for item in child.children()
+                            if item.name and item.value is None
+                        )
+                    # Recursion below visits nested character = and trait = sites once.
                     elif kind == "dynamic_modifier":
                         ref = _symbol_or_str(_child_get(child, "modifier"))
                     elif kind == "technology":
@@ -470,6 +511,9 @@ def _walk(
                         ref = _symbol_or_str(_child_get(child, "oob"))
                     elif kind == "division_template":
                         ref = _symbol_or_str(_child_get(child, "name"))
+                # In character scope the scalar is an ideology or yes, not a character ID.
+                if name == "promote_character" and (in_character_scope or ref == "yes"):
+                    continue
                 if ref and (kind != "country_tag" or not _is_scope_reference(ref)):
                     refs.append(_ref(kind, ref, name, relpath, child, starts, ctx))
 
@@ -488,6 +532,11 @@ def _walk(
                 focus_defs,
                 focus_icons,
                 ctx,
+                character_scopes=character_scopes,
+                in_character_scope=name in character_scopes
+                or (
+                    in_character_scope and (name in _EFFECT_WRAPPERS or node.name == "random_list")
+                ),
                 symbol_ref_nodes=symbol_ref_nodes,
                 scripted_calls=scripted_calls,
             )

@@ -1402,13 +1402,17 @@ def _rename_focus_ids(mod_root: Path, payload: dict) -> dict:
 
     total = len(changed)
     page = changed[offset : offset + limit]
+    # Already-canonical IDs map to themselves and change nothing; leave them out.
+    renames = [(old, new) for old, new in mapping.items() if old != new]
     result = {
         "ok": True,
         "tag": tag,
         "focus_file": focus_path.relative_to(roots[focus_owner]).as_posix(),
         "focus_changed": focus_changed,
-        "mapping": dict(mapping),
+        "mapping": dict(renames[offset : offset + limit]),
         "mapping_count": len(mapping),
+        "mapping_total": len(renames),
+        "mapping_truncated": offset + limit < len(renames),
         "changed_total": total,
         "limit": limit,
         "offset": offset,

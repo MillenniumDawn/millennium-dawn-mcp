@@ -11,6 +11,17 @@
 
 ### Fixed
 
+- `standardize` refuses, listing the dropped keys, when the upstream standardizer
+  would delete content, such as the fields of a one-line `focus = { id = ... }`
+  or `country_event = { ... }` block. It used to return the damaged text with
+  `ok: true`. Issue #426.
+- `standardize` pages long output with `offset=`, so whole focus trees and event
+  files can be read instead of stopping at the first clipped page. Issue #427.
+- `rename_focus_ids` lists only the IDs that change and pages them with `limit`
+  and `offset`, so large trees no longer push the file list out of the response.
+  Issue #428.
+- `list_country_content` finds event files named like `05_china.txt` or
+  `Israel_events.txt`. Issue #429.
 - File-scoped localisation checks no longer report orphaned tooltips when a
   script outside the scope references them.
 - `focus_graph`, `focus_layout` positions, `find_references` and `lookup_docs`

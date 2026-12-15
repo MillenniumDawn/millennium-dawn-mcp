@@ -1284,10 +1284,14 @@ to mod files. Caller-supplied script and localisation content is guarded by
 `enforce_budget`; an oversized response sets `size_truncated` and reports
 dropped keys instead of exceeding the MCP response cap.
 
-### `standardize(content?, path?, content_type?) -> dict`
+### `standardize(content?, path?, content_type?, offset?) -> dict`
 
 Run the upstream standardizer in memory and return `{ok, txt, changed, kind}`.
 Provide `content=` with `content_type=focus|event|decision|idea|mio|technology|history|localisation`, or provide a mod-relative `path=` and omit `content_type` to detect the kind: a `.txt` path by its location, a `.yml` path as localisation. Exactly one of `content` or `path` is required. The output is BOM-free. The tool never writes files; `txt_truncated=true` means the returned text must not be written back.
+
+Long output pages by character: every result reports `txt_total_chars`, `txt_offset`, and `txt_next_offset` (null on the last page). Call again with `offset=txt_next_offset` and join the pages to get the whole text; no single clipped page may be written back.
+
+The upstream standardizers are line-based, and some inputs lose content (a one-line `focus = { id = ... }` or `country_event = { ... }` block, a MIO `available` inside `override_trait`). The tool parses the input and the output and refuses with `ok: false`, `dropped_total`, and up to 20 `dropped_keys` (block paths such as `focus_tree/focus/id`) when a key disappears. Order, values, `log` lines, duplicate list entries, and merged list blocks such as `add_ideas` may change without a refusal. Input that does not parse is not checked.
 
 Localisation results add `categories` and, for input with a BOM, `had_bom`.
 See [`standardize-localisation.md`](./standardize-localisation.md) for the
@@ -1302,8 +1306,11 @@ never called). `focus_file` is a mod-relative focus `.txt` (or a path inside
 a configured submod overlay) and `tag` is the 2-4 character country tag.
 
 Plan mode returns `{ok, tag, focus_file, focus_changed, loc_file,
-loc_changed, mapping, mapping_count, changed_total, limit, offset, total,
-returned, truncated, files}`, where `files` pages every changed file as
+loc_changed, mapping, mapping_count, mapping_total, mapping_truncated,
+changed_total, limit, offset, total, returned, truncated, files}`. `mapping`
+lists only IDs that change (`mapping_total` of them; `mapping_count` counts
+every ID found, canonical ones included) and pages with the same `limit` and
+`offset` as `files`, which pages every changed file as
 `{path, root, replacements}` (`root` is `mod` or `submod`; `replacements`
 counts the ID occurrences the rename actually changes). The scan covers
 `common/`, `events/`, `history/`, and `interface/` for `.txt/.gui/.gfx/.mod`

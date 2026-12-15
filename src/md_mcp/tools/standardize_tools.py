@@ -11,13 +11,17 @@ from __future__ import annotations
 
 import os
 import re
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Iterator, Optional
 
+from ..paradox import parse_string
+from ..paradox.nodes import Node, symbol_or_str
 from ..util.encoding import UTF8_BOM
 from ..util.pathing import PathAccessError, roots_for, validate_user_path
-from ..util.response import bounded_text
+from ..util.response import bounded_text, coerce_int
 from ..util.upstream_modules import UpstreamModules
 
 SUPPORTED_KINDS: tuple[str, ...] = (
@@ -45,6 +49,7 @@ _UPSTREAM_MODULES: tuple[str, ...] = (
     "standardize_mio",
     "standardize_technologies",
 )
+_MAX_DROPPED_KEYS_LISTED = 20
 _MAX_LOCALISATION_INDEX_FILES = 5_000
 _MAX_LOCALISATION_INDEX_BYTES = 256 * 1024 * 1024
 _UPSTREAM = UpstreamModules("standardization", _UPSTREAM_MODULES)
@@ -145,6 +150,7 @@ def _standardize_localisation(
     had_bom: bool,
     norm_path: Optional[str],
     submod_root: Optional[Path] = None,
+    start: int = 0,
 ) -> dict:
     """Reorganise one localisation file in memory; never writes.
 
@@ -195,7 +201,7 @@ def _standardize_localisation(
             "input had a UTF-8 BOM and the standardizer output has none; upstream "
             "writes localisation with a UTF-8 BOM — keep the BOM when writing the file back"
         )
-    return bounded_text(result, txt)
+    return _paged_text(result, txt, start)
 
 
 def standardize_tool(
@@ -205,8 +211,17 @@ def standardize_tool(
     content: Optional[str] = None,
     path: Optional[str] = None,
     content_type: Optional[str] = None,
+    offset: int | float | str | None = None,
 ) -> dict:
-    """Standardize text in memory with an upstream standardizer; never write files."""
+    """Standardize text in memory with an upstream standardizer; never write files.
+
+    `offset` pages a long result: it is a character offset into the standardized
+    text, and a clipped response reports where the next page starts.
+    """
+    try:
+        start = max(coerce_int(offset, name="offset", default=0), 0)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
     if (content is None) == (path is None):
         return {"ok": False, "error": "Provide exactly one of content= or path=."}
 
@@ -281,7 +296,9 @@ def standardize_tool(
                     f"The localisation standardizer applies to .yml files, got '{norm_path}'."
                 ),
             }
-        return _standardize_localisation(mod_root, text, file_stem, had_bom, norm_path, submod_root)
+        return _standardize_localisation(
+            mod_root, text, file_stem, had_bom, norm_path, submod_root, start
+        )
 
     try:
         api = _load_standardize_api(mod_root)
@@ -293,12 +310,109 @@ def standardize_tool(
         return {"ok": False, "kind": kind, "error": str(exc)}
 
     txt = (text if standardized is None else standardized).removeprefix("\ufeff")
+    dropped = _dropped_keys(text, txt)
+    if dropped:
+        return {
+            "ok": False,
+            "kind": kind,
+            "error": (
+                "The upstream standardizer dropped content from this input, so its output "
+                "is not returned. Write the listed blocks over several lines and retry."
+            ),
+            "dropped_total": sum(dropped.values()),
+            "dropped_keys": [
+                f"{key} (x{count})" if count > 1 else key
+                for key, count in sorted(dropped.items())[:_MAX_DROPPED_KEYS_LISTED]
+            ],
+            "dropped_keys_truncated": len(dropped) > _MAX_DROPPED_KEYS_LISTED,
+        }
     result = {
         "ok": True,
         "kind": kind,
         "changed": txt != text or had_bom,
     }
-    return bounded_text(result, txt)
+    return _paged_text(result, txt, start)
+
+
+def _paged_text(result: dict, txt: str, start: int) -> dict:
+    """Return `txt` from character `start`, fitted to the budget, with the next offset."""
+    result["txt_total_chars"] = len(txt)
+    result["txt_offset"] = start
+    bounded = bounded_text(result, txt[start:])
+    returned = bounded.get("txt")
+    if bounded.get("txt_truncated") and isinstance(returned, str):
+        bounded["txt_next_offset"] = start + len(returned)
+        bounded["note"] = (
+            f"{bounded['note']}; call again with offset={bounded['txt_next_offset']} "
+            "for the next page"
+        )
+    else:
+        bounded["txt_next_offset"] = None
+    return bounded
+
+
+@dataclass
+class _Keys:
+    """What a text says, by block path. Only `scalars` is counted."""
+
+    scalars: Counter[str] = field(default_factory=Counter)
+    scalar_values: dict[str, list[str]] = field(default_factory=dict)
+    blocks: set[str] = field(default_factory=set)
+    bare: set[str] = field(default_factory=set)
+
+
+def _keys(text: str) -> Optional[_Keys]:
+    """Index every key by its block path, or None when the text does not parse."""
+    try:
+        root = parse_string(text)
+    except Exception:
+        return None
+    keys = _Keys()
+
+    def walk(node: Node, path: str) -> None:
+        for child in node.children():
+            if not child.name:
+                continue
+            key = f"{path}/{child.name.lower()}" if path else child.name.lower()
+            if isinstance(child.value, list):
+                keys.blocks.add(key)
+                walk(child, key)
+            elif child.operator is None:
+                keys.bare.add(key)
+            elif child.name.lower() != "log":
+                keys.scalars[key] += 1
+                value = symbol_or_str(child)
+                if value is not None:
+                    keys.scalar_values.setdefault(key, []).append(value.lower())
+
+    walk(root, "")
+    return keys
+
+
+def _dropped_keys(before: str, after: str) -> Counter[str]:
+    """Keys the standardizer removed; values may change and order may move.
+
+    Upstream merges repeated list blocks, drops duplicate list entries, folds
+    `add_ideas = X` into a list, and rewrites `log` lines, so list entries and
+    blocks are compared by presence and `log` is ignored. Input that does not
+    parse is not checked: the comparison needs both sides.
+    """
+    if before == after:
+        return Counter()
+    old = _keys(before)
+    if old is None:
+        return Counter()
+    new = _keys(after)
+    if new is None:
+        return Counter({"(standardized output no longer parses)": 1})
+    dropped = old.scalars - new.scalars
+    for key in list(dropped):
+        folded = sum(f"{key}/{v}" in new.bare for v in old.scalar_values.get(key, ()))
+        dropped[key] -= folded
+    dropped = +dropped
+    dropped.update(old.blocks - new.blocks)
+    dropped.update(old.bare - new.bare)
+    return dropped
 
 
 def _upstream_import_error(mod_root: Path, exc: ImportError) -> dict:

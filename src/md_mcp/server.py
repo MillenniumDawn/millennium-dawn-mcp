@@ -609,7 +609,7 @@ def build_server(settings: Settings):
     )
     mcp.tool(
         name="standardize",
-        description="Standardize content in memory using upstream formatters: content= with content_type=focus|event|decision|idea|mio|technology|history|localisation, or mod-relative path= (.txt, or .yml for localisation; bounded category scan per call). txt is BOM-free — localisation reports had_bom, keep the BOM when writing .yml. Clipped txt must not be written back.",
+        description="Standardize content in memory using upstream formatters: content= with content_type=focus|event|decision|idea|mio|technology|history|localisation, or mod-relative path= (.txt, or .yml for localisation; bounded category scan per call). txt is BOM-free — localisation reports had_bom, keep the BOM when writing .yml. Long txt pages with offset=txt_next_offset. Refuses (dropped_keys) when upstream would delete content.",
     )(_bind_tool(standardize_tool, settings.mod_root, settings.submod_root))
     mcp.tool(
         name="transform_content",

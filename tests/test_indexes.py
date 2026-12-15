@@ -649,8 +649,8 @@ def test_idea_index_reads_block_only_lifecycle_ideas(real_mod_root, cache_dir):
     idx.ensure_fresh()
 
     real_cases = {
-        "EUU_monitor": "common/ideas/EU_ideas.txt",
-        "ITA_mafia": "common/ideas/Italian.txt",
+        "EUU_monitor": "common/ideas/00_eu_ideas.txt",
+        "ITA_mafia": "common/ideas/99_ITA_ideas.txt",
     }
     from md_mcp.paradox import parse_string
     from md_mcp.paradox.nodes import node_line

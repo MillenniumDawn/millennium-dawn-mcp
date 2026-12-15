@@ -76,6 +76,8 @@ def generate_event(
         parts.extend(block("immediate", immediate, 1))
         parts.append("")
 
+    # Country logs use the tag. In state and operative events, `This` is a state or character.
+    subject = "GetName" if kind in ("state_event", "operative_leader_event") else "GetTag"
     option_letters = "abcdefghijklmnopqrstuvwxyz"
     loc_keys: list[dict] = [
         {"key": f"{eid}.t", "value": title or f"Event: {namespace} {number}"},
@@ -88,7 +90,7 @@ def generate_event(
         opt_id = f"{eid}.{option_letters[i]}"
         parts.append("\toption = {")
         parts.append(f"\t\tname = {opt_id}")
-        parts.append(f'\t\tlog = "[GetDateText]: [This.GetTag]: {opt_id} executed"')
+        parts.append(f'\t\tlog = "[GetDateText]: [This.{subject}]: {opt_id} executed"')
         if opt.get("ai_chance") is not None:
             try:
                 ai_chance = int(opt["ai_chance"])

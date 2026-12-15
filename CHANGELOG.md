@@ -7,6 +7,7 @@
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.
 - `generate_focus`, `generate_decision` and `generate_event` write log lines that name the
   country with `GetTag` instead of `GetName`, matching Millennium Dawn's log convention.
+  State and operative events keep `GetName`.
 
 ### Fixed
 

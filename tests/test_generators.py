@@ -107,6 +107,22 @@ def test_event_canonical_kinds_are_accepted(kind):
     assert result["txt"].startswith(f"{kind} = {{")
 
 
+@pytest.mark.parametrize(
+    ("kind", "subject"),
+    [
+        ("country_event", "This.GetTag"),
+        ("news_event", "This.GetTag"),
+        ("state_event", "This.GetName"),
+        ("unit_leader_event", "This.GetTag"),
+        ("operative_leader_event", "This.GetName"),
+    ],
+)
+def test_event_log_subject_matches_option_scope(kind, subject):
+    result = generate_event(namespace="X", number=1, kind=kind)
+
+    assert f'log = "[GetDateText]: [{subject}]: X.1.a executed"' in result["txt"]
+
+
 def test_event_invalid_kind_rejected():
     with pytest.raises(ValueError):
         generate_event(namespace="X", number=1, kind="bogus_event")

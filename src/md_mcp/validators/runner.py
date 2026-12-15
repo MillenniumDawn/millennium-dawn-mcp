@@ -23,7 +23,6 @@ import ast
 import builtins
 import contextlib
 import functools
-import importlib
 import inspect
 import io
 import json
@@ -49,7 +48,9 @@ from .attribution import IssueAttributor
 
 logger = logging.getLogger(__name__)
 
-_CACHE_MAINTENANCE = UpstreamModules("validation", ("disk_cache", "shared_utils"))
+_VALIDATOR_MODULES = UpstreamModules(
+    "validation", ("validator_common", "shared_utils", "disk_cache")
+)
 _CACHE_MAINTENANCE_LOCK = threading.Lock()
 _CACHE_MAINTAINED: set[Path] = set()
 # Upstream run_all_validators.py --cache-max-age-days default.
@@ -66,7 +67,7 @@ def _maintain_validator_cache(mod_root: Path) -> None:
             return
         _CACHE_MAINTAINED.add(root)
         try:
-            disk_cache = _CACHE_MAINTENANCE.load(root, ("disk_cache",))["disk_cache"]
+            disk_cache = _VALIDATOR_MODULES.load(root, ("disk_cache",))["disk_cache"]
             clear_if_stale = getattr(disk_cache, "clear_if_stale", None)
             prune_old_versions = getattr(disk_cache, "prune_old_versions", None)
             if clear_if_stale is not None and clear_if_stale(str(root), _CACHE_MAX_AGE_DAYS):
@@ -187,10 +188,9 @@ def available_validators(mod_root: Path) -> list[ValidatorInfo]:
 
 
 class ValidatorRunner:
-    """Runs Millennium-Dawn validators in-process and normalises their output.
+    """Run Millennium-Dawn validators and normalise their output.
 
-    Module imports are cached by `sys.modules`; the validator *instances* are
-    built per run (their internal state is per-run).
+    In-process runs reuse modules within one checkout, never validator instances.
     """
 
     def __init__(
@@ -261,8 +261,9 @@ class ValidatorRunner:
         """Run a single validator. Returns {ok, validator, title, issues, counts}.
 
         When supported by the upstream shared collector, `files` scopes primary
-        inputs while definition passes can still request a full scan. Issues are
-        post-filtered unless `post_filter` is false.
+        inputs while definition passes can still request a full scan. In staged
+        mode, only the requested paths in the Git index are in scope. Issues
+        are post-filtered unless `post_filter` is false.
         """
         info = self.get(name)
         if info is None:
@@ -276,19 +277,27 @@ class ValidatorRunner:
         files = _canonical_scope_files(self.mod_root, files)
 
         started = time.perf_counter()
-        if self.mode == "in_process":
-            result = self._run_inprocess(
-                info, staged_only=staged_only, files=files, post_filter=post_filter, args=args
-            )
+        try:
+            staged = _staged_files_env(self.mod_root) if staged_only else None
+        except (ValueError, RuntimeError) as exc:
+            result = {"ok": False, "validator": info.name, "error": str(exc)}
         else:
-            result = self._run_isolated(
-                info,
-                staged_only=staged_only,
-                files=files,
-                post_filter=post_filter,
-                args=args,
-                worker_budget=self._worker_budget.get(),
-            )
+            if staged is not None and files is not None:
+                staged_paths = set(staged.split("\n"))
+                files = [path for path in files if path in staged_paths]
+            if self.mode == "in_process":
+                result = self._run_inprocess(
+                    info, staged=staged, files=files, post_filter=post_filter, args=args
+                )
+            else:
+                result = self._run_isolated(
+                    info,
+                    staged=staged,
+                    files=files,
+                    post_filter=post_filter,
+                    args=args,
+                    worker_budget=self._worker_budget.get(),
+                )
         # Every attempted run is timed, failures included; the unknown-validator
         # early return above never attempts a run and carries no timing.
         result["elapsed_s"] = round(time.perf_counter() - started, 3)
@@ -302,29 +311,18 @@ class ValidatorRunner:
         self,
         info: ValidatorInfo,
         *,
-        staged_only: bool,
+        staged: Optional[str],
         files: Optional[builtins.list[str]],
         post_filter: bool,
         args: Optional[builtins.list[str] | tuple[str, ...]],
     ) -> dict:
         stderr_on_failure: list[str] = []
         try:
-            if staged_only:
-                staged = _staged_files_env(self.mod_root)
-                with _temporary_staged_env(staged):
-                    payload = _collect(
-                        str(self.mod_root),
-                        info.module_name,
-                        staged_only,
-                        files=files,
-                        args=args,
-                        stderr_on_failure=stderr_on_failure,
-                    )
-            else:
+            with _temporary_staged_env(staged) if staged is not None else contextlib.nullcontext():
                 payload = _collect(
                     str(self.mod_root),
                     info.module_name,
-                    staged_only,
+                    staged is not None,
                     files=files,
                     args=args,
                     stderr_on_failure=stderr_on_failure,
@@ -372,7 +370,7 @@ class ValidatorRunner:
         self,
         info: ValidatorInfo,
         *,
-        staged_only: bool,
+        staged: Optional[str],
         files: Optional[builtins.list[str]],
         post_filter: bool,
         args: Optional[builtins.list[str] | tuple[str, ...]],
@@ -387,7 +385,7 @@ class ValidatorRunner:
             "--module",
             info.module_name,
         ]
-        if staged_only:
+        if staged is not None:
             cmd.append("--staged-only")
         for arg in args or ():
             cmd.append(f"--validator-arg={arg}")
@@ -403,11 +401,8 @@ class ValidatorRunner:
                 env = os.environ.copy()
                 if worker_budget is not None:
                     env["MD_MAX_WORKERS"] = str(worker_budget)
-                if staged_only:
-                    try:
-                        env["MD_STAGED_FILES"] = _staged_files_env(self.mod_root)
-                    except (ValueError, RuntimeError) as exc:
-                        return {"ok": False, "validator": info.name, "error": str(exc)}
+                if staged is not None:
+                    env["MD_STAGED_FILES"] = staged
                 proc = run_in_group([*cmd, "--out", str(out)], timeout=600, env=env)
             except subprocess.TimeoutExpired:
                 return {
@@ -501,6 +496,10 @@ def _configure_file_scope(inst, files: Optional[list[str]]) -> bool:
 
     original_staged_only = getattr(inst, "staged_only", False)
     original_staged_files = getattr(inst, "staged_files", None)
+    if original_staged_only:
+        # Upstream may further exclude extensions or deleted paths from the Git list.
+        accepted = set(_canonical_scope_files(mod_root, original_staged_files) or ())
+        normalized = [path for path in normalized if path in accepted]
 
     unscoped_depth = 0
 
@@ -556,12 +555,6 @@ def _configure_file_scope(inst, files: Optional[list[str]]) -> bool:
     return True
 
 
-def _ensure_sys_path(mod_root: str) -> None:
-    for d in (os.path.join(mod_root, "tools"), os.path.join(mod_root, "tools", "validation")):
-        if d not in sys.path:
-            sys.path.insert(0, d)
-
-
 def _collect(
     mod_root: str,
     module_name: str,
@@ -578,8 +571,7 @@ def _collect(
     when supplied, `stderr_on_failure` receives the captured stderr tail if
     validator execution raises.
     """
-    _ensure_sys_path(mod_root)
-    module = importlib.import_module(module_name)
+    module = _VALIDATOR_MODULES.load(Path(mod_root), (module_name,))[module_name]
     validator_cls = getattr(module, "Validator", None)
     if validator_cls is None:
         raise AttributeError(f"module {module_name} does not define `Validator`")

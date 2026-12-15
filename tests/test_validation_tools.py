@@ -273,6 +273,19 @@ def test_validate_large_missing_scope_list_is_budgeted(fake_mod_root):
     assert len(json.dumps(result).encode("utf-8")) <= BUDGET_BYTES
 
 
+def test_validate_all_rejects_an_empty_default_suite(fake_mod_root):
+    for name in ("unused_scripted", "standardization"):
+        plant_validator(fake_mod_root, name, _GOOD)
+
+    result = validate_tool(mod_settings(fake_mod_root), ValidatorRunner(fake_mod_root))
+
+    assert result["ok"] is False
+    assert "validate_list" in result["error"]
+    assert result["validators"] == []
+    assert result["skipped_implicit"] == ["standardization"]
+    assert "unused_scripted" in result["skipped_slow"]
+
+
 def test_validate_all_ok_when_every_validator_ok(fake_mod_root):
     plant_validator(fake_mod_root, "good", _GOOD)
     result = validate_tool(mod_settings(fake_mod_root), ValidatorRunner(fake_mod_root))

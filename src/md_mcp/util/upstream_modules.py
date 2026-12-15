@@ -9,16 +9,37 @@ instead of a stale `sys.modules` hit from an earlier root.
 from __future__ import annotations
 
 import importlib
+import os
 import sys
 import threading
 from pathlib import Path
 from types import ModuleType
-from typing import Iterable, Optional
+from typing import Iterable
 
 # Every instance shares `sys.path` and bare names such as `shared_utils`. One
 # lock for all of them, so a reset cannot pop a module another thread is still
 # importing (that import then fails with KeyError).
 _LOCK = threading.RLock()
+_ACTIVE_TOOLS: Path | None = None
+_GENERATION = 0
+
+
+def _activate(tools: Path) -> int:
+    """Retire the previous checkout's bare imports, including helpers imported by scripts."""
+    global _ACTIVE_TOOLS, _GENERATION
+    if tools == _ACTIVE_TOOLS:
+        return _GENERATION
+    if _ACTIVE_TOOLS is not None:
+        prefix = str(_ACTIVE_TOOLS) + os.sep
+        for name, module in sys.modules.copy().items():
+            source = getattr(module, "__file__", None)
+            if isinstance(source, str) and source.startswith(prefix):
+                sys.modules.pop(name, None)
+        # Validators also add paths such as tools/validation/../linting themselves.
+        sys.path[:] = [path for path in sys.path if not Path(path).is_relative_to(_ACTIVE_TOOLS)]
+    _ACTIVE_TOOLS = tools
+    _GENERATION += 1
+    return _GENERATION
 
 
 class UpstreamModules:
@@ -29,7 +50,7 @@ class UpstreamModules:
         # Names to drop from `sys.modules` on a root switch: the modules loaded
         # here plus the siblings they import.
         self._owned = owned
-        self._root: Optional[Path] = None
+        self._generation = 0
         self._dirs: list[str] = []
         self._loaded: dict[str, ModuleType] = {}
 
@@ -37,10 +58,11 @@ class UpstreamModules:
         """Import `names` for `mod_root` and return every module loaded for it so far."""
         root = mod_root.resolve()
         with _LOCK:
-            if root != self._root:
+            generation = _activate(root / "tools")
+            if self._generation != generation:
                 self.reset()
                 self._dirs = [str(root / "tools"), str(root / "tools" / self._subdir)]
-                self._root = root
+                self._generation = generation
                 for directory in self._dirs:
                     if directory in sys.path:
                         sys.path.remove(directory)
@@ -88,6 +110,6 @@ class UpstreamModules:
                     sys.path.remove(directory)
             for name in self._owned:
                 sys.modules.pop(name, None)
-            self._root = None
+            self._generation = 0
             self._dirs = []
             self._loaded = {}

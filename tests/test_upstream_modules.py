@@ -80,6 +80,23 @@ def test_root_switch_drops_the_old_root_and_reimports(tmp_path):
     assert str(first.resolve() / "tools" / "sub") not in sys.path
 
 
+def test_switch_between_loaders_retires_unlisted_helpers_and_script_paths(tmp_path):
+    first = _plant(tmp_path / "first", "one")
+    second = _plant(tmp_path / "second", "two")
+    a = UpstreamModules("sub", ("md_test_core",))
+    b = UpstreamModules("sub", ("md_test_core",))
+    original = a.load(first, ["md_test_core"])["md_test_core"]
+    extra = str(first.resolve() / "tools" / "sub" / ".." / "linting")
+    sys.path.insert(0, extra)
+
+    assert b.load(second, ["md_test_core"])["md_test_core"].MARKER == "two"
+    assert extra not in sys.path
+    b.load(first, ["md_test_helper"])
+    reloaded = a.load(first, ["md_test_core"])["md_test_core"]
+    assert reloaded is not original
+    assert reloaded.MARKER == "one"
+
+
 def test_root_without_the_modules_fails_instead_of_reusing_another_root(tmp_path):
     root = _plant(tmp_path / "mod", "one")
     upstream = UpstreamModules("sub", _NAMES)

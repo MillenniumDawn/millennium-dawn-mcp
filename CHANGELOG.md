@@ -40,6 +40,9 @@
 - `lint(validators=["auto"])` routes the `dynamic_tokens` validator to the paths it
   scans (`.txt` under `common/`, `events/`, `history/`, `.gui` under `interface/`,
   `.yml` under `localisation/english/`).
+- `validate()` reports an error if the checkout has no default validators.
+  `validate(staged_only=True, files=[...])` no longer includes unstaged paths.
+  In-process validation no longer reuses another checkout's validators or helpers.
 
 ## 1.1.0 - 2026-10-28
 

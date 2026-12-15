@@ -196,6 +196,17 @@ def validate_tool(
     # Run-all path: skip the slow opt-in validators by default.
     infos = available_validators(settings.mod_root)
     targets = [v for v in infos if v.name not in SLOW_VALIDATORS | IMPLICIT_RUN_ALL_EXCLUDED]
+    skipped_validators = {
+        "skipped_slow": sorted(SLOW_VALIDATORS),
+        "skipped_implicit": sorted(set(v.name for v in infos) & IMPLICIT_RUN_ALL_EXCLUDED),
+    }
+    if not targets:
+        error = (
+            "No default validators available. Use validate_list and select one by name."
+            if infos
+            else "No validators found in tools/validation/. Check MD_MOD_ROOT."
+        )
+        return enforce_budget({"ok": False, "error": error, "validators": [], **skipped_validators})
 
     aggregated: list[dict] = []
     issue_records: list[tuple[dict, str]] = []
@@ -273,8 +284,7 @@ def validate_tool(
 
     summary: dict = {
         "ok": all(v["ok"] for v in per_validator),
-        "skipped_slow": sorted(SLOW_VALIDATORS),
-        "skipped_implicit": sorted(set(v.name for v in infos) & IMPLICIT_RUN_ALL_EXCLUDED),
+        **skipped_validators,
         "validators": per_validator,
         "counts": overall,
         "issues_total_after_filter": total,

@@ -502,7 +502,14 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
         {"text": "create_equipment_variant = { type = x }"},
         {"ok": False, "error": "create_equipment_variant requires a modules block."},
     ),
-    "validate": ({}, {"ok": True, "validators": []}),
+    "validate": (
+        {},
+        {
+            "ok": False,
+            "validators": [],
+            "error": "No validators found in tools/validation/. Check MD_MOD_ROOT.",
+        },
+    ),
     "validate_list": ({"limit": "1", "offset": 0}, {"ok": True, "total": 0, "returned": 0}),
     "lint": (
         {"mode": "all", "validators": []},

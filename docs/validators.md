@@ -84,11 +84,11 @@ loop, so the `serve` subcommand logs a warning and overrides this back to
 isolated. It stays available for the CLI, for tests, and for library callers
 that aren't inside `mcp.run()`, where it's faster and easier to debug.
 
-The runner inserts `<mod_root>/tools` and `<mod_root>/tools/validation` at the
-front of `sys.path` on first call, then `importlib.import_module(...)`s the
-target validator. Modules are cached after first import, so repeated calls to
-the same validator skip startup cost (a single import is multi-second on
-some validators — they pull pandas, openpyxl, etc.).
+The runner imports validators from `<mod_root>/tools/validation` and caches
+modules while the checkout stays the same. Upstream scripts import helpers
+by bare name. When the checkout changes, the shared loader removes modules
+and search paths from the previous checkout's `tools/` tree. A missing helper
+then fails the import instead of loading another checkout's copy.
 
 **Output capture**: validators are chatty. The wrapper redirects their stdout
 and stderr into `io.StringIO()` buffers. On success, only the structured issues
@@ -277,9 +277,11 @@ this upstream rule using the mod's sprite manifest.
 validate(staged_only=True)
 ```
 
-Restricts the validator to git-staged files. Native to each validator — the
-wrapper just passes the flag through. Useful mid-edit when you want fast
-feedback on what you just touched.
+The runner passes Git's staged paths to the validator in `MD_STAGED_FILES`.
+With `files=[...]` as well, only requested paths with staged changes are in
+scope, even when the validator only supports post-filtering. An empty
+intersection stays empty. The collector also respects the validator's own
+exclusions, such as deleted files it cannot open.
 
 `files=[...]` scopes primary validator inputs when the upstream collector
 supports file scoping, while keeping definition passes unscoped; issues are

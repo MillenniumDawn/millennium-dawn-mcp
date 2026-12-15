@@ -51,7 +51,8 @@ diff-cover coverage.xml --compare-branch=origin/main --fail-under=85
 Markers are defined in [`pyproject.toml`](../pyproject.toml)
 (`--strict-markers` is on, so typos fail loudly):
 
-- `integration` — needs `MD_MOD_ROOT` set; will `pytest.skip` otherwise.
+- `integration` — needs `MD_MOD_ROOT` or `--md-mod-root` for a single run.
+- `differential` — needs a built TypeScript parser. See [Parser comparison](#parser-comparison).
 
 `tests/conftest.py` provides the fixtures:
 
@@ -61,7 +62,8 @@ Markers are defined in [`pyproject.toml`](../pyproject.toml)
 - **`shared_fake_mod_root`** — the same tree built once per module. Only for
   tests that never write to it.
 - **`cache_dir`** — an empty cache path under `tmp_path`.
-- **`real_mod_root`** — resolves `MD_MOD_ROOT`; skips if unset or invalid.
+- **`real_mod_root`** — uses `--md-mod-root` or `MD_MOD_ROOT`. An invalid explicit path
+  fails the test. An unset or invalid environment path skips it.
   Use for integration tests that need realistic content volume.
 - An autouse fixture clears the process-wide AST cache around every test.
 - An autouse fixture sets `MD_MCP_SERIAL_PARSE=1`, so index builds run
@@ -282,16 +284,21 @@ The ruleset requires the GitHub Actions jobs listed in the JSON. The Ubuntu
 26.04 trial and nightly integration are not merge gates. If a required job is
 renamed, confirm the new check name on a PR before updating the live ruleset.
 
-### Future work: differential parser suite
+### Parser comparison
 
-A parity harness against the TS parser was advertised for a while but never
-existed; the marker has been removed. If reviving it: the TS repo has no CLI,
-but `parseHoi4File` is importable from the compiled
-`out/src/hoiformat/hoiparser` (see `MD-VSCode-Utility-Tool/scripts/findallvals.js`
-for the pattern). The shape would be a node/bun shim dumping canonical JSON,
-an `MD_TS_PARSER_ROOT` env var pointing at the sibling checkout, and a
-normaliser for the intentional port divergences (`Node.children` is a method,
-`Token.start` is a str index).
+Use Node 24 or newer and a trusted checkout of `MD-VSCode-Utility-Tool`. From
+this repo, build the extension's test output and run the comparison:
+
+```bash
+npm ci --ignore-scripts --prefix ../MD-VSCode-Utility-Tool
+npm --prefix ../MD-VSCode-Utility-Tool run compile-test
+pytest -m differential --ts-parser-root ../MD-VSCode-Utility-Tool
+```
+
+`MD_TS_PARSER_ROOT` also works. Rebuild after switching extension revisions.
+Without a root, the comparisons skip. With one, missing build output or a Node
+failure fails the test. Add `--md-mod-root ../Millennium-Dawn` to include real
+mod files. See [what the comparison checks](./parser.md#differential-testing).
 
 ## Releasing
 

@@ -257,6 +257,7 @@ class Validator:
         self.staged_only = staged_only
         self.staged_files = None
         self._issues = []
+        self._shared_cache = {"other": "preserved"}
         self._shared_txt_memo = None
 
     def _collect_files(self, patterns, ignore_staged=False):
@@ -269,11 +270,14 @@ class Validator:
             ]
         return files
 
+    def _txt_files(self):
+        if "txt_files" not in self._shared_cache:
+            self._shared_cache["txt_files"] = self._collect_files(["common/ideas/*.txt"])
+        return self._shared_cache["txt_files"]
+
     def _scan(self):
         if self._shared_txt_memo is None:
-            self._shared_txt_memo = [
-                path.name for path in self._collect_files(["common/ideas/*.txt"])
-            ]
+            self._shared_txt_memo = [path.name for path in self._txt_files()]
         return self._shared_txt_memo
 
     def validate_add_resistance_tooltip(self):
@@ -291,6 +295,10 @@ class Validator:
     def run_all_validations(self):
         self.validate_add_resistance_tooltip()
         self.validate_orphaned_tooltip_keys()
+        self._issues.append(
+            _Issue(severity="warning", category=self._shared_cache["other"],
+                   message=",".join(path.name for path in self._txt_files()), file="")
+        )
 """
 )
 
@@ -303,6 +311,8 @@ def test_full_repo_pass_rebuilds_a_memo_filled_by_an_earlier_scoped_check(tmp_pa
         result = runner.run("memo_scope", files=["common/ideas/USA.txt"], post_filter=False)
         assert result.get("scoped") is True, result
         assert result["issues"][0]["message"] == "CAN.txt,USA.txt"
+        assert result["issues"][1]["category"] == "preserved"
+        assert result["issues"][1]["message"] == "USA.txt"
 
 
 def test_public_scope_spellings_keep_the_same_findings(tmp_path):

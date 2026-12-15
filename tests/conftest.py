@@ -16,6 +16,16 @@ from md_mcp.indexes import base as index_base
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--md-mod-root", type=Path, help="Millennium-Dawn checkout for real_mod_root")
+    parser.addoption(
+        "--ts-parser-root",
+        type=Path,
+        default=os.environ.get("MD_TS_PARSER_ROOT"),
+        help="Built MD-VSCode-Utility-Tool checkout",
+    )
+
+
 def _build_fake_mod(root: Path, content_types=CONTENT_TYPES) -> Path:
     registry = build_registry_views(content_types)
     fixture_dirs = {
@@ -88,8 +98,12 @@ def cache_dir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def real_mod_root() -> Path:
-    """Real Millennium-Dawn checkout; skips test if MD_MOD_ROOT isn't set or doesn't exist."""
+def real_mod_root(pytestconfig: pytest.Config) -> Path:
+    """Use the requested checkout, or MD_MOD_ROOT for the nightly suite."""
+    root = pytestconfig.getoption("--md-mod-root")
+    if root is not None:
+        assert (root / "descriptor.mod").is_file(), f"Not a mod checkout: {root}"
+        return root.resolve()
     env = os.environ.get("MD_MOD_ROOT")
     if env is None:
         pytest.skip("MD_MOD_ROOT not set")
@@ -97,7 +111,7 @@ def real_mod_root() -> Path:
     p = Path(env)
     if not (p / "descriptor.mod").exists():
         pytest.skip(f"MD_MOD_ROOT={p} does not look like a mod checkout")
-    return p
+    return p.resolve()
 
 
 @pytest.fixture(autouse=True)

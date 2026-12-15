@@ -11,6 +11,8 @@
 
 ### Fixed
 
+- File-scoped localisation checks no longer report orphaned tooltips when a
+  script outside the scope references them.
 - `focus_graph`, `focus_layout` positions, `find_references` and `lookup_docs`
   keep the part of a large page that fits the response budget. Dropped lists no
   longer count as returned. A long first snippet no longer stalls pagination.

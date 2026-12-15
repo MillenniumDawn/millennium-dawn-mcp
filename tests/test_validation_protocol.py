@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -85,6 +84,5 @@ async def _probe_delta(mod_root: Path, tmp_path: Path) -> None:
         assert new["counts"]["error"] == 1
 
 
-@pytest.mark.skipif(not os.environ.get("MD_MOD_ROOT"), reason="MD_MOD_ROOT is not set")
-def test_validate_delta_live_stdio(tmp_path: Path) -> None:
-    asyncio.run(_probe_delta(Path(os.environ["MD_MOD_ROOT"]), tmp_path))
+def test_validate_delta_live_stdio(tmp_path: Path, real_mod_root: Path) -> None:
+    asyncio.run(_probe_delta(real_mod_root, tmp_path))

@@ -214,12 +214,16 @@ looking for, before paying the parse cost.
 
 ## Differential testing
 
-There is no automated parity suite against the TS parser (a `differential`
-marker was advertised for a while but never had tests behind it). When the
-Python AST looks wrong, read the TS source
-(`MD-VSCode-Utility-Tool/src/hoiformat/hoiparser.ts`) and confirm the
-behaviour there before changing the port. A revival recipe for a real
-harness is sketched in [`docs/development.md`](./development.md).
+[`tests/test_parser_differential.py`](../tests/test_parser_differential.py)
+compares `parse_string` with the extension's compiled `parseHoi4File` on shared
+syntax, strict errors and EOF recovery. It checks the full tree, including
+symbols, attachments and both retained tokens. The Node helper converts UTF-16
+offsets to Python character indices and omits the tokens the port does not store.
+Python-only syntax stays in `tests/test_parser.py`.
+
+See [Parser comparison](./development.md#parser-comparison) for the build and
+pytest commands. Check `MD-VSCode-Utility-Tool/src/hoiformat/hoiparser.ts`
+before changing the port to match a new result.
 
 ## Common pitfalls
 

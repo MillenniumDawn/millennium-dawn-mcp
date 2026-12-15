@@ -76,8 +76,8 @@ def generate_event(
         parts.extend(block("immediate", immediate, 1))
         parts.append("")
 
-    # Country logs use the tag. In state and operative events, `This` is a state or character.
-    subject = "GetName" if kind in ("state_event", "operative_leader_event") else "GetTag"
+    # Only operative events can use a name as the log subject. States have IDs, not tags.
+    subject = {"state_event": "GetID", "operative_leader_event": "GetName"}.get(kind, "GetTag")
     option_letters = "abcdefghijklmnopqrstuvwxyz"
     loc_keys: list[dict] = [
         {"key": f"{eid}.t", "value": title or f"Event: {namespace} {number}"},

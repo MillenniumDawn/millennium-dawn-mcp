@@ -112,7 +112,7 @@ def test_event_canonical_kinds_are_accepted(kind):
     [
         ("country_event", "This.GetTag"),
         ("news_event", "This.GetTag"),
-        ("state_event", "This.GetName"),
+        ("state_event", "This.GetID"),
         ("unit_leader_event", "This.GetTag"),
         ("operative_leader_event", "This.GetName"),
     ],

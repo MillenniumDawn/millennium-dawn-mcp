@@ -338,8 +338,10 @@ issues compared with a baseline snapshot.
 - **`validator`** — name from `validate_list` (`localisation`, `focus_id`,
   etc.). Omit to run implicit run-all validators. This skips slow
   `unused_scripted` and `unused_textures`, plus `standardization` and
-  `mesh_textures`; all remain available by explicit name.
-- **`staged_only=True`** — restrict to git-staged files. Much faster mid-edit.
+  `mesh_textures`; all remain available by explicit name. If the checkout has
+  no validators or only opt-in validators, the default run returns `ok: false`.
+- **`staged_only=True`** — restrict to git-staged files. With `files`, only
+  requested paths with staged changes are in scope.
   The MCP passes Git's NUL-parsed staged paths to upstream validators through
   `MD_STAGED_FILES`; paths containing newline characters are rejected because
   upstream's environment format is newline-delimited.

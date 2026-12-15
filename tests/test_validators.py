@@ -24,6 +24,7 @@ from mcp.types import TextContent
 from md_mcp.validators import SLOW_VALIDATORS, ValidatorRunner, available_validators
 from md_mcp.validators import runner as runner_module
 from md_mcp.validators.runner import _collect
+from tests.support.mod import make_mod_root
 from tests.support.stdio import server_parameters
 from tests.support.upstream import ISSUE_CLASS, plant_validator
 
@@ -494,8 +495,6 @@ def test_runner_returns_issues_and_swallows_stdout(fake_mod_root, mode):
     assert result["counts"] == {"error": 1, "warning": 1, "info": 0}
 
 
-# In-process imports stay in sys.modules for the session, so each mode plants
-# its own module name.
 @pytest.mark.parametrize("mode", _MODES)
 def test_runner_keeps_issues_when_validator_exits(fake_mod_root, mode):
     plant_validator(fake_mod_root, f"exits_{mode}", _EXITS)
@@ -818,8 +817,31 @@ def test_isolated_reports_a_child_that_exits_without_a_payload(fake_mod_root):
     assert result["validator"] == "vanishes"
 
 
-# In-process imports stay in sys.modules for the session, so these use names no
-# other test plants.
+def test_in_process_reloads_validator_and_helpers_when_switching_roots(tmp_path, monkeypatch):
+    monkeypatch.setenv("MD_NO_CACHE", "1")
+    roots = [make_mod_root(tmp_path / name) for name in ("first", "second", "missing")]
+    for root in roots:
+        if root.name != "missing":
+            (root / "tools" / "md_scope_helper.py").write_text(
+                f"MARKER = {root.name!r}\n", encoding="utf-8"
+            )
+        plant_validator(
+            root,
+            "root_probe",
+            "from md_scope_helper import MARKER\n"
+            + _PLAIN.replace('message="m1"', f'message="{root.name}:" + MARKER'),
+        )
+
+    first, second, missing = (ValidatorRunner(root, mode="in_process") for root in roots)
+    assert first.run("root_probe")["issues"][0]["message"] == "first:first"
+    assert second.run("root_probe")["issues"][0]["message"] == "second:second"
+    failure = missing.run("root_probe")
+    assert failure["ok"] is False
+    assert "md_scope_helper" in failure["error"]
+    assert first.run("root_probe")["issues"][0]["message"] == "first:first"
+    assert not list(tmp_path.rglob("*.pyc"))
+
+
 def test_collect_raises_where_run_returns_an_error(fake_mod_root):
     # The docs send people to _collect for a traceback because run() catches.
     source = _PLAIN.replace(
@@ -1045,7 +1067,7 @@ def test_cache_maintenance_honors_no_cache_and_runs_upstream_startup_once(
         def load(self, root, names):
             return {"disk_cache": disk_cache}
 
-    monkeypatch.setattr(runner, "_CACHE_MAINTENANCE", Loader())
+    monkeypatch.setattr(runner, "_VALIDATOR_MODULES", Loader())
     monkeypatch.setattr(runner, "_CACHE_MAINTAINED", set())
     monkeypatch.setenv("MD_NO_CACHE", "1")
     runner._maintain_validator_cache(tmp_path)
@@ -1070,7 +1092,7 @@ def test_cache_maintenance_tolerates_checkouts_without_helpers(monkeypatch, tmp_
                 raise ImportError("no disk_cache")
             return {"disk_cache": disk_cache}
 
-    monkeypatch.setattr(runner, "_CACHE_MAINTENANCE", Loader())
+    monkeypatch.setattr(runner, "_VALIDATOR_MODULES", Loader())
     monkeypatch.setattr(runner, "_CACHE_MAINTAINED", set())
     runner._maintain_validator_cache(tmp_path)
 
@@ -1089,7 +1111,7 @@ def test_cache_maintenance_with_real_disk_cache(real_mod_root, monkeypatch, tmp_
     mod_root.mkdir()
     (mod_root / "tools").symlink_to(real_mod_root / "tools", target_is_directory=True)
     loader = UpstreamModules("validation", ("disk_cache", "shared_utils"))
-    monkeypatch.setattr(runner, "_CACHE_MAINTENANCE", loader)
+    monkeypatch.setattr(runner, "_VALIDATOR_MODULES", loader)
     monkeypatch.setattr(runner, "_CACHE_MAINTAINED", set())
     try:
         current = f"v{loader.load(mod_root, ('disk_cache',))['disk_cache'].CACHE_VERSION}"

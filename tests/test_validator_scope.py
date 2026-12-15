@@ -7,6 +7,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from tests.support.mod import git
 from tests.support.upstream import ISSUE_CLASS
 
 run_validators_for_lint: Any = importlib.import_module(
@@ -18,6 +21,7 @@ _shim: Any = importlib.import_module("md_mcp.validators._shim")
 _SCOPED_VALIDATOR = (
     ISSUE_CLASS
     + """
+import os
 from pathlib import Path
 
 
@@ -26,6 +30,11 @@ class Validator:
         self.mod_path = Path(mod_path)
         self.staged_only = staged_only
         self.staged_files = None
+        if staged_only:
+            self.staged_files = [
+                str(self.mod_path / path) for path in os.environ["MD_STAGED_FILES"].splitlines()
+                if path != "events/Excluded.txt"
+            ]
         self._issues = []
 
     def _collect_files(self, patterns, ignore_staged=False):
@@ -171,6 +180,62 @@ def _assert_primary_scope(root: Path, mode: str) -> None:
 def test_scope_limits_primary_inputs_and_keeps_full_definition_lookups(tmp_path):
     for mode in ("isolated", "in_process"):
         _assert_primary_scope(tmp_path / mode / "Mod", mode)
+
+
+@pytest.mark.parametrize("mode", ["isolated", "in_process"])
+def test_explicit_scope_can_only_narrow_staged_inputs(tmp_path, mode):
+    _write_fixture(tmp_path, "staged_scope", _SCOPED_VALIDATOR)
+    runner = ValidatorRunner(tmp_path, mode=mode)
+    files = ["events\\Algeria.txt", "events/Brazil.txt"]
+    git(tmp_path, "init", "-q")
+    empty = runner.run("staged_scope", staged_only=True, files=files, post_filter=False)
+    assert empty["ok"], empty
+    assert [issue["file"] for issue in empty["issues"]] == [""]
+
+    (tmp_path / "events" / "Canada.txt").write_text("unknown_idea", encoding="utf-8")
+    (tmp_path / "events" / "Excluded.txt").write_text("unknown_idea", encoding="utf-8")
+    files.append("events/Excluded.txt")
+    git(tmp_path, "add", "events/Algeria.txt", "events/Canada.txt", "events/Excluded.txt")
+    result = runner.run("staged_scope", staged_only=True, files=files, post_filter=False)
+    assert result["scoped"] is True
+    assert [(i["file"], i["category"]) for i in result["issues"]] == [
+        ("events/Algeria.txt", "reference"),
+        ("", "orphan"),
+    ]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("mode", ["isolated", "in_process"])
+def test_staged_scope_with_real_style_validator(real_mod_root, tmp_path, monkeypatch, mode):
+    monkeypatch.setenv("MD_NO_CACHE", "1")
+    (tmp_path / "tools").symlink_to(real_mod_root / "tools", target_is_directory=True)
+    (tmp_path / "validation_config.json").symlink_to(real_mod_root / "validation_config.json")
+    (tmp_path / "events").mkdir()
+    for name in ("both", "staged", "requested"):
+        (tmp_path / "events" / f"{name}.txt").write_text("country_event = {\n", encoding="utf-8")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "events/both.txt", "events/staged.txt")
+
+    result = ValidatorRunner(tmp_path, mode=mode).run(
+        "style",
+        staged_only=True,
+        files=["events/both.txt", "events/requested.txt"],
+        post_filter=False,
+    )
+    assert result["ok"], result
+    assert {issue["file"] for issue in result["issues"]} == {"events/both.txt"}
+
+
+@pytest.mark.parametrize("mode", ["isolated", "in_process"])
+def test_staged_scope_also_limits_post_filter_for_legacy_collectors(tmp_path, mode):
+    _write_fixture(tmp_path, "staged_legacy", _LEGACY_VALIDATOR)
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "events/Algeria.txt")
+    result = ValidatorRunner(tmp_path, mode=mode).run(
+        "staged_legacy", staged_only=True, files=["events/Algeria.txt", "events/Brazil.txt"]
+    )
+    assert result["ok"], result
+    assert [issue["file"] for issue in result["issues"]] == ["events/Algeria.txt"]
 
 
 _FULL_REPO_PASS_VALIDATOR = (

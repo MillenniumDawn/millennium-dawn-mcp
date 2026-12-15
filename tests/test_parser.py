@@ -10,6 +10,7 @@ import pytest
 from md_mcp.paradox import ParseError, parse_string
 from md_mcp.paradox.lexer import LexError, Tokenizer
 from md_mcp.paradox.nodes import SymbolNode, Token
+from md_mcp.paradox.parser import iter_top_level_nodes
 from md_mcp.util.encoding import read_text
 from md_mcp.util.line_numbers import line_and_column, line_starts, pos_to_line
 
@@ -19,6 +20,23 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def test_empty_input():
     root = parse_string("")
     assert root.value == []
+
+
+def test_leading_bom_preserves_original_token_offsets():
+    source = '\ufeffname = "a\ufeffb"'
+    [node] = parse_string(source).children()
+    assert node.value == "a\ufeffb"
+    assert node.name_token == Token("name", 1, 5, "symbol")
+    assert node.value_end_token == Token('"a\ufeffb"', 8, len(source), "string")
+    assert list(iter_top_level_nodes(source)) == [node]
+    assert parse_string("\ufeff").children() == []
+
+
+def test_leading_bom_keeps_diagnostics_relative_to_the_input():
+    with pytest.raises(ParseError, match=r"Invalid token at \(1, 5\)"):
+        parse_string("\ufeffx =$")
+    with pytest.raises(ParseError, match="Invalid token"):
+        parse_string("x = 1\ufeffy = 2")
 
 
 def test_single_scalar_assignment():

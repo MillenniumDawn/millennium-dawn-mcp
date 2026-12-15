@@ -10,6 +10,7 @@ from mcp import ClientSession
 from mcp.client.stdio import stdio_client
 
 from md_mcp.analysis.issue_delta import _compute_toolshash
+from md_mcp.util.response import BUDGET_BYTES, mcp_result_size
 from tests.support.stdio import server_parameters
 
 pytestmark = pytest.mark.integration
@@ -49,6 +50,19 @@ async def _probe_delta(mod_root: Path, tmp_path: Path) -> None:
 
         snapshot = tmp_path / "snapshot.json"
         snapshot.write_text(json.dumps(original["issues"]), encoding="utf-8")
+        (events / "many.txt").write_text("    flag = yes\n" * 500, encoding="utf-8")
+        page = await validate(
+            validator="style",
+            files=["events/many.txt"],
+            delta=True,
+            baseline=str(snapshot),
+            limit=-1,
+        )
+        assert page["ok"] and page["truncated"] and page["size_truncated"]
+        assert 0 < len(page["issues"]) < page["issues_total_after_filter"]
+        assert len(page["issues"]) + page["issues_dropped"] == page["issues_total_after_filter"]
+        assert mcp_result_size(page) <= BUDGET_BYTES
+
         sidecars = tmp_path / "sidecars"
         sidecars.mkdir()
         (sidecars / "style.json").write_text(json.dumps(original["issues"]), encoding="utf-8")

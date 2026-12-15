@@ -353,7 +353,11 @@ issues compared with a baseline snapshot.
 - **`strict=True`** — treat warnings as errors in the summary counts.
 - **`severity_min="info"`** — drop issues below this floor. `"info"`,
   `"warning"`, `"error"`.
-- **`limit=500`** — cap issues returned (counts stay accurate). `-1` for no cap.
+- **`limit=500`** — cap issues returned. `-1` removes the count limit, not the
+  byte budget. `truncated` flags omitted details. When the budget cuts the
+  list, `issues` keeps the first complete findings that fit and `issues_dropped`
+  counts the additional omissions. Counts and `issues_total_after_filter` stay
+  accurate.
 - **`counts_only=True`** — return just per-validator counts; skip the issues array.
 - **`delta=True`** — dedupe findings and return only issues absent from the baseline.
 - **`baseline`** — required when `delta=True`. One of: an issue-list JSON

@@ -323,7 +323,7 @@ def check_refs(
     total = len(unresolved)
     offset = max(offset, 0)
     end = offset + limit if limit >= 0 else None
-    sliced = unresolved[offset:end]
+    sliced = [] if counts_only else unresolved[offset:end]
 
     result: dict = {
         "ok": True,
@@ -347,7 +347,7 @@ def check_refs(
         },
         "total_unresolved": total,
         "returned": len(sliced),
-        "truncated": offset + len(sliced) < total,
+        "truncated": (0 if counts_only else offset) + len(sliced) < total,
     }
     if parse_errors:
         result["parse_errors"] = parse_errors
@@ -358,14 +358,16 @@ def check_refs(
     if not counts_only:
         result["unresolved"] = sliced
     if "duplicate_icons" in selected_set:
-        page = duplicate_icons[offset:end]
+        page = [] if counts_only else duplicate_icons[offset:end]
         result["counts"]["duplicate_icons"] = {
             "checked": len(focus_icons),
             "unresolved": len(duplicate_icons),
         }
         result["total_duplicate_icons"] = len(duplicate_icons)
         result["returned_duplicate_icons"] = len(page)
-        result["duplicate_icons_truncated"] = offset + len(page) < len(duplicate_icons)
+        result["duplicate_icons_truncated"] = (0 if counts_only else offset) + len(page) < len(
+            duplicate_icons
+        )
         if not counts_only:
             result["duplicate_icons"] = page
 

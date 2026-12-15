@@ -200,6 +200,8 @@ def test_counts_only_and_pagination(audit_mod):
     out = check_refs(root, files=["common/national_focus/TST_audit.txt"], counts_only=True, **idx)
     assert "unresolved" not in out
     assert out["total_unresolved"] > 0
+    assert out["returned"] == 0
+    assert out["truncated"] is True
 
     page = check_refs(root, files=["common/national_focus/TST_audit.txt"], limit=2, offset=0, **idx)
     assert len(page["unresolved"]) == 2
@@ -265,6 +267,8 @@ def test_duplicate_icons_groups_focus_sites_and_paginates(audit_mod):
     )
     assert "duplicate_icons" not in counts_only
     assert counts_only["total_duplicate_icons"] == 2
+    assert counts_only["returned_duplicate_icons"] == 0
+    assert counts_only["duplicate_icons_truncated"] is True
     last_page = check_refs(
         root,
         files=["common/national_focus/TST_audit.txt"],

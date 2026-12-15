@@ -15,6 +15,7 @@ Public entry point:
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 from .lexer import LexError, Tokenizer
 from .nodes import Node, SymbolNode, Token
@@ -35,12 +36,24 @@ def parse_string(text: str, error_prefix: str = "", *, close_blocks_at_eof: bool
 
     The root node has name=None, operator=None, and value=list[Node] holding top-level entries.
     """
+    return Node(value=list(_iter_file_nodes(text, error_prefix, close_blocks_at_eof, False)))
+
+
+def iter_top_level_nodes(
+    text: str, error_prefix: str = "", *, close_blocks_at_eof: bool = False
+) -> Iterator[Node]:
+    """Yield file-level nodes without retaining their nested children."""
+    return _iter_file_nodes(text, error_prefix, close_blocks_at_eof, True)
+
+
+def _iter_file_nodes(
+    text: str, error_prefix: str, close_blocks_at_eof: bool, skip_children: bool
+) -> Iterator[Node]:
     try:
         tokens = Tokenizer(text, error_prefix)
-        value = _parse_block_content(tokens, close_blocks_at_eof)
+        yield from _iter_block_content(tokens, close_blocks_at_eof, skip_children)
         if tokens.peek().type != "eof":
             tokens.throw("File content can't be completely parsed")
-        return Node(name=None, operator=None, value=value)
     except LexError as e:
         raise ParseError(str(e)) from e
 
@@ -53,7 +66,7 @@ def _unescape_string(quoted: str) -> str:
     return inner
 
 
-def _parse_node(tokens: Tokenizer, close_blocks_at_eof: bool = False) -> Node:
+def _parse_node(tokens: Tokenizer, close_blocks_at_eof: bool, skip_children: bool) -> Node:
     name = tokens.next()
     if name.type not in ("string", "symbol", "number", "date"):
         tokens.throw("Expect name to be symbol, string or number", prev=True)
@@ -73,13 +86,13 @@ def _parse_node(tokens: Tokenizer, close_blocks_at_eof: bool = False) -> Node:
     # An implicit `name { ... }` block reads as `name = { ... }`.
     operator = "=" if next_token.value == "{" else tokens.next().value
 
-    value, value_end = _parse_node_value(tokens, close_blocks_at_eof)
+    value, value_end = _parse_node_value(tokens, close_blocks_at_eof, skip_children)
 
     # Handle `value @attachment` — a symbol followed by another block becomes attachment + block.
     value_attachment: SymbolNode | None = None
     if isinstance(value, SymbolNode) and tokens.peek().value == "{":
         value_attachment = value
-        value, value_end = _parse_node_value(tokens, close_blocks_at_eof)
+        value, value_end = _parse_node_value(tokens, close_blocks_at_eof, skip_children)
 
     # Skip trailing separators.
     tail = tokens.peek()
@@ -98,7 +111,7 @@ def _parse_node(tokens: Tokenizer, close_blocks_at_eof: bool = False) -> Node:
 
 
 def _parse_node_value(
-    tokens: Tokenizer, close_blocks_at_eof: bool = False
+    tokens: Tokenizer, close_blocks_at_eof: bool, skip_children: bool
 ) -> tuple[str | int | float | SymbolNode | list | None, Token]:
     """Parse one value. Returns it with its last token (the `}` of a block, or the
     eof token when `close_blocks_at_eof` closed an unterminated block there)."""
@@ -127,7 +140,13 @@ def _parse_node_value(
         return SymbolNode(name=next_token.value), next_token
 
     if t == "operator" and next_token.value == "{":
-        children = _parse_block_content(tokens, close_blocks_at_eof)
+        nodes = _iter_block_content(tokens, close_blocks_at_eof, skip_children)
+        children: list[Node] = []
+        if skip_children:
+            for _ in nodes:
+                pass
+        else:
+            children = list(nodes)
         if close_blocks_at_eof and tokens.peek().type == "eof":
             # The same recovery the TS parser guards: a block still open at EOF closes
             # there instead of failing the parse. value_end_token stays a real token
@@ -141,14 +160,15 @@ def _parse_node_value(
     tokens.throw("Expect string, number, symbol, or {", prev=True)
 
 
-def _parse_block_content(tokens: Tokenizer, close_blocks_at_eof: bool = False) -> list[Node]:
-    nodes: list[Node] = []
+def _iter_block_content(
+    tokens: Tokenizer, close_blocks_at_eof: bool, skip_children: bool
+) -> Iterator[Node]:
     while True:
         peek = tokens.peek()
         if peek.type == "eof" or peek.value == "}":
-            return nodes
+            return
         if peek.type == "operator" and peek.value == "{":
-            value, value_end = _parse_node_value(tokens, close_blocks_at_eof)
-            nodes.append(Node(name=None, operator=None, value=value, value_end_token=value_end))
-            continue
-        nodes.append(_parse_node(tokens, close_blocks_at_eof))
+            value, value_end = _parse_node_value(tokens, close_blocks_at_eof, skip_children)
+            yield Node(value=value, value_end_token=value_end)
+        else:
+            yield _parse_node(tokens, close_blocks_at_eof, skip_children)

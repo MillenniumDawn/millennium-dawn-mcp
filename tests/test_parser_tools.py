@@ -83,6 +83,35 @@ def test_parse_file_top_level_only_lists_names_and_lines(tmp_path):
     ]
 
 
+def test_parse_file_top_level_only_preserves_nested_syntax_and_line_numbers(tmp_path):
+    f = tmp_path / "top.txt"
+    f.write_text('tree { nested = { name = "a } b" } }\n{ x = 1 }\ncolour = rgb { 0 1 2 }\n')
+    result = parse_file_tool(str(f), tmp_path, max_bytes=1, top_level_only=True)
+    assert result["ok"] is True
+    assert result["top_level"] == [
+        {"name": "tree", "line": 1},
+        {"name": None, "line": 1},
+        {"name": "colour", "line": 3},
+    ]
+
+
+def test_parse_file_top_level_only_validates_past_its_saved_prefix(tmp_path, monkeypatch):
+    monkeypatch.setattr(parser_tools, "BUDGET_BYTES", 8)
+    f = tmp_path / "top.txt"
+    source = "a = 1\n" * 10
+    f.write_text(source, encoding="utf-8")
+    result = parse_file_tool(str(f), tmp_path, top_level_only=True)
+    assert result["ok"] is True
+    assert result["top_level_total"] == 10
+    assert result["top_level_truncated"] is True
+    assert result["top_level"] == [{"name": "a", "line": line} for line in (1, 2)]
+
+    f.write_text(source + "broken = { nested = }", encoding="utf-8")
+    result = parse_file_tool(str(f), tmp_path, top_level_only=True)
+    assert result["ok"] is False
+    assert "at (11," in result["error"]
+
+
 def test_parse_file_top_level_only_ignores_max_bytes(tmp_path):
     big = tmp_path / "big.txt"
     big.write_text("a = 1\n" * 1000)

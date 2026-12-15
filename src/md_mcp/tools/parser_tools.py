@@ -17,11 +17,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..paradox import parse_string as _parse_string_impl
+from ..paradox.parser import iter_top_level_nodes
 from ..paradox.schema import to_json_with_lines
 from ..util.encoding import read_text
-from ..util.line_numbers import line_starts, pos_to_line
 from ..util.pathing import PathAccessError, is_under_vanilla, roots_for, validate_user_path
-from ..util.response import enforce_budget, fit_prefix
+from ..util.response import BUDGET_BYTES, enforce_budget, fit_prefix
 
 _DEFAULT_MAX_BYTES = 500_000
 _ALLOWED_EXTENSIONS = frozenset({".txt", ".gfx"})
@@ -77,6 +77,8 @@ def parse_file_tool(
     # pi-lens-ignore: python-path-traversal
     text = read_text(resolved)
     try:
+        if top_level_only:
+            return _top_level_page(text, resolved, size, is_under_vanilla(resolved, vanilla_path))
         root = _parse_string_impl(
             text,
             error_prefix=f"In file {resolved}:\n",
@@ -84,31 +86,6 @@ def parse_file_tool(
         )
     except Exception as e:
         return {"ok": False, "error": str(e), "path": str(resolved)}
-
-    if top_level_only:
-        # Best-effort skim: top-level nodes' names + lines. Avoids serialising children.
-        starts = line_starts(text)
-        top: list[dict] = []
-        for child in root.children():
-            start = child.name_token.start if child.name_token else 0
-            top.append(
-                {
-                    "name": child.name,
-                    "line": pos_to_line(start, starts),
-                }
-            )
-
-        def page(n: int) -> dict:
-            return {
-                "ok": True,
-                "path": str(resolved),
-                "size": size,
-                "top_level_total": len(top),
-                "top_level_truncated": n < len(top),
-                "top_level": top[:n],
-            }
-
-        return enforce_budget(fit_prefix(page(len(top)), len(top), page), heavy_keys=("top_level",))
 
     return enforce_budget(
         {
@@ -119,6 +96,42 @@ def parse_file_tool(
         },
         heavy_keys=("root",),
     )
+
+
+def _top_level_page(text: str, resolved: Path, size: int, recover_eof: bool) -> dict:
+    top: list[dict] = []
+    total = 0
+    min_page_chars = 0
+    line = 1
+    previous_start = 0
+    for node in iter_top_level_nodes(
+        text, error_prefix=f"In file {resolved}:\n", close_blocks_at_eof=recover_eof
+    ):
+        total += 1
+        # The name plus two braces is a lower bound on the serialized row size.
+        # Keep validating and counting after the output prefix can no longer fit.
+        if min_page_chars > BUDGET_BYTES:
+            continue
+        min_page_chars += len(node.name or "") + 2
+        if min_page_chars > BUDGET_BYTES:
+            continue
+        token = node.name_token
+        if token is not None:
+            line += text.count("\n", previous_start, token.start)
+            previous_start = token.start
+        top.append({"name": node.name, "line": line if token is not None else 1})
+
+    def page(n: int) -> dict:
+        return {
+            "ok": True,
+            "path": str(resolved),
+            "size": size,
+            "top_level_total": total,
+            "top_level_truncated": n < total,
+            "top_level": top[:n],
+        }
+
+    return enforce_budget(fit_prefix(page(len(top)), len(top), page), heavy_keys=("top_level",))
 
 
 def parse_string_tool(text: str) -> dict:

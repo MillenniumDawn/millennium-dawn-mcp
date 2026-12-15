@@ -189,6 +189,10 @@ def check_refs(
         if kind in selected_set and index is not None
     ]
 
+    character_scopes = {"every_character", "random_character"}
+    if "character" in selected_set and indexes.get("character") is not None:
+        character_scopes.update(indexes["character"].list_keys())
+
     # Collect raw references: (kind, ref, via, file, line, referrer).
     refs: list[dict] = []
     parse_errors: list[dict] = []
@@ -210,6 +214,7 @@ def check_refs(
             focus_defs,
             focus_icons,
             referrer=None,
+            character_scopes=character_scopes,
             symbol_ref_nodes=symbol_ref_nodes,
             scripted_calls=scripted_calls,
         )
@@ -382,6 +387,9 @@ def check_refs(
 
 
 _SCIENTIST_BLOCKS = frozenset({"scientist", "generate_scientist_character"})
+_EFFECT_WRAPPERS = frozenset(
+    {"if", "else_if", "else", "hidden_effect", "effect_tooltip", "while", "random", "random_list"}
+)
 
 
 def _walk(
@@ -394,6 +402,8 @@ def _walk(
     focus_icons: list[dict],
     referrer: Optional[str],
     *,
+    character_scopes: set[str],
+    in_character_scope: bool = False,
     symbol_ref_nodes: list[tuple[str, frozenset[str]]],
     scripted_calls: list[tuple[str, frozenset[str]]],
 ) -> None:
@@ -501,6 +511,9 @@ def _walk(
                         ref = _symbol_or_str(_child_get(child, "oob"))
                     elif kind == "division_template":
                         ref = _symbol_or_str(_child_get(child, "name"))
+                # In character scope the scalar is an ideology or yes, not a character ID.
+                if name == "promote_character" and (in_character_scope or ref == "yes"):
+                    continue
                 if ref and (kind != "country_tag" or not _is_scope_reference(ref)):
                     refs.append(_ref(kind, ref, name, relpath, child, starts, ctx))
 
@@ -519,6 +532,11 @@ def _walk(
                 focus_defs,
                 focus_icons,
                 ctx,
+                character_scopes=character_scopes,
+                in_character_scope=name in character_scopes
+                or (
+                    in_character_scope and (name in _EFFECT_WRAPPERS or node.name == "random_list")
+                ),
                 symbol_ref_nodes=symbol_ref_nodes,
                 scripted_calls=scripted_calls,
             )

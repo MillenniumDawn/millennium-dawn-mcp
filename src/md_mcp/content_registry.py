@@ -628,6 +628,7 @@ _REFERENCE_DIRS = {
         "history/units",
     ],
     "trait": [
+        "common/ideas",
         "common/decisions",
         "common/on_actions",
         "common/ai_strategy",

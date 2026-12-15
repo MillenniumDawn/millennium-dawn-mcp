@@ -119,7 +119,7 @@ def _top_level_page(text: str, resolved: Path, size: int, recover_eof: bool) -> 
         if token is not None:
             line += text.count("\n", previous_start, token.start)
             previous_start = token.start
-        top.append({"name": node.name, "line": line if token is not None else 1})
+        top.append({"name": node.name, "line": line})
 
     def page(n: int) -> dict:
         return {

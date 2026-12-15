@@ -67,6 +67,15 @@ def test_check_encoding_budget_guard_drops_oversized_page(fake_mod_root):
     assert len(json.dumps(result).encode("utf-8")) <= BUDGET_BYTES
 
 
+def test_many_missing_files_do_not_truncate_empty_violations(fake_mod_root):
+    files = ["common/national_focus/test.txt"] + ["missing/unknown_file.txt"] * 2_000
+    result = check_encoding(fake_mod_root, files=files)
+
+    assert result["missing_dropped"] == 2_000
+    assert result["violations"] == []
+    assert result["truncated"] is False
+
+
 def test_check_encoding_walks_submod_files_once(fake_mod_root, tmp_path):
     submod = tmp_path / "Overlay"
     target = submod / "common" / "national_focus" / "overlay.txt"

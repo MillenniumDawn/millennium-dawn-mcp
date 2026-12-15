@@ -106,6 +106,7 @@ def test_idea_pattern_matches_both_sides_of_swap_ideas(reference):
     ("kind", "directory", "script"),
     [
         ("trait", "common/decisions", "has_country_leader_with_trait = TST_target"),
+        ("trait", "common/ideas", "manufacturer = { traits = { TST_target } }"),
         ("trait", "history/countries", "traits = {\n# TST_target\nTST_target\n}"),
         ("character", "common/on_actions", "retire_character = TST_target"),
         ("idea", "common/scripted_guis", "swap_ideas = {\nadd_idea = TST_target\n}"),

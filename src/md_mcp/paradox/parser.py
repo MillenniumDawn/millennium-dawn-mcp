@@ -169,6 +169,9 @@ def _iter_block_content(
             return
         if peek.type == "operator" and peek.value == "{":
             value, value_end = _parse_node_value(tokens, close_blocks_at_eof, skip_children)
-            yield Node(value=value, value_end_token=value_end)
+            # The compact map uses the opening brace to locate nameless entries.
+            yield Node(
+                name_token=peek if skip_children else None, value=value, value_end_token=value_end
+            )
         else:
             yield _parse_node(tokens, close_blocks_at_eof, skip_children)

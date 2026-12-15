@@ -104,6 +104,16 @@ def test_enforce_budget_resets_counters_of_a_dropped_key():
     assert out["other_returned"] == 3
 
 
+def test_enforce_budget_keeps_empty_pages_when_another_list_overflows():
+    result = {"items": [], "items_returned": 0, "items_truncated": False, "errors": ["x" * 5000]}
+    out = enforce_budget(result, budget=1000, heavy_keys=("items", "errors"))
+
+    assert out["errors_dropped"] == 1
+    assert out["items"] == []
+    assert out["items_returned"] == 0
+    assert out["items_truncated"] is False
+
+
 def test_enforce_budget_measures_utf8_bytes_not_chars():
     # 400 three-byte characters: about 425 chars of JSON, but about 1225 bytes.
     result = {"ok": True, "items": ["€" * 400]}

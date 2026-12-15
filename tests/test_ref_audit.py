@@ -1015,6 +1015,26 @@ def test_recruited_and_retired_characters_are_audited(fake_mod_root, cache_dir):
     }
 
 
+def test_promotions_only_audit_character_arguments(fake_mod_root, cache_dir):
+    (fake_mod_root / "events/promotions.txt").write_text(
+        "TST_test_character = { promote_character = yes if = { promote_character = nazism } }\n"
+        "every_character = { promote_character = Western_Autocracy }\n"
+        "random_character = { promote_character = { ideology = socialism } }\n"
+        "promote_character = TST_test_character\n"
+        "promote_character = missing_person\n"
+        "promote_character = { character = TST_absent ideology = liberalism }\n"
+    )
+    out = check_refs(
+        fake_mod_root,
+        files=["events/promotions.txt"],
+        kinds=["character"],
+        **_indexes(fake_mod_root, cache_dir),
+        character_index=CharacterIndex(fake_mod_root, cache_dir, include_vanilla=False),
+    )
+    assert out["counts"]["character"] == {"checked": 3, "unresolved": 2}
+    assert {item["ref"] for item in out["unresolved"]} == {"missing_person", "TST_absent"}
+
+
 def test_trait_lists_and_leader_trait_effects_are_audited(fake_mod_root, cache_dir):
     source = fake_mod_root / "events" / "leader_traits.txt"
     source.write_text(

@@ -85,13 +85,13 @@ def test_parse_file_top_level_only_lists_names_and_lines(tmp_path):
 
 def test_parse_file_top_level_only_preserves_nested_syntax_and_line_numbers(tmp_path):
     f = tmp_path / "top.txt"
-    f.write_text('tree { nested = { name = "a } b" } }\n{ x = 1 }\ncolour = rgb { 0 1 2 }\n')
+    f.write_text('tree { nested = { name = "a } b" } }\n{\n x = 1\n}\ncolour = rgb { 0 1 2 }\n')
     result = parse_file_tool(str(f), tmp_path, max_bytes=1, top_level_only=True)
     assert result["ok"] is True
     assert result["top_level"] == [
         {"name": "tree", "line": 1},
-        {"name": None, "line": 1},
-        {"name": "colour", "line": 3},
+        {"name": None, "line": 2},
+        {"name": "colour", "line": 5},
     ]
 
 

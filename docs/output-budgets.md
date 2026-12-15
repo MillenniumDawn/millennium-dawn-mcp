@@ -90,7 +90,8 @@ return {"total": total, "returned": len(sliced), "truncated": truncated, "matche
 ### `enforce_budget(result, *, budget=BUDGET_BYTES, heavy_keys=())`
 
 If the SDK-serialized MCP result exceeds `budget`, drop keys from `heavy_keys`
-(in order) until it fits. Each dropped key gets a `<key>_dropped: <original_count>`
+in order until it fits. Empty lists keep their existing counters and are not dropped.
+Each dropped key gets a `<key>_dropped: <original_count>`
 sibling and the result is tagged `size_truncated=True`. If the result has
 `<key>_returned` or `<key>_truncated`, they become `0` and `True`.
 Wrappers with other pagination metadata should update `returned` and `truncated` after

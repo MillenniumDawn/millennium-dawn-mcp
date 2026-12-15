@@ -283,7 +283,16 @@ feedback on what you just touched.
 
 `files=[...]` scopes primary validator inputs when the upstream collector
 supports file scoping, while keeping definition passes unscoped; issues are
-also post-filtered to that file set.
+also post-filtered to that file set. Explicit file selection is not staged mode.
+Staged mode skips the unreferenced event and localisation cross-reference checks.
+
+Run `pytest tests/test_validator_parity.py --md-mod-root ../Millennium-Dawn`
+to compare isolated file-scoped runs with full runs for events, focus trees and
+localisation. Each run starts a fresh process with disk caching disabled. The
+comparison uses file attribution, preserves duplicate findings and checks that
+scoping does not increase the unattributed count. Temporary mod fixtures check
+that an out-of-scope definition or caller counts and a missing one still produces
+a finding.
 
 The `validate` tool checks each path before running anything. A path in neither
 root returns `{ok: false, error: "scope file not found: …", missing: [...]}`;

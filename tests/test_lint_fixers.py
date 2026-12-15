@@ -6,7 +6,7 @@ Two layers, matching the validator-wrapper convention:
     exercise the wrapper plumbing (scope guards, BOM handling, budget, and the
     no-write guarantee).
   * `@pytest.mark.integration` tests copy the REAL upstream fixer modules out
-    of a real Millennium-Dawn checkout (found via MD_MOD_ROOT) into a tmp root
+    of the real_mod_root checkout into a tmp root
     and round-trip fixtures with known violations. They also copy the
     upstream validation_config.json required by shared_utils imports. The real
     tree is never written to.
@@ -15,7 +15,6 @@ Two layers, matching the validator-wrapper convention:
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sys
 from pathlib import Path
@@ -738,19 +737,15 @@ _DECISION_LOG_FIXED = (
 
 
 @pytest.fixture
-def upstream_root(tmp_path) -> Path:
+def upstream_root(tmp_path, real_mod_root) -> Path:
     """Copy real fixer modules and their config dependency into a tmp mod root.
 
     A copy, not the real checkout: fixtures with known violations need to be
     written under mod_root, and newer shared_utils loads validation_config.json
-    during imports. The real tree must never be touched. Skipped (like the
-    other integration fixtures) without MD_MOD_ROOT.
+    during imports. The real tree must never be touched.
     """
-    src_root = os.environ.get("MD_MOD_ROOT")
-    if src_root is None or not (Path(src_root) / "descriptor.mod").exists():
-        pytest.skip("MD_MOD_ROOT not set to a mod checkout")
     for rel in _UPSTREAM_FILES:
-        src = Path(src_root) / rel
+        src = real_mod_root / rel
         dst = tmp_path / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, dst)

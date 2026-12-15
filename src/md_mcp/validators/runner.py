@@ -463,6 +463,13 @@ _SCOPED_MEMOS = (
 )
 
 
+def _drop_cached_txt_files(inst) -> None:
+    # Localisation caches the input paths separately from the scan results.
+    cache = getattr(inst, "_shared_cache", None)
+    if isinstance(cache, dict):
+        cache.pop("txt_files", None)
+
+
 def _configure_file_scope(inst, files: Optional[list[str]]) -> bool:
     if files is None:
         return False
@@ -527,11 +534,13 @@ def _configure_file_scope(inst, files: Optional[list[str]]) -> bool:
                     continue
                 if attr in _SCOPED_MEMOS or attr not in initial_attrs:
                     inst.__dict__[attr] = None
+            _drop_cached_txt_files(inst)
             unscoped_depth += 1
             try:
                 return method(*args, **kwargs)
             finally:
                 unscoped_depth -= 1
+                _drop_cached_txt_files(inst)
 
         return run_unscoped
 

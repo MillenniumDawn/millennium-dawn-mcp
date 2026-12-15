@@ -41,6 +41,7 @@ testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = [
   "integration: requires a real Millennium-Dawn checkout (set MD_MOD_ROOT)",
+  "differential: compare Python with the built TS parser (set MD_TS_PARSER_ROOT)",
 ]
 
 [tool.ruff]

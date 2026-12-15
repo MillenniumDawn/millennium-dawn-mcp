@@ -183,13 +183,13 @@ because previously-failing files now parse and must not be served stale errors.
 
 ## BOM handling
 
-Source text may start with `﻿` (the UTF-8 BOM, `U+FEFF`). The parser strips
-it transparently in `parse_string`. File readers (`util.encoding.read_text`)
-also handle BOM detection / removal:
+`parse_string` and `iter_top_level_nodes` skip one leading `U+FEFF` without
+changing the source string. Token offsets and diagnostic columns still count
+that character. A `U+FEFF` inside a quoted string stays in the value.
 
-- `.txt` files: read raw; strip BOM if present (mod convention says it
-  shouldn't be there, but vanilla content sometimes has stray BOMs).
-- `.yml` localisation files: read with BOM intact; the engine requires it.
+`util.encoding.read_text` removes a leading UTF-8 BOM before decoding a file,
+so offsets for file reads refer to the decoded text. On disk, `.txt` scripts
+must not have a BOM and `.yml` localisation files must have one.
 
 ## Common shape extractors
 

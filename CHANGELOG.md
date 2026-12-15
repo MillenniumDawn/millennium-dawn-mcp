@@ -17,6 +17,9 @@
   keep the part of a large page that fits the response budget. Dropped lists no
   longer count as returned. A long first snippet no longer stalls pagination.
   `check_refs(counts_only=True)` reports zero returned detail rows.
+- `validate` keeps the first complete issues that fit the response budget and
+  reports `truncated: true` when it omits details.
+- `parse_string` accepts a leading BOM without shifting source offsets.
 - `check_encoding` and `lint` report missing files and fail if none exist.
   `focus_layout` and `check_refs` count only files they parsed and report an
   error if they could not parse any of the requested files.

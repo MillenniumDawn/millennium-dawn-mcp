@@ -70,8 +70,9 @@ class Tokenizer:
 
     def __init__(self, input_text: str, error_prefix: str = ""):
         self._input = input_text
-        self._pos = 0
-        self._prev_pos = 0
+        # Skip the BOM without shifting token spans or diagnostic columns.
+        self._pos = 1 if input_text.startswith("\ufeff") else 0
+        self._prev_pos = self._pos
         self._pending: Optional[Token] = None
         self._error_prefix = error_prefix
         # Line table is only needed to report errors; build it on first use.

@@ -14,7 +14,7 @@ from ..analysis.issue_delta import DeltaResult, new_issue_dicts, prepare_baselin
 from ..analysis.suppressions import SUPPRESSION_SOURCE, suppressed_count
 from ..config import Settings
 from ..util.pathing import resolve_scope_file
-from ..util.response import coerce_int, enforce_budget, paginate
+from ..util.response import coerce_int, enforce_budget, fit_prefix, paginate
 from ..validators import (
     IMPLICIT_RUN_ALL_EXCLUDED,
     SEVERITY_RANK,
@@ -81,6 +81,35 @@ def filter_and_cap(
     if limit >= 0 and total > limit:
         return filtered[:limit], True, total
     return filtered, False, total
+
+
+def _validation_result(
+    result: dict, issues: list[dict], *, severity_min: str, limit: int, counts_only: bool
+) -> dict:
+    kept, truncated, total = filter_and_cap(issues, severity_min=severity_min, limit=limit)
+    result["issues_total_after_filter"] = total
+    result["truncated"] = truncated
+    if counts_only:
+        result.pop("issues", None)
+    else:
+        result["issues"] = kept
+
+        def clipped(n: int) -> dict:
+            return {
+                **result,
+                "issues": kept[:n],
+                "issues_dropped": len(kept) - n,
+                "truncated": True,
+                "size_truncated": True,
+            }
+
+        if kept:
+            result = fit_prefix(result, len(kept), clipped)
+
+    bounded = enforce_budget(result, heavy_keys=("issues", "validators"))
+    if bounded.get("validators_dropped"):
+        bounded["truncated"] = True
+    return bounded
 
 
 def _set_delta_counts(per_validator: list[dict], delta: DeltaResult) -> None:
@@ -184,14 +213,9 @@ def validate_tool(
             result["unclassified"] = delta_result.unclassified
         if strict and "counts" in result:
             result["counts"] = _apply_strict(result["counts"])
-        kept, truncated, total = filter_and_cap(issues, severity_min=severity_min, limit=limit)
-        result["issues_total_after_filter"] = total
-        result["truncated"] = truncated
-        if counts_only:
-            result.pop("issues", None)
-        else:
-            result["issues"] = kept
-        return enforce_budget(result, heavy_keys=("issues",))
+        return _validation_result(
+            result, issues, severity_min=severity_min, limit=limit, counts_only=counts_only
+        )
 
     # Run-all path: skip the slow opt-in validators by default.
     infos = available_validators(settings.mod_root)
@@ -278,7 +302,6 @@ def validate_tool(
             if entry["counts"]:
                 entry["counts"] = _apply_strict(entry["counts"])
 
-    kept, truncated, total = filter_and_cap(aggregated, severity_min=severity_min, limit=limit)
     suppressed = sum(suppressed_count(v) for v in per_validator)
     unattributed = sum(v.get("unattributed", 0) for v in per_validator)
 
@@ -287,8 +310,6 @@ def validate_tool(
         **skipped_validators,
         "validators": per_validator,
         "counts": overall,
-        "issues_total_after_filter": total,
-        "truncated": truncated,
     }
     if suppressed:
         summary["suppressed"] = suppressed
@@ -297,10 +318,9 @@ def validate_tool(
         summary["unattributed"] = unattributed
     if unclassified is not None:
         summary["unclassified"] = unclassified
-    if not counts_only:
-        summary["issues"] = kept
-
-    return enforce_budget(summary, heavy_keys=("issues",))
+    return _validation_result(
+        summary, aggregated, severity_min=severity_min, limit=limit, counts_only=counts_only
+    )
 
 
 def _classify_scope_files(

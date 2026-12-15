@@ -22,7 +22,7 @@ from mcp.types import TextContent
 from md_mcp.config import Settings
 from md_mcp.tools import validation_tools
 from md_mcp.tools.validation_tools import filter_and_cap, validate_list_tool, validate_tool
-from md_mcp.util.response import BUDGET_BYTES
+from md_mcp.util.response import BUDGET_BYTES, mcp_result_size
 from md_mcp.validators import ValidatorRunner
 from tests.support.mod import mod_settings
 from tests.support.stdio import server_parameters
@@ -471,6 +471,41 @@ def test_validate_single_validator_counts_only_omits_the_issues(fake_mod_root):
     assert "issues" not in result
     assert result["issues_total_after_filter"] == 2
     assert result["counts"] == {"error": 0, "warning": 2, "info": 0}
+
+
+@pytest.mark.parametrize("validator", ["warnonly", None])
+@pytest.mark.parametrize("oversized_line", [1, 2])
+def test_validate_budget_keeps_whole_issues_and_reports_omissions(
+    fake_mod_root, validator, oversized_line
+):
+    source = _WARNING_ONLY.replace(f'message="w{oversized_line}"', 'message="é" * 30000')
+    plant_validator(fake_mod_root, "warnonly", source)
+    result = validate_tool(
+        mod_settings(fake_mod_root), ValidatorRunner(fake_mod_root), validator=validator, limit=-1
+    )
+
+    assert result["ok"] is True
+    assert result["truncated"] is True
+    assert result["size_truncated"] is True
+    assert result["issues_total_after_filter"] == result["counts"]["warning"] == 2
+    assert [i["line"] for i in result["issues"]] == list(range(1, oversized_line))
+    assert result["issues_dropped"] == 2 - len(result["issues"])
+    assert mcp_result_size(result) <= BUDGET_BYTES
+
+
+def test_validate_counts_only_keeps_totals_when_validator_details_exceed_budget(fake_mod_root):
+    plant_validator(fake_mod_root, "large", _GOOD.replace('"Good"', repr("x" * 60_000)))
+    result = validate_tool(
+        mod_settings(fake_mod_root), ValidatorRunner(fake_mod_root), counts_only=True
+    )
+
+    assert result["ok"] is True
+    assert result["truncated"] is True
+    assert result["validators_dropped"] == 1
+    assert result["issues_total_after_filter"] == 2
+    assert result["counts"] == {"error": 1, "warning": 1, "info": 0}
+    assert "issues" not in result and "issues_dropped" not in result
+    assert mcp_result_size(result) <= BUDGET_BYTES
 
 
 def test_validate_list_reports_a_limit_it_cannot_read(fake_mod_root):

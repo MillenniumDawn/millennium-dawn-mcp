@@ -76,6 +76,8 @@ def generate_event(
         parts.extend(block("immediate", immediate, 1))
         parts.append("")
 
+    # Only operative events can use a name as the log subject. States have IDs, not tags.
+    subject = {"state_event": "GetID", "operative_leader_event": "GetName"}.get(kind, "GetTag")
     option_letters = "abcdefghijklmnopqrstuvwxyz"
     loc_keys: list[dict] = [
         {"key": f"{eid}.t", "value": title or f"Event: {namespace} {number}"},
@@ -88,7 +90,7 @@ def generate_event(
         opt_id = f"{eid}.{option_letters[i]}"
         parts.append("\toption = {")
         parts.append(f"\t\tname = {opt_id}")
-        parts.append(f'\t\tlog = "[GetDateText]: [This.GetName]: {opt_id} executed"')
+        parts.append(f'\t\tlog = "[GetDateText]: [This.{subject}]: {opt_id} executed"')
         if opt.get("ai_chance") is not None:
             try:
                 ai_chance = int(opt["ai_chance"])

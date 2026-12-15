@@ -78,7 +78,7 @@ def test_focus_defaults_to_tight_child_offset():
 
 def test_focus_includes_log_line():
     r = generate_focus(id="TST_x", tag="TST", x=0, y=0)
-    assert 'log = "[GetDateText]: [Root.GetName]: Focus TST_x"' in r["txt"]
+    assert 'log = "[GetDateText]: [Root.GetTag]: Focus TST_x"' in r["txt"]
 
 
 def test_event_round_trips_with_options():
@@ -107,6 +107,22 @@ def test_event_canonical_kinds_are_accepted(kind):
     assert result["txt"].startswith(f"{kind} = {{")
 
 
+@pytest.mark.parametrize(
+    ("kind", "subject"),
+    [
+        ("country_event", "This.GetTag"),
+        ("news_event", "This.GetTag"),
+        ("state_event", "This.GetID"),
+        ("unit_leader_event", "This.GetTag"),
+        ("operative_leader_event", "This.GetName"),
+    ],
+)
+def test_event_log_subject_matches_option_scope(kind, subject):
+    result = generate_event(namespace="X", number=1, kind=kind)
+
+    assert f'log = "[GetDateText]: [{subject}]: X.1.a executed"' in result["txt"]
+
+
 def test_event_invalid_kind_rejected():
     with pytest.raises(ValueError):
         generate_event(namespace="X", number=1, kind="bogus_event")
@@ -126,7 +142,7 @@ def test_event_default_output_is_unchanged():
         "\n"
         "\toption = {\n"
         "\t\tname = X.1.a\n"
-        '\t\tlog = "[GetDateText]: [This.GetName]: X.1.a executed"\n'
+        '\t\tlog = "[GetDateText]: [This.GetTag]: X.1.a executed"\n'
         "\t}\n"
         "}"
     )
@@ -235,7 +251,7 @@ def test_decision_blocks_render_exactly():
             "\t\t}",
             "",
             "\t\tcomplete_effect = {",
-            '\t\t\tlog = "[GetDateText]: [Root.GetName]: Decision TST_dec completed"',
+            '\t\t\tlog = "[GetDateText]: [Root.GetTag]: Decision TST_dec completed"',
             "\t\t}",
             "",
             "\t\tremove_effect = {",

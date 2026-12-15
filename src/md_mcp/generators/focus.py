@@ -99,7 +99,7 @@ def generate_focus(
         parts.append("")
 
     parts.append("\t\tcompletion_reward = {")
-    parts.append(f'\t\t\tlog = "[GetDateText]: [Root.GetName]: Focus {id}"')
+    parts.append(f'\t\t\tlog = "[GetDateText]: [Root.GetTag]: Focus {id}"')
     if completion_reward:
         parts.extend(indent(completion_reward, 3))
     else:

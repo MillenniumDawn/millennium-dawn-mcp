@@ -12,6 +12,7 @@ from mcp.client.stdio import stdio_client
 from mcp.types import TextContent
 from pydantic_core import to_json
 
+from md_mcp.tools.standardize_tools import _load_standardize_api
 from md_mcp.util.response import BUDGET_BYTES, enforce_budget
 from tests.support.mcp_protocol import mcp_result_size, tool_payload
 from tests.support.stdio import server_parameters
@@ -78,11 +79,28 @@ def test_large_pages_keep_usable_results_over_stdio(real_mod_root, tmp_path) -> 
             async def call(name, **args):
                 result = await session.call_tool(name, args)
                 payload = tool_payload(result)
-                assert payload["ok"]
+                assert payload["ok"], payload.get("error")
                 actual = result.model_dump_json(by_alias=True, exclude_unset=True).encode()
                 assert len(actual) <= BUDGET_BYTES
                 assert mcp_result_size(payload) <= BUDGET_BYTES
                 return payload
+
+            path = "common/national_focus/05_italy.txt"
+            source = (real_mod_root / path).read_bytes().decode("utf-8-sig")
+            api = _load_standardize_api(real_mod_root)
+            expected = api.standardize_text("focus", source, str(real_mod_root))
+            pages = []
+            offset = 0
+            while True:
+                page = await call("standardize", path=path, offset=offset)
+                assert page["txt_offset"] == offset
+                assert page["txt"] and page["txt_truncated"]
+                pages.append(page["txt"])
+                offset = page["txt_next_offset"]
+                if offset is None:
+                    break
+                assert offset == page["txt_offset"] + len(page["txt"])
+            assert "".join(pages) == (source if expected is None else expected)
 
             for detail in ("ids", "full"):
                 graph = await call("focus_graph", tag="ISR", detail=detail)

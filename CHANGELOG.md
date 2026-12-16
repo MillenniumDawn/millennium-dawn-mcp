@@ -11,10 +11,9 @@
 
 ### Fixed
 
-- `standardize` refuses, listing the dropped keys, when the upstream standardizer
-  would delete content, such as the fields of a one-line `focus = { id = ... }`
-  or `country_event = { ... }` block. It used to return the damaged text with
-  `ok: true`. Issue #426.
+- `standardize` withholds changed scripts if the input or output fails to parse
+  or the formatter drops keys, such as fields in a one-line `focus` or
+  `country_event` block. Issue #426.
 - `standardize` pages long output with `offset=`, so whole focus trees and event
   files can be read instead of stopping at the first clipped page. Issue #427.
 - `rename_focus_ids` lists only the IDs that change and pages them with `limit`

@@ -192,16 +192,11 @@ def _ids_for_tag(index, tag_upper: str) -> list[str]:
     return index.ids_for_tag(tag_upper) if index is not None else []
 
 
-def _fold_name(name: str) -> str:
-    """Compare file names with case, spaces and underscores folded."""
-    return re.sub(r"[\s_]+", "_", name).casefold()
-
-
-def _event_file_country(stem: str) -> str:
-    """Country name an event file is named for: `05_china`, `Israel_events` -> folded name."""
-    stem = re.sub(r"^\d+_", "", stem)
-    stem = re.sub(r"_events$", "", stem, flags=re.IGNORECASE)
-    return _fold_name(stem)
+def _event_file_pattern(country: str) -> re.Pattern[str]:
+    """Keep the mapped name intact even when it starts with a number or ends in `_events`."""
+    parts = re.split(r"[\s_]+", country.casefold())
+    name = r"[\s_]+".join(map(re.escape, parts))
+    return re.compile(rf"(?:\d+_)?{name}(?:_events)?")
 
 
 def _events(
@@ -213,7 +208,7 @@ def _events(
     if event_index is None:
         return [], []
     event_index.ensure_fresh()
-    country_name = _fold_name(country_stem) if country_stem else None
+    country_name = _event_file_pattern(country_stem) if country_stem else None
     events: list[str] = []
     files: list[str] = []
     seen_files: set[str] = set()
@@ -223,8 +218,11 @@ def _events(
             continue
         file = rec["file"]
         stem = Path(file).stem
-        country_event_file = country_name is not None and _event_file_country(stem) == country_name
-        if stem.upper() == tag_upper or stem.upper().startswith(prefix) or country_event_file:
+        if (
+            stem.upper() == tag_upper
+            or stem.upper().startswith(prefix)
+            or (country_name and country_name.fullmatch(stem.casefold()))
+        ):
             events.append(eid)
             if file not in seen_files:
                 files.append(file)

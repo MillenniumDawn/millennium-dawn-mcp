@@ -315,12 +315,21 @@ def test_tag_pattern_accepts_windows_separators():
 
 
 @pytest.mark.parametrize(
-    "event_file",
-    ["05_testland.txt", "Testland_events.txt", "05_testland_events.txt", "testland.txt"],
+    ("country", "event_file"),
+    [
+        ("Testland", "05_testland.txt"),
+        ("Testland", "Testland_events.txt"),
+        ("Testland", "05_testland_events.txt"),
+        ("Testland", "testland.txt"),
+        ("United Kingdom", "05_united_kingdom.txt"),
+        ("05_Testland", "05_Testland.txt"),
+    ],
 )
 def test_manifest_matches_numbered_and_suffixed_country_event_files(
-    fake_mod_root, cache_dir, event_file
+    fake_mod_root, cache_dir, country, event_file
 ):
+    tags_file = fake_mod_root / "common" / "country_tags" / "test_tags.txt"
+    tags_file.write_text(f'TST = "countries/{country}.txt"\n', encoding="utf-8")
     path = fake_mod_root / "events" / event_file
     path.write_text("add_namespace = tl\ncountry_event = { id = tl.1 }\n", encoding="utf-8")
     events = EventIndex(fake_mod_root, cache_dir, include_vanilla=False)
@@ -334,7 +343,7 @@ def test_manifest_matches_numbered_and_suffixed_country_event_files(
         include=["events", "event_files"],
     )
 
-    assert f"events/{event_file}" in result["event_files"]
+    assert str(path.relative_to(fake_mod_root)) in result["event_files"]
     assert "tl.1" in result["events"]
 
 

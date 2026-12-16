@@ -12,16 +12,15 @@ from __future__ import annotations
 import os
 import re
 from collections import Counter
-from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Iterator, Optional
 
-from ..paradox import parse_string
-from ..paradox.nodes import Node, symbol_or_str
+from ..paradox import Node, ParseError, parse_string
+from ..paradox.nodes import symbol_or_str
 from ..util.encoding import UTF8_BOM
 from ..util.pathing import PathAccessError, roots_for, validate_user_path
-from ..util.response import bounded_text, coerce_int
+from ..util.response import bounded_text, coerce_int, enforce_budget, fit_prefix
 from ..util.upstream_modules import UpstreamModules
 
 SUPPORTED_KINDS: tuple[str, ...] = (
@@ -201,7 +200,7 @@ def _standardize_localisation(
             "input had a UTF-8 BOM and the standardizer output has none; upstream "
             "writes localisation with a UTF-8 BOM — keep the BOM when writing the file back"
         )
-    return _paged_text(result, txt, start)
+    return bounded_text(result, txt, offset=start)
 
 
 def standardize_tool(
@@ -219,9 +218,9 @@ def standardize_tool(
     text, and a clipped response reports where the next page starts.
     """
     try:
-        start = max(coerce_int(offset, name="offset", default=0), 0)
+        start = coerce_int(offset, name="offset", default=0)
     except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
+        return enforce_budget({"ok": False, "error": str(exc)})
     if (content is None) == (path is None):
         return {"ok": False, "error": "Provide exactly one of content= or path=."}
 
@@ -310,109 +309,121 @@ def standardize_tool(
         return {"ok": False, "kind": kind, "error": str(exc)}
 
     txt = (text if standardized is None else standardized).removeprefix("\ufeff")
-    dropped = _dropped_keys(text, txt)
-    if dropped:
-        return {
-            "ok": False,
-            "kind": kind,
-            "error": (
-                "The upstream standardizer dropped content from this input, so its output "
-                "is not returned. Write the listed blocks over several lines and retry."
-            ),
-            "dropped_total": sum(dropped.values()),
-            "dropped_keys": [
-                f"{key} (x{count})" if count > 1 else key
-                for key, count in sorted(dropped.items())[:_MAX_DROPPED_KEYS_LISTED]
-            ],
-            "dropped_keys_truncated": len(dropped) > _MAX_DROPPED_KEYS_LISTED,
-        }
-    result = {
-        "ok": True,
-        "kind": kind,
-        "changed": txt != text or had_bom,
-    }
-    return _paged_text(result, txt, start)
+    if txt != text and (error := _check_changes(kind, text, txt)) is not None:
+        return error
+    result = {"ok": True, "kind": kind, "changed": txt != text or had_bom}
+    return bounded_text(result, txt, offset=start)
 
 
-def _paged_text(result: dict, txt: str, start: int) -> dict:
-    """Return `txt` from character `start`, fitted to the budget, with the next offset."""
-    result["txt_total_chars"] = len(txt)
-    result["txt_offset"] = start
-    bounded = bounded_text(result, txt[start:])
-    returned = bounded.get("txt")
-    if bounded.get("txt_truncated") and isinstance(returned, str):
-        bounded["txt_next_offset"] = start + len(returned)
-        bounded["note"] = (
-            f"{bounded['note']}; call again with offset={bounded['txt_next_offset']} "
-            "for the next page"
-        )
-    else:
-        bounded["txt_next_offset"] = None
-    return bounded
+# Focus and MIO formatters combine these siblings, but never prerequisites or options.
+_MERGED_FOCUS_BLOCKS = {
+    "allow_branch",
+    "search_filters",
+    "joint_trigger",
+    "available",
+    "bypass",
+    "cancel",
+    "completion_reward",
+    "completion_reward_joint_originator",
+    "completion_reward_joint_member",
+    "select_effect",
+    "bypass_effect",
+}
+_MERGED_TRAIT_BLOCKS = {"equipment_bonus", "production_bonus", "organization_modifier"}
+
+type _Key = tuple[tuple[str, ...], str]
 
 
-@dataclass
-class _Keys:
-    """What a text says, by block path. Only `scalars` is counted."""
+def _mergeable(parent: Node, name: str) -> bool:
+    match (parent.name or "").lower():
+        case "focus" | "shared_focus" | "joint_focus":
+            return name in _MERGED_FOCUS_BLOCKS
+        case "trait" | "initial_trait":
+            return name in _MERGED_TRAIT_BLOCKS
+    return False
 
-    scalars: Counter[str] = field(default_factory=Counter)
-    scalar_values: dict[str, list[str]] = field(default_factory=dict)
-    blocks: set[str] = field(default_factory=set)
-    bare: set[str] = field(default_factory=set)
+
+def _idea_names(node: Node) -> list[str]:
+    """History folds scalar ideas and deduplicates lists within one parent."""
+    if (idea := symbol_or_str(node)) is not None:
+        return [idea.lower()]
+    names = []
+    for item in node.children():
+        if not item.name or item.operator is not None:
+            return []
+        names.append(item.name.lower())
+    return names
 
 
-def _keys(text: str) -> Optional[_Keys]:
-    """Index every key by its block path, or None when the text does not parse."""
+def _keys(text: str) -> Counter[_Key] | None:
+    """Count keys by path and shape without comparing scalar values or order."""
     try:
         root = parse_string(text)
-    except Exception:
+    except ParseError, RecursionError, ValueError:
         return None
-    keys = _Keys()
+    keys: Counter[_Key] = Counter()
 
-    def walk(node: Node, path: str) -> None:
+    def walk(node: Node, path: tuple[str, ...]) -> None:
+        merged: set[str] = set()
+        ideas: set[str] = set()
         for child in node.children():
-            if not child.name:
-                continue
-            key = f"{path}/{child.name.lower()}" if path else child.name.lower()
-            if isinstance(child.value, list):
-                keys.blocks.add(key)
+            name = (child.name or "[]").lower()
+            key = (*path, name)
+            if name == "add_ideas" and (names := _idea_names(child)):
+                ideas.update(names)
+            elif isinstance(child.value, list):
+                if name not in merged:
+                    keys[key, "block"] += 1
+                if _mergeable(node, name):
+                    merged.add(name)
                 walk(child, key)
             elif child.operator is None:
-                keys.bare.add(key)
-            elif child.name.lower() != "log":
-                keys.scalars[key] += 1
-                value = symbol_or_str(child)
-                if value is not None:
-                    keys.scalar_values.setdefault(key, []).append(value.lower())
+                keys[key, "bare"] += 1
+            elif name != "log":
+                keys[key, "scalar"] += 1
+        for idea in ideas:
+            keys[(*path, "add_ideas", idea), "bare"] += 1
 
-    walk(root, "")
+    walk(root, ())
     return keys
 
 
-def _dropped_keys(before: str, after: str) -> Counter[str]:
-    """Keys the standardizer removed; values may change and order may move.
-
-    Upstream merges repeated list blocks, drops duplicate list entries, folds
-    `add_ideas = X` into a list, and rewrites `log` lines, so list entries and
-    blocks are compared by presence and `log` is ignored. Input that does not
-    parse is not checked: the comparison needs both sides.
-    """
-    if before == after:
-        return Counter()
+def _check_changes(kind: str, before: str, after: str) -> dict | None:
     old = _keys(before)
     if old is None:
-        return Counter()
+        return {
+            "ok": False,
+            "kind": kind,
+            "error": "Cannot parse the input to check the standardizer's changes.",
+        }
     new = _keys(after)
+    dropped: Counter[str] = Counter()
     if new is None:
-        return Counter({"(standardized output no longer parses)": 1})
-    dropped = old.scalars - new.scalars
-    for key in list(dropped):
-        folded = sum(f"{key}/{v}" in new.bare for v in old.scalar_values.get(key, ()))
-        dropped[key] -= folded
-    dropped = +dropped
-    dropped.update(old.blocks - new.blocks)
-    dropped.update(old.bare - new.bare)
-    return dropped
+        dropped["(standardized output no longer parses)"] = 1
+    else:
+        for (path, _), count in (old - new).items():
+            dropped["/".join(path)] += count
+    if not dropped:
+        return None
+
+    total = dropped.total()
+    sample = [
+        f"{key} (x{count})" if count > 1 else key
+        for key, count in sorted(dropped.items())[:_MAX_DROPPED_KEYS_LISTED]
+    ]
+
+    def report(n: int) -> dict:
+        return {
+            "ok": False,
+            "kind": kind,
+            "error": "The upstream standardizer dropped content. No text was returned.",
+            "dropped_total": total,
+            "dropped_keys": sample[:n],
+            "dropped_keys_truncated": n < len(dropped),
+        }
+
+    size = len(sample)
+    return enforce_budget(fit_prefix(report(size), size, report), heavy_keys=("dropped_keys",))
 
 
 def _upstream_import_error(mod_root: Path, exc: ImportError) -> dict:

@@ -609,7 +609,7 @@ def build_server(settings: Settings):
     )
     mcp.tool(
         name="standardize",
-        description="Standardize content in memory using upstream formatters: content= with content_type=focus|event|decision|idea|mio|technology|history|localisation, or mod-relative path= (.txt, or .yml for localisation; bounded category scan per call). txt is BOM-free — localisation reports had_bom, keep the BOM when writing .yml. Long txt pages with offset=txt_next_offset. Refuses (dropped_keys) when upstream would delete content.",
+        description="Standardize content= with content_type=focus|event|decision|idea|mio|technology|history|localisation, or mod-relative path= (.txt or .yml). Refuses changed scripts that lose keys or cannot be parsed. Join all txt pages using offset=txt_next_offset before writing. Preserve the .yml BOM (had_bom); txt is BOM-free.",
     )(_bind_tool(standardize_tool, settings.mod_root, settings.submod_root))
     mcp.tool(
         name="transform_content",
@@ -847,7 +847,7 @@ def build_server(settings: Settings):
         limit: int = 50,
         offset: int = 0,
     ) -> dict:
-        """Plan a read-only focus-ID rename (mapping + per-file replacement counts); path= returns one planned file's new text."""
+        """Plan a read-only focus-ID rename. limit/offset page changed IDs and files together; path= returns one file's new text."""
         return await blocking_tools.run(
             rename_focus_ids_tool,
             settings.mod_root,

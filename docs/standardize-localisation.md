@@ -54,9 +54,9 @@ Results include `ok`, `kind`, `changed`, `txt`, `txt_bytes`,
   require a BOM. Run `check_encoding` after applying output.
 - `changed` is true when the returned text differs from decoded input or the
   input had a BOM. It does not claim to have changed the source file.
-- Never write clipped output back. `txt_truncated=true` and the clipping note
-  report incomplete content. The BOM and clipping warnings are retained when
-  both apply.
+- Never write a partial page back. Follow `offset=txt_next_offset` until the
+  next offset is null and join the pages. `txt_truncated=true` marks every
+  partial page, including the last. The BOM warning remains on each page.
 - `categories` reports per-section key counts. Path mode excludes the
   filename-derived `${TAG}_focus_tree` anchor because upstream places it
   separately at the start of the National Focus section.

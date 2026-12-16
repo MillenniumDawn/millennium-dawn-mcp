@@ -608,7 +608,8 @@ def test_oversized_mapping_is_dropped_before_files(tmp_path: Path, inproc_shim: 
     plan = rename_focus_ids_tool(mod_root, FOCUS_REL, "TST", limit=4000)
 
     assert plan["ok"] is True
-    assert plan["mapping_count"] == 4000
+    assert plan["mapping_count"] == plan["mapping_total"] == 4000
+    assert plan["mapping_truncated"] is True
     assert "mapping" not in plan
     assert plan["mapping_dropped"] == 4000
     assert plan["size_truncated"] is True
@@ -1142,6 +1143,9 @@ def test_rename_focus_ids_over_real_stdio(real_mod_root: Path, tmp_path: Path) -
     assert plan["ok"] is True
     assert plan["tag"] == "USA"
     assert plan["mapping_count"] > 0
+    assert len(plan["mapping"]) == min(5, plan["mapping_total"])
+    assert plan["mapping_truncated"] is (plan["mapping_total"] > 5)
+    assert all(old != new for old, new in plan["mapping"].items())
     assert plan["returned"] == min(5, plan["total"])
     assert len(json.dumps(plan, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
     assert preview["ok"] is True

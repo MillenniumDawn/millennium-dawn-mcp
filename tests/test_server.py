@@ -169,7 +169,7 @@ TOOL_SIGNATURES = {
         "focus_ids=None, event_ids=None, lang='en', limit=200, offset=0, "
         "bom_prefix=False, file=None, target_file=None"
     ),
-    "standardize": "content=None, path=None, content_type=None",
+    "standardize": "content=None, path=None, content_type=None, offset=None",
     "rename_focus_ids": "focus_file, tag, loc_file=None, path=None, limit=50, offset=0",
     "transform_content": (
         "content, transform, mapping='', tag='', action='add', content_type='focus'"

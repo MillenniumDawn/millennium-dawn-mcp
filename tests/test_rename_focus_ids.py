@@ -227,11 +227,9 @@ def test_plan_matches_standin_and_pages_files(unit_mod: Path, inproc_shim: None)
     assert plan["loc_file"] == LOC_REL
     assert plan["loc_changed"] is True
     assert plan["mapping_count"] == 3
-    assert plan["mapping"] == {
-        "OLD_a": "TST_OLD_a",
-        "OLD_b": "TST_OLD_b",
-        "TST_prefixed": "TST_prefixed",
-    }
+    assert plan["mapping"] == {"OLD_a": "TST_OLD_a", "OLD_b": "TST_OLD_b"}
+    assert plan["mapping_total"] == 2
+    assert plan["mapping_truncated"] is False
     assert plan["total"] == plan["changed_total"] == 8
     assert plan["truncated"] is False
     assert [entry["path"] for entry in plan["files"]] == [
@@ -343,11 +341,7 @@ def test_user_paths_resolve_submod_overlay_first(tmp_path: Path, inproc_shim: No
     plan = rename_focus_ids_tool(base, FOCUS_REL, "TST", submod_root=submod)
 
     assert plan["ok"] is True
-    assert plan["mapping"] == {
-        "OLD_a": "TST_OLD_a",
-        "OLD_b": "TST_OLD_b",
-        "TST_prefixed": "TST_prefixed",
-    }
+    assert plan["mapping"] == {"OLD_a": "TST_OLD_a", "OLD_b": "TST_OLD_b"}
     assert "BASE_only_focus" not in plan["mapping"]
     owners = {entry["path"]: entry["root"] for entry in plan["files"]}
     assert owners[FOCUS_REL] == "submod"
@@ -595,15 +589,27 @@ def test_no_focus_ids_is_a_bounded_error(unit_mod: Path, inproc_shim: None) -> N
     assert result["error"] == "No focus IDs found in tree.txt"
 
 
+def test_mapping_pages_with_limit_and_offset(unit_mod: Path, inproc_shim: None) -> None:
+    first = rename_focus_ids_tool(unit_mod, FOCUS_REL, "TST", limit=1)
+    second = rename_focus_ids_tool(unit_mod, FOCUS_REL, "TST", limit=1, offset=1)
+
+    assert first["mapping"] == {"OLD_a": "TST_OLD_a"}
+    assert first["mapping_total"] == 2
+    assert first["mapping_truncated"] is True
+    assert second["mapping"] == {"OLD_b": "TST_OLD_b"}
+    assert second["mapping_truncated"] is False
+
+
 def test_oversized_mapping_is_dropped_before_files(tmp_path: Path, inproc_shim: None) -> None:
     mod_root = make_mod_root(tmp_path / "mod")
     _plant_script(mod_root, BIG_MAPPING_SCRIPT)
     _build_fixture(mod_root)
 
-    plan = rename_focus_ids_tool(mod_root, FOCUS_REL, "TST")
+    plan = rename_focus_ids_tool(mod_root, FOCUS_REL, "TST", limit=4000)
 
     assert plan["ok"] is True
-    assert plan["mapping_count"] == 4000
+    assert plan["mapping_count"] == plan["mapping_total"] == 4000
+    assert plan["mapping_truncated"] is True
     assert "mapping" not in plan
     assert plan["mapping_dropped"] == 4000
     assert plan["size_truncated"] is True
@@ -971,7 +977,7 @@ def test_plan_matches_upstream_mutating_script_on_fixture_copy(
         "TST",
     )
 
-    assert plan["mapping"] == mapping
+    assert plan["mapping"] == {old: new for old, new in mapping.items() if old != new}
     oracle_paths = {path.relative_to(oracle_root).as_posix() for path in changed}
     plan_paths = {entry["path"] for entry in plan["files"]}
     assert plan_paths == oracle_paths
@@ -1137,6 +1143,9 @@ def test_rename_focus_ids_over_real_stdio(real_mod_root: Path, tmp_path: Path) -
     assert plan["ok"] is True
     assert plan["tag"] == "USA"
     assert plan["mapping_count"] > 0
+    assert len(plan["mapping"]) == min(5, plan["mapping_total"])
+    assert plan["mapping_truncated"] is (plan["mapping_total"] > 5)
+    assert all(old != new for old, new in plan["mapping"].items())
     assert plan["returned"] == min(5, plan["total"])
     assert len(json.dumps(plan, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
     assert preview["ok"] is True

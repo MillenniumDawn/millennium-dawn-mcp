@@ -154,35 +154,41 @@ def fit_prefix(
     return build(low)
 
 
-def bounded_text(result: dict, txt: str, *, heavy_keys: Sequence[str] = ("txt",)) -> dict:
-    """Fit `txt` to the JSON output budget and report any content clipping."""
+def bounded_text(
+    result: dict, txt: str, *, heavy_keys: Sequence[str] = ("txt",), offset: int | None = None
+) -> dict:
+    """Fit text and its warnings together. An offset opts into character paging."""
+    start = max(0, offset or 0)
+    chunk, total, _, _ = clip_utf8(txt[start:], MAX_TEXT_BYTES)
+    if start:
+        total += len(txt[:start].encode("utf-8"))
     note = "txt clipped to fit the response budget; do NOT write clipped content back"
     if result.get("note"):
         note = f"{result['note']}; {note}"
-    txt, total, returned, truncated = clip_utf8(txt, MAX_TEXT_BYTES)
-    result.update(
-        {
-            "txt": txt,
-            "txt_bytes": total,
-            "txt_returned_bytes": returned,
-            "txt_truncated": truncated,
-        }
-    )
-    if truncated:
-        result["note"] = note
 
-    # Escaping can inflate txt past the budget; keep the longest prefix that fits.
-    def shrunk(chars: int) -> dict:
-        prefix = txt[:chars]
-        return {
+    def page(chars: int) -> dict:
+        prefix = chunk[:chars]
+        end = start + chars
+        more = end < len(txt)
+        out = {
             **result,
             "txt": prefix,
+            "txt_bytes": total,
             "txt_returned_bytes": len(prefix.encode("utf-8")),
-            "txt_truncated": True,
-            "note": note,
+            "txt_truncated": start > 0 or more,
         }
+        if out["txt_truncated"]:
+            out["note"] = note
+        if offset is not None:
+            out["txt_total_chars"] = len(txt)
+            out["txt_offset"] = start
+            out["txt_next_offset"] = end if more else None
+            if more:
+                out["note"] = f"{note}; call again with offset={end} for the next page"
+        return out
 
-    return enforce_budget(fit_prefix(result, len(txt), shrunk), heavy_keys=heavy_keys)
+    size = len(chunk)
+    return enforce_budget(fit_prefix(page(size), size, page), heavy_keys=heavy_keys)
 
 
 def mcp_result_size(obj: Any) -> int:

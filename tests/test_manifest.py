@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from md_mcp.analysis.manifest import (
     _loc_files,
     _scan_files,
@@ -310,3 +312,49 @@ def test_tag_pattern_accepts_windows_separators():
     assert pattern.search("localisation\\english\\MD_focus_USA_l_english.yml")
     assert not pattern.search("localisation/english/MD_focus_USAX_l_english.yml")
     assert not pattern.search("localisation/english/MUSA_l_english.yml")
+
+
+@pytest.mark.parametrize(
+    ("country", "event_file"),
+    [
+        ("Testland", "05_testland.txt"),
+        ("Testland", "Testland_events.txt"),
+        ("Testland", "05_testland_events.txt"),
+        ("Testland", "testland.txt"),
+        ("United Kingdom", "05_united_kingdom.txt"),
+        ("05_Testland", "05_Testland.txt"),
+    ],
+)
+def test_manifest_matches_numbered_and_suffixed_country_event_files(
+    fake_mod_root, cache_dir, country, event_file
+):
+    tags_file = fake_mod_root / "common" / "country_tags" / "test_tags.txt"
+    tags_file.write_text(f'TST = "countries/{country}.txt"\n', encoding="utf-8")
+    path = fake_mod_root / "events" / event_file
+    path.write_text("add_namespace = tl\ncountry_event = { id = tl.1 }\n", encoding="utf-8")
+    events = EventIndex(fake_mod_root, cache_dir, include_vanilla=False)
+    tags = CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False)
+
+    result = list_country_content(
+        "TST",
+        fake_mod_root,
+        country_tag_index=tags,
+        event_index=events,
+        include=["events", "event_files"],
+    )
+
+    assert str(path.relative_to(fake_mod_root)) in result["event_files"]
+    assert "tl.1" in result["events"]
+
+
+def test_manifest_does_not_match_a_longer_country_name(fake_mod_root, cache_dir):
+    path = fake_mod_root / "events" / "05_testland_republic.txt"
+    path.write_text("add_namespace = tr\ncountry_event = { id = tr.1 }\n", encoding="utf-8")
+    events = EventIndex(fake_mod_root, cache_dir, include_vanilla=False)
+    tags = CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False)
+
+    result = list_country_content(
+        "TST", fake_mod_root, country_tag_index=tags, event_index=events, include=["events"]
+    )
+
+    assert "tr.1" not in result["events"]

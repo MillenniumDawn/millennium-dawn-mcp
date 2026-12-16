@@ -11,7 +11,8 @@ Country-owned files follow two conventions in Millennium Dawn (cf. CLAUDE.md and
   * Localisation files are `MD_focus_TAG_l_english.yml` (one file per country)
   * Country history files match either an anchored `TAG - ` filename or the
     explicit `common/country_tags/` country-file name. Event files match tag
-    prefixes or that mapped country name. These are file associations: events
+    prefixes or that mapped country name, ignoring case, a number prefix
+    (`05_china`) and an `_events` suffix (`Israel_events`). These are file associations: events
     within a shared file are not claimed to be exclusive to one country.
 
 Output-size aware. By default returns only counts and a small sample of each
@@ -191,6 +192,13 @@ def _ids_for_tag(index, tag_upper: str) -> list[str]:
     return index.ids_for_tag(tag_upper) if index is not None else []
 
 
+def _event_file_pattern(country: str) -> re.Pattern[str]:
+    """Keep the mapped name intact even when it starts with a number or ends in `_events`."""
+    parts = re.split(r"[\s_]+", country.casefold())
+    name = r"[\s_]+".join(map(re.escape, parts))
+    return re.compile(rf"(?:\d+_)?{name}(?:_events)?")
+
+
 def _events(
     event_index: Optional[EventIndex],
     tag_upper: str,
@@ -200,6 +208,7 @@ def _events(
     if event_index is None:
         return [], []
     event_index.ensure_fresh()
+    country_name = _event_file_pattern(country_stem) if country_stem else None
     events: list[str] = []
     files: list[str] = []
     seen_files: set[str] = set()
@@ -209,8 +218,11 @@ def _events(
             continue
         file = rec["file"]
         stem = Path(file).stem
-        country_event_file = country_stem is not None and stem.casefold() == country_stem.casefold()
-        if stem.upper() == tag_upper or stem.upper().startswith(prefix) or country_event_file:
+        if (
+            stem.upper() == tag_upper
+            or stem.upper().startswith(prefix)
+            or (country_name and country_name.fullmatch(stem.casefold()))
+        ):
             events.append(eid)
             if file not in seen_files:
                 files.append(file)

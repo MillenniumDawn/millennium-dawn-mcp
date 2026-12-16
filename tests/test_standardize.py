@@ -11,7 +11,7 @@ import pytest
 
 from md_mcp.tools import standardize_tools
 from md_mcp.tools.standardize_tools import standardize_tool
-from md_mcp.util.response import BUDGET_BYTES
+from md_mcp.util.response import BUDGET_BYTES, mcp_result_size
 
 CASES = [
     (
@@ -21,19 +21,21 @@ CASES = [
             "cost = 1 completion_reward = { add_political_power = 1 } } }\n"
         ),
     ),
+    # Upstream is line-based and drops fields from one-line event, decision and
+    # MIO blocks (#426), which the wrapper refuses, so these span lines.
     (
         "event",
         (
-            "country_event = { id = TST.1 title = TST.1.t desc = TST.1.d "
-            "is_triggered_only = yes option = { name = TST.1.a "
-            "add_political_power = 1 } }\n"
+            "country_event = {\n\tid = TST.1\n\ttitle = TST.1.t\n\tdesc = TST.1.d\n"
+            "\tis_triggered_only = yes\n\toption = {\n\t\tname = TST.1.a\n"
+            "\t\tadd_political_power = 1\n\t}\n}\n"
         ),
     ),
     (
         "decision",
         (
-            "TST_category = { TST_decision = { cost = 10 complete_effect = "
-            "{ add_political_power = 1 } } }\n"
+            "TST_category = {\n\tTST_decision = {\n\t\tcost = 10\n"
+            "\t\tcomplete_effect = { add_political_power = 1 }\n\t}\n}\n"
         ),
     ),
     (
@@ -43,7 +45,7 @@ CASES = [
             "modifier = { stability_factor = 0.1 } } } }\n"
         ),
     ),
-    ("mio", "TST_mio = { category = infantry_mio }\n"),
+    ("mio", "TST_mio = {\n\tcategory = infantry_mio\n}\n"),
     ("technology", "technologies = { land_techs = { tech = { year = 1936 } } }\n"),
     (
         "history",
@@ -165,7 +167,7 @@ def test_clips_oversized_text_and_warns_not_to_write(fake_mod_root: Path, monkey
         lambda _root: SimpleNamespace(standardize_text=lambda _kind, _text, _root: oversized),
     )
 
-    result = standardize_tool(fake_mod_root, content="event", content_type="event")
+    result = standardize_tool(fake_mod_root, content="country_event = { }\n", content_type="event")
 
     assert result["ok"] is True
     assert result["txt_truncated"] is True
@@ -721,7 +723,18 @@ def test_localisation_clips_oversized_txt_and_warns(tmp_path: Path):
     assert "do NOT write clipped content back" in result["note"]
     assert "BOM" in result["note"]
     assert result["had_bom"] is True
-    assert len(json.dumps(result, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
+    assert mcp_result_size(result) <= BUDGET_BYTES
+    assert result["txt_next_offset"] == len(result["txt"])
+    tail = standardize_tool(
+        tmp_path,
+        content='\ufeffl_english:\n tst_key: "é"\n',
+        content_type="localisation",
+        offset=len("l_english:\n"),
+    )
+    assert tail["txt"] == ' tst_key: "é"\n'
+    assert tail["txt_next_offset"] is None
+    assert tail["txt_truncated"] is True
+    assert "BOM" in tail["note"] and "do NOT write" in tail["note"]
 
 
 def test_bounded_localisation_index_skips_unreadable_files(tmp_path: Path, monkeypatch):
@@ -768,3 +781,180 @@ def test_localisation_content_type_goes_to_localisation_core(tmp_path: Path):
 
     assert result["ok"] is False
     assert "standardize_localisation" in result["error"]
+
+
+def _stub_upstream(monkeypatch, output: str) -> None:
+    monkeypatch.setattr(
+        standardize_tools,
+        "_load_standardize_api",
+        lambda _root: SimpleNamespace(standardize_text=lambda _kind, _text, _root: output),
+    )
+
+
+def test_refuses_output_that_drops_fields(fake_mod_root: Path, monkeypatch):
+    _stub_upstream(
+        monkeypatch, "focus_tree = {\n\tfocus = {\n\t\tai_will_do = { base = 1 }\n\t}\n}\n"
+    )
+
+    result = standardize_tool(
+        fake_mod_root,
+        content="focus_tree = {\n\tfocus = { id = TST_a cost = 5 x = 1 y = 2 }\n}\n",
+        content_type="focus",
+    )
+
+    assert result["ok"] is False
+    assert "txt" not in result
+    assert result["dropped_total"] == 4
+    assert result["dropped_keys"] == [
+        "focus_tree/focus/cost",
+        "focus_tree/focus/id",
+        "focus_tree/focus/x",
+        "focus_tree/focus/y",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "missing"),
+    [
+        ("id = a id = b", "id = a id = { a }", "id"),
+        ("add_ideas = a add_ideas = b", "add_ideas = a add_ideas = { a }", "add_ideas/b"),
+        ("items = { { cost = 2 } }", "items = { { } }", "items/[]/cost"),
+        ("items = { a b } items = { a }", "items = { a b } items = { }", "items/a"),
+        (
+            "if = { add_ideas = a } if = { add_ideas = a }",
+            "if = { add_ideas = { a } } if = { }",
+            "if/add_ideas/a",
+        ),
+        (
+            "prerequisite = { focus = a } prerequisite = { focus = b }",
+            "prerequisite = { focus = a focus = b }",
+            "prerequisite",
+        ),
+    ],
+)
+def test_refuses_losses_hidden_by_other_entries(fake_mod_root, monkeypatch, before, after, missing):
+    _stub_upstream(monkeypatch, after)
+    result = standardize_tool(fake_mod_root, content=before, content_type="focus")
+
+    assert result["ok"] is False
+    assert "txt" not in result
+    assert result["dropped_keys"] == [missing]
+
+
+def test_refuses_changed_output_when_input_cannot_be_checked(fake_mod_root, monkeypatch):
+    _stub_upstream(monkeypatch, "focus = { }")
+    result = standardize_tool(fake_mod_root, content="focus = { id = TST_a", content_type="focus")
+
+    assert result["ok"] is False
+    assert "input" in result["error"]
+    assert "txt" not in result
+
+
+def test_bounds_dropped_key_diagnostics(fake_mod_root, monkeypatch):
+    _stub_upstream(monkeypatch, "")
+    text = "\n".join(f"field_{i}_{'x' * 3000} = yes" for i in range(25))
+    result = standardize_tool(fake_mod_root, content=text, content_type="focus")
+
+    assert result["ok"] is False
+    assert "txt" not in result
+    assert result["dropped_total"] == 25
+    assert result["dropped_keys_truncated"] is True
+    assert mcp_result_size(result) <= BUDGET_BYTES
+
+
+def test_refuses_a_key_moved_to_another_block(fake_mod_root: Path, monkeypatch):
+    _stub_upstream(
+        monkeypatch,
+        "TST_mio = {\n\tavailable = { has_tech = x }\n\ttrait = {\n\t\ttoken = t\n\t}\n}\n",
+    )
+
+    result = standardize_tool(
+        fake_mod_root,
+        content=(
+            "TST_mio = {\n\ttrait = {\n\t\ttoken = t\n\t\tavailable = { has_tech = x }\n\t}\n}\n"
+        ),
+        content_type="mio",
+    )
+
+    assert result["ok"] is False
+    assert result["dropped_keys"] == ["tst_mio/trait/available", "tst_mio/trait/available/has_tech"]
+
+
+def test_refuses_output_that_no_longer_parses(fake_mod_root: Path, monkeypatch):
+    _stub_upstream(monkeypatch, "country_event = {\n")
+
+    result = standardize_tool(fake_mod_root, content="country_event = { }\n", content_type="event")
+
+    assert result["ok"] is False
+    assert result["dropped_keys"] == ["(standardized output no longer parses)"]
+
+
+def test_allows_merging_sibling_effects_without_losing_statements(fake_mod_root, monkeypatch):
+    _stub_upstream(monkeypatch, "focus = { completion_reward = { a = 1 b = 2 } }")
+    result = standardize_tool(
+        fake_mod_root,
+        content="focus = { completion_reward = { a = 1 } completion_reward = { b = 2 } }",
+        content_type="focus",
+    )
+    assert result["ok"] is True
+
+
+def test_allows_reordering_rewritten_logs_and_folded_lists(fake_mod_root: Path, monkeypatch):
+    _stub_upstream(
+        monkeypatch,
+        (
+            "1.1.1 = {\n\tadd_ideas = {\n\t\ta\n\t\tb\n\t}\n"
+            '\ton_add = { log = "new" }\n\tcost = 2\n}\n'
+        ),
+    )
+
+    result = standardize_tool(
+        fake_mod_root,
+        content=(
+            '1.1.1 = {\n\tcost = 1\n\ton_add = { log = "old" }\n'
+            "\tadd_ideas = { a a }\n\tadd_ideas = { a }\n\tadd_ideas = b\n}\n"
+        ),
+        content_type="history",
+    )
+
+    assert result["ok"] is True
+    assert result["changed"] is True
+
+
+@pytest.mark.parametrize("body", ["#" * 120_000, 'é\t"' * 12_000])
+def test_pages_long_output_with_offset(fake_mod_root: Path, monkeypatch, body):
+    oversized = "country_event = { }\n#" + body + "\n"
+    _stub_upstream(monkeypatch, oversized)
+
+    pages = []
+    offset = 0
+    while True:
+        result = standardize_tool(
+            fake_mod_root, content="country_event = { }\n", content_type="event", offset=offset
+        )
+        assert result["ok"] is True
+        assert result["txt_offset"] == offset
+        assert result["txt_total_chars"] == len(oversized)
+        assert mcp_result_size(result) <= BUDGET_BYTES
+        assert result["txt_truncated"] is True
+        assert "do NOT write clipped content back" in result["note"]
+        assert result["txt_bytes"] == len(oversized.encode())
+        assert result["txt_returned_bytes"] == len(result["txt"].encode())
+        assert result["txt"]
+        pages.append(result["txt"])
+        offset = result["txt_next_offset"]
+        if offset is None:
+            break
+        assert offset == result["txt_offset"] + len(result["txt"])
+
+    assert len(pages) > 1
+    assert "".join(pages) == oversized
+    assert "offset=" not in result.get("note", "")
+
+
+def test_rejects_a_non_integer_offset(fake_mod_root: Path):
+    result = standardize_tool(
+        fake_mod_root, content="country_event = { }\n", content_type="event", offset="soon"
+    )
+
+    assert result == {"ok": False, "error": "offset must be an integer, got 'soon'"}

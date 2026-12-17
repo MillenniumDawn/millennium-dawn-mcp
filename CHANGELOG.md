@@ -11,6 +11,9 @@
 
 ### Fixed
 
+- When the mod root cannot be found, the error names where a bad path came from:
+  `MD_MOD_ROOT` once under its own name, and the config file `mod_root` as the
+  config file, not as `--mod-root`. Issue #438.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.

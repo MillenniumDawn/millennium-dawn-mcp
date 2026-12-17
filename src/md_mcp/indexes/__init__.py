@@ -3,9 +3,11 @@ from .base import GenericTxtIndex, IndexCache, file_signature
 from .character import CharacterIndex, TraitIndex
 from .content import (
     CountryHistoryIndex,
+    DivisionTemplateIndex,
     DynamicModifierIndex,
     ModifierDefinitionIndex,
     OnActionIndex,
+    OobIndex,
     TechnologyIndex,
     UnitHistoryIndex,
 )
@@ -28,6 +30,7 @@ __all__ = [
     "CountryTagIndex",
     "DecisionCategoryIndex",
     "DecisionIndex",
+    "DivisionTemplateIndex",
     "DynamicModifierIndex",
     "EventIndex",
     "FocusIndex",
@@ -39,6 +42,7 @@ __all__ = [
     "MioIndex",
     "ModifierDefinitionIndex",
     "OnActionIndex",
+    "OobIndex",
     "ScriptedEffectIndex",
     "ScriptedGuiIndex",
     "ScriptedTriggerIndex",

@@ -18,6 +18,12 @@ from md_mcp.content_registry import (
     classify_registered_path,
     prepare_content_types,
 )
+from md_mcp.indexes import DivisionTemplateIndex, OobIndex, UnitHistoryIndex
+
+
+def test_unit_history_imports_share_one_registered_index():
+    assert DivisionTemplateIndex is OobIndex is UnitHistoryIndex
+    assert INDEX_CLASSES["unit_history_index"] is UnitHistoryIndex
 
 
 def test_registry_has_unique_canonical_content_names():

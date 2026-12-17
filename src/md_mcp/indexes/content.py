@@ -67,3 +67,9 @@ class UnitHistoryIndex(ParsedTxtIndex):
     parser_fn = staticmethod(parse_unit_history_file)
     primary_key = "id"
     track_parse_errors = True
+
+
+# Both query types read the same parsed files and persistent cache. These aliases
+# preserve descriptive public names without building the 851-file history twice.
+DivisionTemplateIndex = UnitHistoryIndex
+OobIndex = UnitHistoryIndex

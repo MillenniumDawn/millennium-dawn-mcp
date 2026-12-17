@@ -1167,7 +1167,6 @@ def test_game_log_summary_requires_absolute_path_and_paginates_lists(tmp_path):
     script.write_text(
         """
 import json
-import os
 from collections import Counter
 def parse(path, since=None, until=None):
     return {"stats": {"parsed": 2}, "activity": Counter({"Brazil": 3}), "decisions": {}}
@@ -1408,7 +1407,6 @@ def test_game_log_summary_bounds_large_economy_and_inflation_maps(tmp_path):
     script.write_text(
         """
 import json
-import os
 def parse(path, since=None, until=None):
     return {"stats": {"parsed": 1}}
 def parse_date_arg(value):

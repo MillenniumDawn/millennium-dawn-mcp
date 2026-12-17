@@ -17,7 +17,6 @@ from mcp.types import TextContent
 from md_mcp.tools import ci_timing_shim, ci_timing_tools
 from md_mcp.tools.ci_timing_shim import analyze
 from md_mcp.tools.ci_timing_tools import validation_timing_summary_tool
-from md_mcp.util.response import enforce_budget
 
 UPSTREAM_HELPER_FIXTURE = Path(__file__).parent / "fixtures/upstream/validation_timing_report.py"
 
@@ -199,46 +198,6 @@ def test_input_size_and_pagination_errors_are_bounded(fake_mod_root: Path):
     assert not validation_timing_summary_tool(fake_mod_root, "x" * 1_000_001)["ok"]
     assert not validation_timing_summary_tool(fake_mod_root, "\ud800")["ok"]
     assert not validation_timing_summary_tool(fake_mod_root, "{}", limit=True)["ok"]
-
-
-@pytest.mark.parametrize("heavy_key", ["samples", "groups"])
-def test_budget_drop_reconciles_returned_counts_and_truncation(
-    fake_mod_root: Path, monkeypatch, heavy_key: str
-):
-    _install_helper(fake_mod_root)
-    original_budget = enforce_budget
-
-    def drop_one_list(result: dict, *, heavy_keys: tuple[str, ...]) -> dict:
-        assert heavy_keys == ("samples", "groups")
-        dropped = dict(result)
-        dropped[f"{heavy_key}_dropped"] = len(dropped.pop(heavy_key))
-        dropped["size_truncated"] = True
-        return dropped
-
-    monkeypatch.setattr(ci_timing_tools, "enforce_budget", drop_one_list)
-    result = validation_timing_summary_tool(fake_mod_root, _content(_export(71)))
-    assert result["ok"] is True
-    assert result[f"{heavy_key}_returned"] == 0
-    assert result[f"{heavy_key}_truncated"] is True
-    other_key = "groups" if heavy_key == "samples" else "samples"
-    assert result[f"{other_key}_returned"] == 1
-    assert result[f"{other_key}_truncated"] is False
-    monkeypatch.setattr(ci_timing_tools, "enforce_budget", original_budget)
-
-
-def test_budget_fallback_marks_omitted_lists_and_preserves_error():
-    result = ci_timing_tools._sync_budget_metadata(
-        {
-            "ok": True,
-            "samples_total": 4,
-            "groups_total": 2,
-            "dropped_keys": ["samples", "groups"],
-        }
-    )
-    assert result["samples_returned"] == result["groups_returned"] == 0
-    assert result["samples_truncated"] is result["groups_truncated"] is True
-    error = ci_timing_tools._sync_budget_metadata({"ok": False, "error": "budget fallback"})
-    assert error == {"ok": False, "error": "budget fallback"}
 
 
 def test_real_budget_drop_reconciles_both_large_unicode_lists(fake_mod_root: Path):

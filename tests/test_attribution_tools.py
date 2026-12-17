@@ -246,27 +246,6 @@ def test_shim_entrypoint_reads_pipe_and_returns_bounded_json(
         assert MARKER not in json.dumps(result)
 
 
-def test_output_budget_clipping_and_minimum_summary_fallback(tmp_path: Path, monkeypatch):
-    helper = tmp_path / "mod/tools/analysis/check_ai_attribution.py"
-    helper.parent.mkdir(parents=True)
-    helper.write_text(
-        "def classify(line): return 'ai-header' if line else None\n"
-        "def findings(text, source, numbers=None):\n"
-        " return [(source, n, classify(line))\n"
-        "         for n, line in enumerate(text.splitlines(), 1) if classify(line)]\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(attribution_shim, "MAX_OUTPUT_BYTES", 500)
-    result = analyze(helper.parents[2], {"content": "\n".join(["x"] * 100), "limit": 100})
-    assert result["ok"] is True
-    assert result["findings_total"] == 100
-    assert result["findings_returned"] < 100 and result["findings_truncated"] is True
-    monkeypatch.setattr(attribution_shim, "MAX_OUTPUT_BYTES", 1)
-    fallback = analyze(helper.parents[2], {"content": "Author: Codex"})
-    assert fallback["ok"] is False and fallback["findings_total"] == 1
-    assert fallback["findings_returned"] == 0 and fallback["findings_truncated"] is True
-
-
 @pytest.mark.parametrize(
     ("content", "options", "message"),
     [

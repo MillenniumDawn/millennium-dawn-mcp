@@ -59,12 +59,16 @@ def check_encoding(
             if found is None or not found.is_file():
                 missing.append(f)
                 continue
-            targets.append(found)
-            target_relpaths[found] = next(
+            rel = next(
                 found.relative_to(root.resolve()).as_posix()
                 for root in roots
                 if found.is_relative_to(root.resolve())
             )
+            if rel in seen_relpaths:
+                continue
+            seen_relpaths.add(rel)
+            targets.append(found)
+            target_relpaths[found] = rel
         if missing and not targets:
             return enforce_budget(
                 {"ok": False, "error": "None of the requested files exist.", "missing": missing},

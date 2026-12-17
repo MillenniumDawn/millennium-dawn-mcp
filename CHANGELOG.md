@@ -11,6 +11,8 @@
 
 ### Fixed
 
+- `check_encoding(files=...)` checks a file once when the list names it more than
+  once, for example as `common/a.txt` and `./common/a.txt`. Issue #434.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.

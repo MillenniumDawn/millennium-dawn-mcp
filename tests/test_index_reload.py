@@ -220,5 +220,5 @@ def test_build_index_cli_is_headless_with_native_pool_and_unicode_paths(tmp_path
     focus_line = next(line for line in lines if line.startswith("FocusIndex"))
     assert focus_line.split() == ["FocusIndex", "5", "keys", "5", "files"]
     loc_line = next(line for line in lines if line.startswith("LocalisationIndex"))
-    assert loc_line.split() == ["LocalisationIndex", "2", "keys", "3", "files"]
+    assert loc_line.split() == ["LocalisationIndex", "3", "keys", "3", "files"]
     assert _reload("focus", root, cache)["parsed"] == []

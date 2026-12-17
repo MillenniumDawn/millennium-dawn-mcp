@@ -51,6 +51,9 @@
 - `parse_file(top_level_only=True)` lists nodes even above the full AST size
   limit without retaining nested syntax trees. `list_country_content` rejects
   unknown `include` categories.
+- The localisation index files a key under the language in the file name, as
+  HOI4 does, when the `l_<language>:` header names another language. Lookups in
+  the filename language now find it. Rebuilds the localisation cache once. Issue #439.
 - Name-based resolvers report shadowed definitions. Additive on-actions keep
   their source list without logging duplicate warnings. `md://` errors name
   the missing ID or explain why the indexed definition could not be read.

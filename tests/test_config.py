@@ -55,7 +55,7 @@ def test_bad_config_file_mod_root_is_labelled_as_the_config_file(tmp_path, monke
     bad = tmp_path / "not-a-mod"
     bad.mkdir()
     cfg = tmp_path / "config.toml"
-    cfg.write_text(f'mod_root = "{bad}"\n', encoding="utf-8")
+    cfg.write_text(f'mod_root = "{bad.as_posix()}"\n', encoding="utf-8")
     monkeypatch.setattr(config, "CONFIG_PATH", cfg)
     monkeypatch.delenv("MD_MOD_ROOT", raising=False)
     monkeypatch.chdir(tmp_path)

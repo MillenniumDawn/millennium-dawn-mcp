@@ -13,7 +13,7 @@ the language count. Other languages still resolve through an on-demand scan (see
 `LocalisationIndex._scan_lang`).
 
 Cache layout (sharded, one cache per language set: one JSON file per contributing
-.yml under <cache_dir>/v4/loc-<langs>.data/<name>-<digest>.json; manifest in
+.yml under <cache_dir>/v5/loc-<langs>.data/<name>-<digest>.json; manifest in
 loc-<langs>.manifest.json, e.g. `loc-en`, `loc-de_en`):
     {
         "relpath": "<relpath>",
@@ -44,7 +44,7 @@ from .base import (
 
 logger = logging.getLogger(__name__)
 
-# v4: localisation escape decoding changed, so persisted values must be rebuilt.
+# v5: use the filename language even when the header disagrees.
 LOC_CACHE_VERSION = 5
 LOC_SUBDIR = "localisation"
 

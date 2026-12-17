@@ -111,8 +111,8 @@ def _logging_transform(mod_root: Path, content: str, action: str, content_type: 
 
 def _logging_child_main() -> int:
     """Child entrypoint; upstream paths and output streams are virtualized."""
-    request = json.load(sys.stdin)
     try:
+        request = json.load(sys.stdin)
         with contextlib.redirect_stdout(io.StringIO()):
             txt, count = _logging_transform_virtual(
                 Path(request["mod_root"]),

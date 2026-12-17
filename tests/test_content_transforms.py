@@ -221,6 +221,15 @@ def test_logging_child_errors_surface(
         transforms._logging_transform(tmp_path, "text", "add", "focus")
 
 
+def test_logging_child_reports_invalid_input_as_json(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("{"))
+
+    assert transforms._logging_child_main() == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["ok"] is False
+    assert result["error"].startswith("JSONDecodeError:")
+
+
 def test_logging_child_protocol_success_and_upstream_stdout_capture(monkeypatch):
     request = json.dumps(
         {"mod_root": "/unused", "content": "source", "action": "add", "content_type": "focus"}

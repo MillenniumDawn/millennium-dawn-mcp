@@ -11,7 +11,6 @@ import pytest
 
 from md_mcp.analysis import focus_render
 from md_mcp.analysis.focus_render import (
-    EVALUATOR,
     _font,
     _label_lines,
     _label_room,
@@ -19,6 +18,7 @@ from md_mcp.analysis.focus_render import (
     _wrap,
     render_focus_tree,
 )
+from md_mcp.analysis.focus_scenario import EVALUATOR
 from md_mcp.indexes import FocusIndex, GfxIndex, LocalisationIndex
 from md_mcp.util.response import BUDGET_BYTES
 from tests.support.mod import git, init_repo, make_mod_root

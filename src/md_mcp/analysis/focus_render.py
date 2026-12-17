@@ -1001,7 +1001,7 @@ def _stem(tree_id: str, country: Optional[str], ref: Optional[str], args: dict) 
     base = re.sub(r"[^A-Za-z0-9_.-]+", "_", base)[:80]
     # `limit` pages error lists only, so it does not change the picture.
     drawn = {key: value for key, value in args.items() if key != "limit"}
-    digest = hashlib.sha1(json.dumps(drawn, sort_keys=True, default=str).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps(drawn, sort_keys=True, default=str).encode()).hexdigest()
     return f"{base}-{digest[:10]}"
 
 

@@ -72,7 +72,7 @@ def generate_missing_loc_tool(
         if record is None:
             unresolved.append(f"focus:{ident}")
             continue
-        candidates.setdefault(ident, ident.split("_", 1)[-1].replace("_", " ").title())
+        candidates.setdefault(ident, _focus_title(ident))
         candidates.setdefault(f"{ident}_desc", "TODO: focus description.")
 
     for ident in dict.fromkeys(event_ids or []):
@@ -210,7 +210,7 @@ def _generate_file_missing_loc(
     if "national_focus" in rel_parts:
         for rec in extract_focus_records(root, text):
             ident = rec["id"]
-            candidates.setdefault(ident, ident.rsplit("_", 1)[-1].replace("_", " ").title())
+            candidates.setdefault(ident, _focus_title(ident))
             candidates.setdefault(f"{ident}_desc", "TODO: focus description.")
     elif "events" in rel_parts:
         for rec in extract_event_records(root, text):
@@ -355,3 +355,8 @@ def _generate_file_missing_loc(
         bounded["returned"] = 0
         bounded["truncated"] = bool(bounded.get("total", 0))
     return enforce_budget(bounded, heavy_keys=("loc_yml_keys", "failures", "txt"))
+
+
+def _focus_title(focus_id: str) -> str:
+    """Placeholder title: the id without its tag prefix, in Title Case."""
+    return focus_id.split("_", 1)[-1].replace("_", " ").title()

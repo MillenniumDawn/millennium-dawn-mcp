@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import logging
+from pathlib import PurePosixPath, PureWindowsPath
+
+import pytest
 
 from md_mcp.indexes import OnActionIndex
 from md_mcp.indexes.definitions import (
@@ -54,11 +57,14 @@ def test_common_content_indexes_extract_named_blocks(tmp_path):
         ]
 
 
-def test_history_indexes_keep_country_and_template_identity(tmp_path):
+@pytest.mark.parametrize("path_type", [PurePosixPath, PureWindowsPath])
+def test_history_indexes_keep_country_and_template_identity(tmp_path, path_type):
     country = tmp_path / "TST - Testland.txt"
     country.write_text("capital = 1\n", encoding="utf-8")
-    result = parse_country_history_file(str(country), "history/countries/TST - Testland.txt")
+    country_rel = str(path_type("history/countries", country.name))
+    result = parse_country_history_file(str(country), country_rel)
     assert result.records is not None
+    assert result.records[0]["file"] == country_rel
     assert result.records[0]["tag"] == "TST"
     assert result.records[0]["id"] == "TST"
 
@@ -67,8 +73,10 @@ def test_history_indexes_keep_country_and_template_identity(tmp_path):
         'division_template = {\n name = "Infantry"\n}\nunits = { division = { name = "Army" } }',
         encoding="utf-8",
     )
-    result = parse_unit_history_file(str(units), "history/units/TST_2000.txt")
+    unit_rel = str(path_type("history/units", units.name))
+    result = parse_unit_history_file(str(units), unit_rel)
     assert result.records is not None
+    assert all(record["file"] == unit_rel for record in result.records)
     assert [(record["kind"], record["id"]) for record in result.records] == [
         ("division_template", "TST_2000:Infantry"),
         ("oob", "TST_2000"),

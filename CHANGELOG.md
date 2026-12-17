@@ -25,6 +25,9 @@
 - `rename_focus_ids` lists only the IDs that change and pages them with `limit`
   and `offset`, so large trees no longer push the file list out of the response.
   Issue #428.
+- On Windows, country history, order of battle and division template lookups
+  no longer include directory names in their IDs. Both history indexes rebuild
+  automatically on first use.
 - `find_references` and `list_country_content` return paths with `/` separators
   on Windows, just as they do on Linux and macOS. Issue #441.
 - `list_country_content` finds event files named like `05_china.txt` or

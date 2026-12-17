@@ -11,6 +11,8 @@
 
 ### Fixed
 
+- `render_focus_tree` no longer suggests shared roots from tags that only share a
+  prefix, such as `USA_` roots for `tag="US"`. Issue #432.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.

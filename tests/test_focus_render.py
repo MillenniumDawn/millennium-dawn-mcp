@@ -278,6 +278,13 @@ def test_shared_only_tag_points_at_importing_trees(mod: Path, tmp_path: Path) ->
     assert len(result["trees"]) == 1
 
 
+def test_shared_roots_need_the_tag_and_separator(mod: Path, tmp_path: Path) -> None:
+    result = _render(mod, tmp_path / "cache", tag="SH", format="html")
+
+    assert result["ok"] is False
+    assert "SHR_root" not in result.get("shared_roots", [])
+
+
 def test_shared_file_points_at_importing_trees(mod: Path, tmp_path: Path) -> None:
     result = _render(mod, tmp_path / "cache", file="common/national_focus/shr_shared.txt")
 

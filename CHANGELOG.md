@@ -11,14 +11,14 @@
 
 ### Fixed
 
-- Over-budget responses keep empty dict fields instead of dropping them and marking
-  them truncated, so `summarize_game_log` no longer reports an empty `economy`,
-  `inflation` or `focus_countries` as cut. Issue #437.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.
 - `standardize` pages long output with `offset=`, so whole focus trees and event
   files can be read instead of stopping at the first clipped page. Issue #427.
+- Over-budget responses keep empty dict fields instead of dropping them and marking
+  them truncated, so `summarize_game_log` no longer reports an empty `economy`,
+  `inflation` or `focus_countries` as cut. Issue #437.
 - `rename_focus_ids` lists only the IDs that change and pages them with `limit`
   and `offset`, so large trees no longer push the file list out of the response.
   Issue #428.

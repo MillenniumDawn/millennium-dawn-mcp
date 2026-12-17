@@ -47,6 +47,21 @@ def test_generate_missing_loc_omits_existing_keys_and_returns_complete_text(
     assert "TestnsNews.42.t:" in result["txt"]
 
 
+def test_focus_placeholder_title_matches_on_both_routes(fake_mod_root, cache_dir):
+    focus_file = fake_mod_root / "common" / "national_focus" / "titles.txt"
+    focus_file.write_text(
+        "focus_tree = {\n\tid = titles_tree\n\tfocus = { id = TST_idf_modernization }\n}\n",
+        encoding="utf-8",
+    )
+    tool = _tool(fake_mod_root, cache_dir)
+
+    by_id = tool(focus_ids=["TST_idf_modernization"])
+    by_file = tool(file="common/national_focus/titles.txt")
+
+    for result in (by_id, by_file):
+        assert 'TST_idf_modernization: "Idf Modernization"' in result["txt"]
+
+
 @pytest.mark.parametrize("target_root", ["vanilla", "mod", "submod"])
 def test_file_route_target_metadata_uses_mod_and_submod_only(
     fake_mod_root, cache_dir, tmp_path, target_root

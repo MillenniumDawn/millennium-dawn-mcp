@@ -11,6 +11,9 @@
 
 ### Fixed
 
+- `generate_missing_loc` gives the same placeholder focus title for `file=` as for
+  `focus_ids=`: the id without its tag, so `ISR_a_new_singapore` becomes
+  "A New Singapore" instead of "Singapore". Issue #433.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.

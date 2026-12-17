@@ -106,6 +106,12 @@ to `spawn` on Windows.
 | `TraitIndex` | `common/country_leader/`, `common/unit_leader/` | `id` | Country + unit leader traits. |
 | `ScriptedEffectIndex` | `common/scripted_effects/` | `id` | Scripted effect definitions. |
 | `ScriptedTriggerIndex` | `common/scripted_triggers/` | `id` | Scripted trigger definitions. |
+| `OnActionIndex` | `common/on_actions/` | `id` | Blocks inside `on_actions`. Multiple files can contribute to one action. |
+| `TechnologyIndex` | `common/technologies/` | `id` | Blocks inside `technologies`. |
+| `DynamicModifierIndex` | `common/dynamic_modifiers/` | `id` | Top-level dynamic modifiers. |
+| `ModifierDefinitionIndex` | `common/modifier_definitions/` | `id` | Top-level modifier definitions. |
+| `CountryHistoryIndex` | `history/countries/` | `tag` | Country tag from the filename. |
+| `UnitHistoryIndex` | `history/units/` | `id` | Shared by `oob` (file stem) and `division_template` (`stem:name`). |
 | `LocalisationIndex` | `localisation/**/*_l_<lang>.yml` | `(lang, key)` | Only the configured `loc_langs` (default English); see [Localisation languages](#localisation-languages). Sharded cache. |
 
 Each index is independent — they stat their own subdirs and don't coordinate.
@@ -125,6 +131,9 @@ via `HOI4_PATH` or `hoi4_path` in the config file.
 Each index has `cache_version: int`. Bump it when the on-disk schema changes
 (adding fields to the cached record, changing key semantics). Old `v<N>/`
 directories are simply ignored; users can blow them away manually.
+
+Event, scripted effect and scripted trigger caches use v4. Focus, idea,
+decision and localisation use v5. Gfx uses v6.
 
 Indexes backed by the Paradox parser also include a parser generation in the cache
 name, currently `-parser368`. This invalidates old parser-derived records and errors
@@ -215,8 +224,7 @@ backslash before `n` therefore resolves to the literal two-character sequence
 
 ## What the cache stores (and doesn't)
 
-For each record, the cache holds only what's needed for the **resolve →
-file/line** path:
+The focus cache stores only the fields needed to locate a focus:
 
 ```json
 { "id": "ISR_idf_modernization", "line": 42, "kind": "focus_tree" }
@@ -225,10 +233,9 @@ file/line** path:
 Heavy fields (`x`, `y`, `cost`, `prerequisites`, `mutually_exclusive`,
 `icon`, …) are **recomputed on demand** from source — they're only needed
 when the caller explicitly asks for them via `resolve_focus`. This keeps the
-cache file small enough to load and parse in <50 ms cold. The focus, event, idea,
-decision, scripted effect, scripted trigger, and gfx caches also persist per-file
-read and parse errors so callers can distinguish an incomplete index from a clean
-search; see [Parse errors](#parse-errors).
+cache file small enough to load and parse in <50 ms cold. The cache also
+records [per-file errors](#parse-errors) so callers can distinguish an
+incomplete index from a clean search.
 
 The trade-off: `resolve_focus` re-parses the focus's file on every call. In
 practice that's a few KB of paradox script and ~1 ms.
@@ -237,10 +244,9 @@ practice that's a few KB of paradox script and ~1 ms.
 
 A file that cannot be read or parsed contributes no records. Indexes that set
 `track_parse_errors = True` keep the reason instead of dropping it, and
-`parse_errors()` returns the sorted `[{file, error}]` list. The focus, event, idea,
-decision, scripted effect, scripted trigger, and gfx indexes track errors. Country
-tag, character, trait, and localisation indexes do not: their failed files are
-still dropped without a trace.
+`parse_errors()` returns the sorted `[{file, error}]` list. Seventeen indexes
+track errors. Only `CountryTagIndex`, `CharacterIndex`, `TraitIndex` and
+`LocalisationIndex` omit them.
 
 - **Messages**: `read failed: <reason>`, `parse failed: <reason>`, `file not found`
   (the file vanished between the directory walk and the parse), or `parser worker
@@ -257,18 +263,16 @@ still dropped without a trace.
   `counts[kind].incomplete`; the resolvers that read these indexes add `index_errors`
   to a not-found response. See [`tools.md`](./tools.md).
 
-Event, idea, decision, scripted effect, scripted trigger caches are v2 and the gfx
-cache is v3, because their payload gained `parse_errors`. None is sharded, so there
-are no per-file shards to migrate; the localisation index, the only sharded one,
-is unchanged.
-
 ## Adding a new index
 
-1. Inherit `GenericTxtIndex` in `src/md_mcp/indexes/<name>.py`.
+1. In `src/md_mcp/indexes/<name>.py`, inherit `ParsedTxtIndex` for Paradox
+   scripts so the cache includes the parser generation. Use `GenericTxtIndex`
+   for other formats.
 2. Set the class attributes: `cache_version`, `cache_name`, `primary_key`,
    and either `subdir`/`pattern` or `subdirs`/`patterns`.
-3. Define a **module-level** parser fn (so `ProcessPoolExecutor` can pickle it)
-   with signature `(abs_path: str, relpath: str) -> ParseResult`. Return
+3. Define a **module-level** function so `ProcessPoolExecutor` can pickle it:
+   `(abs_path: str, relpath: str, close_blocks_at_eof: bool = False) -> ParseResult`.
+   Pass `close_blocks_at_eof` through to `parse_string` for vanilla recovery. Return
    `ParseResult([...])` for records (`[]` for "no records found") and
    `ParseResult.failed("read" | "parse", exc)` for a failure, then set
    `track_parse_errors = True` on the index (see `event.py`). A parser that
@@ -277,15 +281,12 @@ is unchanged.
    the file and do its own cheap substring check up front (see `event.py`,
    `idea.py`, `gfx.py`) so files that obviously don't contain the record kind
    skip the full parse.
-4. Set `parser_fn = _your_parser_fn` on the class.
+4. Set `parser_fn = staticmethod(_your_parser_fn)` on the class.
 5. Add the class to `src/md_mcp/indexes/__init__.py`.
 6. Register it in `src/md_mcp/content_registry.py` with `index_class` and
    `index_attribute`. `server.py` builds one instance per attribute; pass it to
    the resolver and analysis tools there.
 7. Test: at least cold-build, warm-resolve, and one stale-invalidation case.
-
-Don't subclass `parse_one` — that hook was removed in favour of the
-module-level function so pickling works.
 
 ## Common operations
 

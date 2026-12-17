@@ -749,26 +749,24 @@ root also has is read from that root only. If a selected scan file cannot be rea
 a scan directory cannot be traversed, the tool returns `{ok: false, error, kind, file}`
 instead of incomplete counts.
 
-**`idea` and `scripted_loc`** port upstream `tools/analysis/find_idea_references.py` and
-`find_scripted_loc_references.py`: the same name extraction, search directories, and
-line rules, so results and per-name `count` match
-`find_idea_references.py <file> --show-all` and `find_scripted_loc_references.py <file>`.
+**`idea` and `scripted_loc`** use the mod checkout's finders in `tools/analysis/`:
+`find_idea_references.py` and `find_scripted_loc_references.py`. Each supplies its
+own name extractor and search directories. If a finder is missing or lacks the
+expected API, that kind falls back to a local port.
 
-- Idea names are the `name = {` lines at brace depth 2 (not tags like `ABC`, not
-  `modifier`, `limit`, and the other upstream skip words). A line counts when it holds
-  the name as a whole word and matches an idea keyword (`add_ideas`, `has_idea`,
-  `idea.*=`, `=\s*idea`, ...) or sits inside an `add_ideas = { ... }` style block.
-  Searched: `common/{events,decisions,national_focus,scripted_effects,on_actions,focuses,country_leader,ideas}`,
-  `history/countries`, `events`.
+- The current idea finder searches every `.txt` under `common`, `events` and
+  `history`, including scripted triggers, scripted GUIs and characters. It takes
+  names from `name = {` lines at brace depth 2, excluding tags like `ABC` and
+  keywords like `modifier` and `limit`. A whole name counts in an idea command
+  such as `has_idea = X` or inside a block such as `add_ideas = { ... }`.
+  `remove_ideas = tribute_idea_[THISTAG]` matches every name starting with
+  `tribute_idea_`. The finder removes names before testing for idea keywords,
+  so `foo_idea = {` alone does not count as a reference to itself.
 - Scripted loc names are the `name = X` lines. A whole-word `X` counts anywhere in
   `.txt/.gui/.gfx/.yml` under `interface`, `events`, `common/{decisions,national_focus,scripted_effects,on_actions,focuses,scripted_guis}`,
   and `gfx/interface`. Under `localisation` (every language) only `[X]` in a `.yml` counts.
   The `name = X` line of the analysed file is skipped when that file is itself scanned.
-- Upstream's quirks are kept because they err toward "referenced": a commented reference
-  counts, and an idea definition line such as `foo_idea = {` matches `idea.*=` and
-  counts as a reference to itself.
-- Upstream's idea search omits `common/scripted_triggers`, `common/scripted_guis`, and
-  `common/characters`, so an idea used only there is reported unreferenced.
+- Both finders can count references in comments.
 
 **`scripted_effect` and `scripted_trigger`** have no upstream finder. Names come from the
 scripted effect or trigger index for `file`; a file the index failed to parse is an

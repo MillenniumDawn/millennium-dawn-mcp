@@ -999,7 +999,9 @@ def _measure(pil: Any) -> Callable[[str], float]:
 def _stem(tree_id: str, country: Optional[str], ref: Optional[str], args: dict) -> str:
     base = f"{tree_id}-{country or 'none'}-{ref or 'worktree'}"
     base = re.sub(r"[^A-Za-z0-9_.-]+", "_", base)[:80]
-    digest = hashlib.sha1(json.dumps(args, sort_keys=True, default=str).encode()).hexdigest()
+    # `limit` pages error lists only, so it does not change the picture.
+    drawn = {key: value for key, value in args.items() if key != "limit"}
+    digest = hashlib.sha256(json.dumps(drawn, sort_keys=True, default=str).encode()).hexdigest()
     return f"{base}-{digest[:10]}"
 
 

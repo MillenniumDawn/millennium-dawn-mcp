@@ -11,7 +11,6 @@ import pytest
 
 from md_mcp.analysis import focus_render
 from md_mcp.analysis.focus_render import (
-    EVALUATOR,
     _font,
     _label_lines,
     _label_room,
@@ -19,6 +18,7 @@ from md_mcp.analysis.focus_render import (
     _wrap,
     render_focus_tree,
 )
+from md_mcp.analysis.focus_scenario import EVALUATOR
 from md_mcp.indexes import FocusIndex, GfxIndex, LocalisationIndex
 from md_mcp.util.response import BUDGET_BYTES
 from tests.support.mod import git, init_repo, make_mod_root
@@ -235,6 +235,16 @@ def test_region_crop_limits_the_rendered_focuses(mod: Path, tmp_path: Path) -> N
 
     assert result["region"] == {"min_x": 2, "min_y": 0, "max_x": 6, "max_y": 1}
     assert result["focuses"]["rendered"] == 3
+
+
+def test_limit_does_not_change_the_output_name(mod: Path, tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+
+    first = _render(mod, cache, tag="RND", format="html", limit=1)
+    second = _render(mod, cache, tag="RND", format="html", limit=50)
+
+    assert first["outputs"]["html"] == second["outputs"]["html"]
+    assert len(list((cache / "renders").glob("*.html"))) == 1
 
 
 def test_ref_renders_a_committed_revision(mod: Path, tmp_path: Path) -> None:

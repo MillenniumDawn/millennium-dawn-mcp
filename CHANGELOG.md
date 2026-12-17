@@ -35,6 +35,8 @@
   keep the part of a large page that fits the response budget. Dropped lists no
   longer count as returned. A long first snippet no longer stalls pagination.
   `check_refs(counts_only=True)` reports zero returned detail rows.
+- `render_focus_tree` reuses one output file for the same render whatever `limit`
+  is, since `limit` only pages error lists. Issue #440.
 - `validate` keeps the first complete issues that fit the response budget and
   reports `truncated: true` when it omits details.
 - `parse_string` accepts a leading BOM without shifting source offsets.

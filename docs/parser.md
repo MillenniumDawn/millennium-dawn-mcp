@@ -197,12 +197,18 @@ must not have a BOM and `.yml` localisation files must have one.
 
 - `extract_focus_records(root, source=None)` →
   `[{id, line, kind, x, y, cost, icon, prerequisites, mutually_exclusive,
-  relative_position_id}]`
+  relative_position_id, ai_will_do}]`
 - `extract_event_records(root, source=None)` →
   `[{id, line, kind, namespace, file_namespaces}]`
-- `extract_decision_records(root)` → `[{id, line, category}]`
-- `extract_idea_records(root)` → `[{id, line, category, slot}]`
-- `extract_sprite_records(root)` → `[{name, kind, texturefile, line}]`
+- `extract_decision_records(root, source=None)` → `[{id, line, category, parsed}]`
+- `extract_idea_records(root, source=None)` → `[{id, line, category, slot}]`
+- `extract_sprite_records(root, source=None)` → `[{name, kind, texturefile, line, parent}]`
+
+Pass the text used to parse `root` as `source` for 1-based line numbers.
+Without it, `line` is `None`. A decision's `parsed` field summarizes cost,
+timing, gates and whether `ai_will_do` is present. With `source`, it also
+includes short excerpts of script blocks. A sprite's `parent` names its
+containing block, such as `spriteTypes`.
 
 These centralise the AST walks so resolvers / analysis / generators share
 one source of truth on field semantics. Add new shapes here rather than

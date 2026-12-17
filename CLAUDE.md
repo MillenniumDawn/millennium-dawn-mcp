@@ -30,13 +30,14 @@ It is a **sibling** of `Millennium-Dawn/`, `MD-VSCode-Utility-Tool/`, and
 
 ## Repo layout
 
-```
+```text
 src/md_mcp/
 ├── server.py     MCPServer instance + tool/resource registration + CLI
 ├── config.py     Settings dataclass; mod-root / vanilla / cache discovery
 ├── resources.py  md:// resource handlers (raw text)
+├── content_registry.py  Register content types and their indexes here
 ├── paradox/      Ported HOI4 parser, typed projections, parsed-AST cache
-├── indexes/      Two-tier cache (in-process + persistent JSON), one module per kind
+├── indexes/      Two-tier cache (in-process + persistent JSON)
 ├── validators/   Runs Millennium-Dawn validate_*.py modules; issue attribution
 ├── generators/   Pure-string generators (focus/event/decision/idea/gfx/loc)
 ├── analysis/     Queries: focus graph and layout, refs, manifest, diff, issue delta

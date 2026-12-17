@@ -305,6 +305,25 @@ def test_bom_from_content_reported_and_stripped(tmp_path):
     assert out["txt"] == "K:value\n"
 
 
+def test_unreadable_path_returns_an_error(tmp_path, monkeypatch):
+    _plant_upstream(tmp_path)
+    f = tmp_path / "common" / "national_focus" / "x.txt"
+    f.parent.mkdir(parents=True)
+    f.write_bytes(b"a XX b\n")
+
+    def unreadable(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(type(f), "read_bytes", unreadable)
+
+    out = fix_lint_tool(tmp_path, fixer="styling", path="common/national_focus/x.txt")
+
+    assert out == {
+        "ok": False,
+        "error": "Could not read common/national_focus/x.txt: Permission denied",
+    }
+
+
 def test_invalid_utf8_rejected(tmp_path):
     _plant_upstream(tmp_path)
     f = tmp_path / "bad.txt"

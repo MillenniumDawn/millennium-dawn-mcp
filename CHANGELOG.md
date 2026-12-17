@@ -11,6 +11,8 @@
 
 ### Fixed
 
+- `fix_lint(path=...)` returns `{ok: false, error}` when the file cannot be read,
+  instead of failing the call. Issue #435.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.

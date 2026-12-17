@@ -8,7 +8,7 @@ from typing import Optional
 
 from ..analysis.focus_scenario import check_completed, check_country, check_date
 from ..util.pathing import PathAccessError, roots_for, validate_user_path
-from ..util.process import run_in_group
+from ..util.process import package_env, run_in_group
 from ..util.response import bounded_text, coerce_int, enforce_budget, fit_prefix
 
 _FOCUS_OVERLAP_TIMEOUT = 120
@@ -28,6 +28,7 @@ def _run_shim(mod_root: Path, operation: str, payload: dict, *, timeout: int) ->
             [sys.executable, str(_SHIM), operation, str(mod_root), json.dumps(payload)],
             timeout=timeout,
             text=True,
+            env=package_env(),
         )
     except subprocess.TimeoutExpired as exc:
         return {"ok": False, "error": f"{operation} timed out after {timeout}s: {exc}"}

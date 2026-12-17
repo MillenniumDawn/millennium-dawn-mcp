@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -259,6 +260,8 @@ def test_shim_runs_in_a_process_group_with_timeout_and_json(monkeypatch, tmp_pat
     ]
     assert observed["timeout"] == upstream_analysis._GDP_TIMEOUT
     assert observed["text"] is True
+    source_root = str(Path(upstream_analysis.__file__).resolve().parents[2])
+    assert observed["env"]["PYTHONPATH"].split(os.pathsep)[0] == source_root
 
 
 def test_tick_audit_enforces_budget(monkeypatch, tmp_path):
@@ -1164,6 +1167,7 @@ def test_game_log_summary_requires_absolute_path_and_paginates_lists(tmp_path):
     script.write_text(
         """
 import json
+import os
 from collections import Counter
 def parse(path, since=None, until=None):
     return {"stats": {"parsed": 2}, "activity": Counter({"Brazil": 3}), "decisions": {}}
@@ -1404,6 +1408,7 @@ def test_game_log_summary_bounds_large_economy_and_inflation_maps(tmp_path):
     script.write_text(
         """
 import json
+import os
 def parse(path, since=None, until=None):
     return {"stats": {"parsed": 1}}
 def parse_date_arg(value):

@@ -5,13 +5,12 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import os
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
-from ..util.process import run_in_group
+from ..util.process import package_env, run_in_group
 from ..util.response import bounded_text, enforce_budget
 from ..util.upstream_modules import UpstreamModules
 
@@ -77,11 +76,7 @@ def transform_tool(
 
 def _logging_transform(mod_root: Path, content: str, action: str, content_type: str):
     """Run upstream logging code in a child with virtual file hooks."""
-    source_root = str(Path(__file__).resolve().parents[2])
-    env = os.environ.copy()
-    env["PYTHONPATH"] = os.pathsep.join(
-        value for value in (source_root, env.get("PYTHONPATH", "")) if value
-    )
+    env = package_env()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     code = (
         "from md_mcp.tools.content_transforms import _logging_child_main; "

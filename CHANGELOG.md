@@ -45,6 +45,8 @@
 - `check_encoding` and `lint` report missing files and fail if none exist.
   `focus_layout` and `check_refs` count only files they parsed and report an
   error if they could not parse any of the requested files.
+- `fix_lint(path=...)` returns `{ok: false, error}` when the file cannot be read,
+  instead of failing the call. Issue #435.
 - `find_references` and `check_refs` recognize character recruitment, retirement,
   promotion, `is_character`, leader trait effects and trait lists. Idea searches
   find both sides of `swap_ideas`.

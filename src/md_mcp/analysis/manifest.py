@@ -216,17 +216,18 @@ def _events(
         rec = event_index.resolve(eid)
         if rec is None:
             continue
-        file = rec["file"]
-        stem = Path(file).stem
+        file = Path(rec["file"])
+        stem = file.stem
         if (
             stem.upper() == tag_upper
             or stem.upper().startswith(prefix)
             or (country_name and country_name.fullmatch(stem.casefold()))
         ):
             events.append(eid)
-            if file not in seen_files:
-                files.append(file)
-                seen_files.add(file)
+            rel = file.as_posix()
+            if rel not in seen_files:
+                files.append(rel)
+                seen_files.add(rel)
     return events, files
 
 
@@ -254,7 +255,7 @@ def _loc_files(loc_index: Optional[LocalisationIndex], tag_upper: str) -> list[s
         for p in d.rglob("*.yml"):
             if not p.is_file() or not has_lang_suffix(p):
                 continue
-            rel = str(p.relative_to(root))
+            rel = p.relative_to(root).as_posix()
             if rel not in out and pattern.search(rel):
                 out.add(rel)
     return sorted(out)
@@ -277,7 +278,7 @@ def _indexed_country_records(index, tag_upper: str) -> tuple[list[str], list[str
         if rec is None:
             continue
         ids.append(str(key))
-        files.add(str(rec["file"]))
+        files.add(Path(rec["file"]).as_posix())
     return sorted(set(ids)), sorted(files)
 
 
@@ -296,7 +297,7 @@ def _tagged_definitions(index, tag_upper: str) -> tuple[list[str], list[str]]:
             or tagged.match(Path(record["file"]).stem)
         ):
             ids.append(key)
-            files.add(record["file"])
+            files.add(Path(record["file"]).as_posix())
     return ids, sorted(files)
 
 
@@ -324,7 +325,7 @@ def _scan_files(
         for p in d.rglob("*.txt"):
             if not p.is_file():
                 continue
-            rel = str(p.relative_to(root))
+            rel = p.relative_to(root).as_posix()
             if rel in seen:
                 continue
             stem = p.stem.upper()

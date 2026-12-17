@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import cast
 
 import pytest
@@ -21,6 +20,7 @@ from md_mcp.indexes import (
     FocusIndex,
     IdeaIndex,
     LocalisationIndex,
+    MioIndex,
     ScriptedEffectIndex,
     ScriptedTriggerIndex,
     TraitIndex,
@@ -248,6 +248,24 @@ def test_manifest_includes_definition_categories(fake_mod_root, cache_dir):
     assert result["traits"] == ["TST_test_trait"]
 
 
+def test_manifest_counts_scanned_and_indexed_mio_file_once(fake_mod_root, cache_dir):
+    rel = "common/military_industrial_organization/organizations/MD_TST_organizations.txt"
+    path = fake_mod_root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("local_org = { }\n", encoding="utf-8")
+
+    result = list_country_content(
+        "TST",
+        fake_mod_root,
+        registry_indexes={"mio_index": MioIndex(fake_mod_root, cache_dir)},
+        include=["mios", "mio_files"],
+    )
+
+    assert result["mios"] == ["local_org"]
+    assert result["mio_files"] == [rel]
+    assert result["counts"]["mio_files"] == 1
+
+
 def test_manifest_loc_files_cover_every_language(tmp_path):
     root = make_mod_root(tmp_path / "Mod")
     write_loc(root, "localisation/english/MD_focus_USA_l_english.yml", "l_english", "K", "v")
@@ -257,14 +275,12 @@ def test_manifest_loc_files_cover_every_language(tmp_path):
     write_loc(root, "localisation/english/MD_focus_USA_I_english.yml", "l_english", "K", "v")
     index = LocalisationIndex(root, tmp_path / "cache", None, langs=("en",))
 
-    files = _loc_files(index, "USA")
+    result = list_country_content("USA", root, loc_index=index, include=["loc_files"])
 
-    assert files == sorted(
-        [
-            str(Path("localisation/english/MD_focus_USA_l_english.yml")),
-            str(Path("localisation/german/MD_focus_USA_l_german.yml")),
-        ]
-    )
+    assert result["loc_files"] == [
+        "localisation/english/MD_focus_USA_l_english.yml",
+        "localisation/german/MD_focus_USA_l_german.yml",
+    ]
     assert _loc_files(None, "USA") == []
 
 
@@ -275,12 +291,10 @@ def test_manifest_loc_files_include_vanilla_root(tmp_path):
     write_loc(vanilla, "localisation/english/USA_l_english.yml", "l_english", "K", "v")
     index = LocalisationIndex(root, tmp_path / "cache", vanilla, langs=("en",))
 
-    assert _loc_files(index, "USA") == sorted(
-        [
-            str(Path("localisation/english/MD_focus_USA_l_english.yml")),
-            str(Path("localisation/english/USA_l_english.yml")),
-        ]
-    )
+    assert _loc_files(index, "USA") == [
+        "localisation/english/MD_focus_USA_l_english.yml",
+        "localisation/english/USA_l_english.yml",
+    ]
 
 
 def test_manifest_loc_files_skip_a_root_without_localisation(tmp_path):
@@ -290,7 +304,7 @@ def test_manifest_loc_files_skip_a_root_without_localisation(tmp_path):
     write_loc(root, "localisation/english/USA_l_english.yml", "l_english", "K", "v")
     index = LocalisationIndex(root, tmp_path / "cache", vanilla, langs=("en",))
 
-    assert _loc_files(index, "USA") == [str(Path("localisation/english/USA_l_english.yml"))]
+    assert _loc_files(index, "USA") == ["localisation/english/USA_l_english.yml"]
 
 
 def test_history_files_are_empty_for_a_tag_the_index_does_not_know(fake_mod_root, cache_dir):
@@ -343,7 +357,7 @@ def test_manifest_matches_numbered_and_suffixed_country_event_files(
         include=["events", "event_files"],
     )
 
-    assert str(path.relative_to(fake_mod_root)) in result["event_files"]
+    assert f"events/{event_file}" in result["event_files"]
     assert "tl.1" in result["events"]
 
 

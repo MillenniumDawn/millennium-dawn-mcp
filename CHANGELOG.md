@@ -11,8 +11,6 @@
 
 ### Fixed
 
-- `render_focus_tree` no longer suggests shared roots from tags that only share a
-  prefix, such as `USA_` roots for `tag="US"`. Issue #432.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.
@@ -25,6 +23,8 @@
   `Israel_events.txt`. Issue #429.
 - File-scoped localisation checks no longer report orphaned tooltips when a
   script outside the scope references them.
+- `render_focus_tree` no longer suggests shared roots from tags that only share a
+  prefix, such as `USA_` roots for `tag="US"`. Issue #432.
 - `focus_graph`, `focus_layout` positions, `find_references` and `lookup_docs`
   keep the part of a large page that fits the response budget. Dropped lists no
   longer count as returned. A long first snippet no longer stalls pagination.

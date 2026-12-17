@@ -406,31 +406,32 @@ def parse_files(
     True only for files under `vanilla_root`, the game's reference install that ships
     unclosed blocks (see docs/parser.md). Mod files keep strict diagnostics.
 
-    Results stay aligned with `relpaths`. On the serial path, a file that resolves
-    under no root yields `missing`; pooled parsers retain their existing handling.
+    Results stay aligned with `relpaths`. A file that resolves under no root yields
+    `missing` on both paths.
     """
+    results: list[Any] = [missing] * len(relpaths)
+    positions: list[int] = []
     jobs: list[tuple[str, str, bool]] = []
-    for rp in relpaths:
+    for i, rp in enumerate(relpaths):
         base = resolve_root(roots, rp)
-        if base is None:
-            jobs.append(("", rp, False))
-        else:
+        if base is not None:
+            positions.append(i)
             jobs.append((str(base / rp), rp, vanilla_root is not None and base == vanilla_root))
 
     if os.environ.get("MD_MCP_SERIAL_PARSE") == "1" or len(jobs) < 4:
-        return [
-            parser_fn(abs_path, rp, close_blocks) if abs_path else missing
-            for abs_path, rp, close_blocks in jobs
-        ]
-
-    # Use fork on macOS/Linux where it's available — vastly cheaper startup than
-    # spawn, which re-imports the package per worker (multi-second on cold start).
-    ctx = _safe_process_context()
-    workers = min(_default_workers(), len(jobs))
-    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
-        return list(
-            pool.map(_parser_dispatch, [(parser_fn, *job) for job in jobs], chunksize=chunksize)
-        )
+        parsed = [parser_fn(*job) for job in jobs]
+    else:
+        # Use fork on macOS/Linux where it's available — vastly cheaper startup than
+        # spawn, which re-imports the package per worker (multi-second on cold start).
+        ctx = _safe_process_context()
+        workers = min(_default_workers(), len(jobs))
+        with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+            parsed = list(
+                pool.map(_parser_dispatch, [(parser_fn, *job) for job in jobs], chunksize=chunksize)
+            )
+    for i, result in zip(positions, parsed, strict=True):
+        results[i] = result
+    return results
 
 
 class GenericTxtIndex:

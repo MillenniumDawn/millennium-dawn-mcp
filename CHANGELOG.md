@@ -39,6 +39,8 @@
   is, since `limit` only pages error lists. Issue #440.
 - `validate` keeps the first complete issues that fit the response budget and
   reports `truncated: true` when it omits details.
+- `md-mcp build-index` reports a file that vanished before parsing as `file not
+  found`, as the server does, instead of `parser worker failed`. Issue #436.
 - `parse_string` accepts a leading BOM without shifting source offsets.
 - `check_encoding(files=...)` checks a file once when the list names it more than
   once, for example as `common/a.txt` and `./common/a.txt`. Issue #434.

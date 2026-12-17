@@ -9,6 +9,7 @@ from .content import (
     OnActionIndex,
     OobIndex,
     TechnologyIndex,
+    UnitHistoryIndex,
 )
 from .country_tag import CountryTagIndex
 from .decision import DecisionCategoryIndex, DecisionIndex
@@ -47,5 +48,6 @@ __all__ = [
     "ScriptedTriggerIndex",
     "TechnologyIndex",
     "TraitIndex",
+    "UnitHistoryIndex",
     "file_signature",
 ]

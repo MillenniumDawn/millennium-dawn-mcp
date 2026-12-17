@@ -7,7 +7,7 @@ import logging
 from ..paradox import parse_string
 from ..paradox.schema import EVENT_KINDS, extract_event_records
 from ..util.encoding import read_text
-from .base import FILE_NOT_FOUND, ParsedTxtIndex, ParseResult
+from .base import ParsedTxtIndex, ParseResult
 
 logger = logging.getLogger(__name__)
 
@@ -40,5 +40,4 @@ class EventIndex(ParsedTxtIndex):
     cache_name = "event"
     subdir = "events"
     parser_fn = staticmethod(_parse_event_file)
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True

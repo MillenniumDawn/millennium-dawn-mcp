@@ -221,7 +221,7 @@ def fix_lint_tool(
     if fixer == "cleanup_or":
         return _fix_cleanup_or(result, modules["cleanup_or"], text, norm_path, mod_root)
     if fixer == "changelog":
-        fixed = "".join(_load_changelog_core(mod_root).order_lines(text.splitlines(keepends=True)))
+        fixed = "".join(modules["check_changelog"].order_lines(text.splitlines(keepends=True)))
         return _finish(result, text, fixed, int(fixed != text), {}, [])
     if fixer == "styling":
         fixed, fixes, summary, warnings = _fix_styling(modules, text)

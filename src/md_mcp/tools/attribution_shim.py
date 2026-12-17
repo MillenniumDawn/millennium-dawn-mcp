@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 MAX_INPUT_BYTES = 1_000_000
-MAX_OUTPUT_BYTES = 90_000
 MAX_PAGE_SIZE = 100
 SUPPORTED_RULES = {"ai-trailer", "ai-header", "ai-footer"}
 
@@ -96,7 +95,8 @@ def analyze(root: Path, payload: Any) -> dict:
 
     rule_counts = dict(sorted(Counter(row["rule"] for row in rows).items()))
     selected = rows[offset : offset + limit]
-    result = {
+    # At most MAX_PAGE_SIZE rows of a known rule and an int line: a few KB.
+    return {
         "ok": True,
         "report_only": True,
         "scope": "explicit labels in supplied text; no authorship inference or enforcement",
@@ -110,25 +110,6 @@ def analyze(root: Path, payload: Any) -> dict:
             "Results are informational and do not enforce policy or change files.",
         ],
     }
-    if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > MAX_OUTPUT_BYTES:
-        # Findings are compact, but unknown upstream rule strings still need a
-        # hard, truthful last-line output cap.
-        while (
-            selected
-            and len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > MAX_OUTPUT_BYTES
-        ):
-            selected.pop()
-            result["findings_returned"] = len(selected)
-            result["findings_truncated"] = True
-        if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > MAX_OUTPUT_BYTES:
-            return {
-                "ok": False,
-                "error": "attribution summary exceeded output byte budget",
-                "findings_total": len(rows),
-                "findings_returned": 0,
-                "findings_truncated": True,
-            }
-    return result
 
 
 def main() -> int:

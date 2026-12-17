@@ -31,15 +31,14 @@ from .indexes import (
     ScriptedTriggerIndex,
     TechnologyIndex,
     TraitIndex,
+    UnitHistoryIndex,
 )
-from .indexes.content import UnitHistoryIndex
 from .paradox.schema import EVENT_KINDS
 
 
 @dataclass(frozen=True)
 class ContentType:
     name: str
-    index_name: str | None = None
     path_prefixes: tuple[str, ...] = ()
     index_attribute: str | None = None
     manifest_categories: tuple[str, ...] = ()
@@ -64,7 +63,6 @@ class ContentType:
 CONTENT_TYPES: tuple[ContentType, ...] = (
     ContentType(
         "focus",
-        "FocusIndex",
         ("common/national_focus/",),
         "focus_index",
         ("focuses",),
@@ -82,7 +80,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "event",
-        "EventIndex",
         ("events/",),
         "event_index",
         ("events", "event_files"),
@@ -96,14 +93,12 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "decision_category",
-        "DecisionCategoryIndex",
         ("common/decisions/categories/",),
         "decision_category_index",
         index_class=DecisionCategoryIndex,
     ),
     ContentType(
         "decision",
-        "DecisionIndex",
         ("common/decisions/",),
         "decision_index",
         ("decisions",),
@@ -117,7 +112,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "idea",
-        "IdeaIndex",
         ("common/ideas/",),
         "idea_index",
         ("ideas",),
@@ -131,7 +125,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "loc",
-        "LocalisationIndex",
         ("localisation/",),
         "loc_index",
         ("loc_files",),
@@ -145,7 +138,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "gfx",
-        "GfxIndex",
         ("interface/",),
         "gfx_index",
         index_class=GfxIndex,
@@ -154,7 +146,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "country_tag",
-        "CountryTagIndex",
         index_attribute="country_tag_index",
         manifest_categories=("country_tags",),
         index_class=CountryTagIndex,
@@ -165,7 +156,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "character",
-        "CharacterIndex",
         index_attribute="character_index",
         manifest_categories=("characters", "character_files"),
         index_class=CharacterIndex,
@@ -176,7 +166,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "trait",
-        "TraitIndex",
         index_attribute="trait_index",
         manifest_categories=("traits", "trait_files"),
         index_class=TraitIndex,
@@ -187,7 +176,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "scripted_effect",
-        "ScriptedEffectIndex",
         index_attribute="scripted_effect_index",
         manifest_categories=("scripted_effects", "scripted_effect_files"),
         index_class=ScriptedEffectIndex,
@@ -200,7 +188,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "scripted_trigger",
-        "ScriptedTriggerIndex",
         index_attribute="scripted_trigger_index",
         manifest_categories=("scripted_triggers", "scripted_trigger_files"),
         index_class=ScriptedTriggerIndex,
@@ -213,14 +200,12 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "on_action",
-        "OnActionIndex",
         ("common/on_actions/",),
         "on_action_index",
         index_class=OnActionIndex,
     ),
     ContentType(
         "technology",
-        "TechnologyIndex",
         ("common/technologies/",),
         "technology_index",
         index_class=TechnologyIndex,
@@ -228,7 +213,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "dynamic_modifier",
-        "DynamicModifierIndex",
         ("common/dynamic_modifiers/",),
         "dynamic_modifier_index",
         index_class=DynamicModifierIndex,
@@ -236,27 +220,23 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "modifier_definition",
-        "ModifierDefinitionIndex",
         ("common/modifier_definitions/",),
         "modifier_definition_index",
         index_class=ModifierDefinitionIndex,
     ),
     ContentType(
         "country_history",
-        "CountryHistoryIndex",
         index_attribute="country_history_index",
         index_class=CountryHistoryIndex,
     ),
     ContentType(
         "oob",
-        "OobIndex",
         index_attribute="unit_history_index",
         index_class=UnitHistoryIndex,
         audit_resolver=True,
     ),
     ContentType(
         "division_template",
-        "DivisionTemplateIndex",
         index_attribute="unit_history_index",
         index_class=UnitHistoryIndex,
         audit_resolver=True,
@@ -264,7 +244,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "mio",
-        "MioIndex",
         ("common/military_industrial_organization/",),
         "mio_index",
         ("mios", "mio_files"),
@@ -275,7 +254,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "ai_strategy",
-        "AiStrategyIndex",
         ("common/ai_strategy/",),
         "ai_strategy_index",
         ("ai_strategies", "ai_strategy_files"),
@@ -286,7 +264,6 @@ CONTENT_TYPES: tuple[ContentType, ...] = (
     ),
     ContentType(
         "scripted_gui",
-        "ScriptedGuiIndex",
         ("common/scripted_guis/",),
         "scripted_gui_index",
         ("scripted_guis", "scripted_gui_files"),
@@ -510,8 +487,6 @@ _REFERENCE_PATTERN_BUILDERS = {
     "scripted_effect": _named_definition_pattern,
     "scripted_trigger": _named_definition_pattern,
 }
-
-KIND_ALIASES = REFERENCE_KIND_ALIASES
 
 
 # Directories to scan per reference kind. Keep the set small to minimise false positives.
@@ -762,7 +737,12 @@ def build_registry_views(content_types: tuple[ContentType, ...]) -> dict[str, An
 
     return {
         "by_name": {item.name: item for item in content_types},
-        "index_types": tuple(item for item in content_types if item.index_class is not None),
+        # oob and division_template share one index, built once.
+        "index_classes": {
+            item.index_attribute: item.index_class
+            for item in content_types
+            if item.index_class is not None and item.index_attribute is not None
+        },
         "reference_patterns": {
             item.name: item.reference_pattern
             for item in content_types
@@ -793,12 +773,6 @@ def build_registry_views(content_types: tuple[ContentType, ...]) -> dict[str, An
             for item in content_types
             if item.audit_resolver and item.index_attribute is not None
         },
-        "audit_resolver_fields": {
-            item.name: item.audit_resolver_field
-            for item in content_types
-            if item.audit_resolver and item.audit_resolver_field is not None
-        },
-        "audit_symbol_kinds": tuple(item.name for item in content_types if item.audit_symbol_nodes),
         "audit_default_kinds": tuple(
             item.name
             for item in sorted(content_types, key=lambda content: content.audit_default_order)
@@ -812,15 +786,10 @@ def build_registry_views(content_types: tuple[ContentType, ...]) -> dict[str, An
 CONTENT_TYPES = prepare_content_types(CONTENT_TYPES)
 _VIEWS = build_registry_views(CONTENT_TYPES)
 CONTENT_BY_NAME = _VIEWS["by_name"]
-INDEX_TYPES = _VIEWS["index_types"]
-INDEX_TYPE_BY_NAME = {item.index_name: item for item in INDEX_TYPES}
+INDEX_CLASSES = _VIEWS["index_classes"]
 REFERENCE_PATTERNS = _VIEWS["reference_patterns"]
 REFERENCE_SCAN_DIRS = _VIEWS["reference_scan_dirs"]
 REFERENCE_EXTENSIONS = _VIEWS["reference_extensions"]
 MANIFEST_CATEGORIES = _VIEWS["manifest_categories"]
 ENCODING_TEXT_DIRS = _VIEWS["encoding_text_dirs"]
 ENCODING_YML_DIRS = _VIEWS["encoding_yml_dirs"]
-AUDIT_RESOLVER_INDEX_ATTRS = _VIEWS["audit_resolvers"]
-AUDIT_SYMBOL_REFERENCE_KINDS = _VIEWS["audit_symbol_kinds"]
-AUDIT_DEFAULT_KINDS = _VIEWS["audit_default_kinds"]
-AUDIT_NOT_CHECKED = _VIEWS["not_checked"]

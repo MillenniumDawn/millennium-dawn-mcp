@@ -10,7 +10,7 @@ from ..paradox import parse_string
 from ..paradox.nodes import Node
 from ..paradox.schema import extract_decision_records, summarize_fields
 from ..util.encoding import read_text
-from .base import FILE_NOT_FOUND, ParsedTxtIndex, ParseResult
+from .base import ParsedTxtIndex, ParseResult
 from .definitions import parse_named_blocks_file
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,6 @@ class DecisionIndex(ParsedTxtIndex):
     cache_name = "decision"
     subdir = "common/decisions"
     parser_fn = staticmethod(_parse_decision_file)
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True
     tag_indexed = True
 
@@ -60,5 +59,4 @@ class DecisionCategoryIndex(ParsedTxtIndex):
     parser_fn = staticmethod(
         partial(parse_named_blocks_file, kind="decision_category", project=_category_fields)
     )
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True

@@ -35,6 +35,7 @@ from ..util.process import run_in_group
 from ..util.response import MAX_TEXT_BYTES, clip_utf8, enforce_budget, fit_prefix
 from ..validators import (
     IMPLICIT_RUN_ALL_EXCLUDED,
+    SEVERITY_RANK,
     SLOW_VALIDATORS,
     ValidatorRunner,
     count_severities,
@@ -789,12 +790,11 @@ def lint_tool(
     severity_counts = count_severities(all_issues)
     for severity, omitted in omitted_by_severity.items():
         severity_counts[severity] = severity_counts.get(severity, 0) + omitted
-    severity_order = {"info": 0, "warning": 1, "error": 2}
-    severity_floor = severity_order.get(severity_min, 0)
+    severity_floor = SEVERITY_RANK.get(severity_min, 0)
     complete_total_after_filter = sum(
         count
         for severity, count in severity_counts.items()
-        if severity_order.get(severity, 0) >= severity_floor
+        if SEVERITY_RANK.get(severity, 0) >= severity_floor
     )
     truncated = truncated or complete_total_after_filter > len(issues_capped)
 

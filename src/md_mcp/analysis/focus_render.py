@@ -186,7 +186,9 @@ def render_focus_tree(
         candidates = list(focus_index.files_for_tag(tag))
     else:
         assert tree is not None
-        candidates = _files_mentioning(tree, mod_root, vanilla_path, submod_root, r"\bid\s*=\s*")
+        candidates = _files_mentioning_any(
+            [tree], mod_root, vanilla_path, submod_root, r"\bid\s*=\s*"
+        )
     if not candidates:
         if tag and not tree:
             roots = _shared_roots_for_tag(
@@ -267,7 +269,7 @@ def render_focus_tree(
         date=args["date"],
     )
     texts = {relpath: text for relpath, _root, text in sources}
-    applied: list[dict] = []
+    applied = 0
     unevaluated: list[dict] = []
     by_id: dict[str, list[dict]] = defaultdict(list)
     for focus in chosen["focuses"]:
@@ -283,7 +285,7 @@ def render_focus_tree(
             if decided and copy["x"] is not None and copy["y"] is not None:
                 copy["x"] = copy["x"] + dx
                 copy["y"] = copy["y"] + dy
-                applied.append({"focus": focus["id"], "x": float(dx), "y": float(dy)})
+                applied += 1
             elif decided is None:
                 unevaluated.append({"focus": focus["id"], "x": float(dx), "y": float(dy)})
         by_id[focus["id"]].append(copy)
@@ -482,7 +484,7 @@ def render_focus_tree(
         "icons": icons.summary(),
         "offsets": {
             "evaluator": EVALUATOR if evaluator.error is None else None,
-            "applied": len(applied),
+            "applied": applied,
             "unevaluated": len(unevaluated),
             "unevaluated_sample": unevaluated[:5],
         },
@@ -710,16 +712,6 @@ def _focus_dirs(mod_root: Path, vanilla_path: Optional[Path], submod_root: Optio
         directory = root / "common" / "national_focus"
         if directory.is_dir():
             yield root, directory
-
-
-def _files_mentioning(
-    name: str,
-    mod_root: Path,
-    vanilla_path: Optional[Path],
-    submod_root: Optional[Path],
-    prefix: str,
-) -> list[str]:
-    return _files_mentioning_any([name], mod_root, vanilla_path, submod_root, prefix)
 
 
 def _files_mentioning_any(
@@ -1254,10 +1246,7 @@ def _font(font_module: Any, size: int) -> Any:
     if path is not None:
         with suppress(OSError, ValueError):
             return font_module.truetype(path, size)
-    try:
-        return font_module.load_default(size=size)
-    except TypeError:
-        return font_module.load_default()
+    return font_module.load_default(size=size)
 
 
 @lru_cache(maxsize=None)

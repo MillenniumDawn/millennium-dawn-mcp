@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .base import FILE_NOT_FOUND, ParsedTxtIndex
+from .base import ParsedTxtIndex
 from .definitions import (
     parse_country_history_file,
     parse_dynamic_modifier_file,
@@ -19,7 +19,6 @@ class OnActionIndex(ParsedTxtIndex):
     subdir = "common/on_actions"
     parser_fn = staticmethod(parse_on_action_file)
     primary_key = "id"
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True
     # On-actions are additive across files; resolve_on_action lists every source.
     warn_on_duplicates = False
@@ -31,7 +30,6 @@ class TechnologyIndex(ParsedTxtIndex):
     subdir = "common/technologies"
     parser_fn = staticmethod(parse_technology_file)
     primary_key = "id"
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True
 
 
@@ -41,7 +39,6 @@ class DynamicModifierIndex(ParsedTxtIndex):
     subdir = "common/dynamic_modifiers"
     parser_fn = staticmethod(parse_dynamic_modifier_file)
     primary_key = "id"
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True
 
 
@@ -51,7 +48,6 @@ class ModifierDefinitionIndex(ParsedTxtIndex):
     subdir = "common/modifier_definitions"
     parser_fn = staticmethod(parse_modifier_definition_file)
     primary_key = "id"
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True
 
 
@@ -61,7 +57,6 @@ class CountryHistoryIndex(ParsedTxtIndex):
     subdir = "history/countries"
     parser_fn = staticmethod(parse_country_history_file)
     primary_key = "tag"
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True
 
 
@@ -71,7 +66,6 @@ class UnitHistoryIndex(ParsedTxtIndex):
     subdir = "history/units"
     parser_fn = staticmethod(parse_unit_history_file)
     primary_key = "id"
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True
 
 

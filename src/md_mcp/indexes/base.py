@@ -451,7 +451,6 @@ class GenericTxtIndex:
     file_predicate: Optional[Callable[[Path], bool]] = None
     primary_key: str | tuple[str, str] = "id"
     parse_chunksize: int = 4
-    missing_result: Any = None
     track_parse_errors: bool = False
     warn_on_duplicates: bool = True
     # Enable the derived country-tag maps only for indexes queried by tag. In
@@ -1013,7 +1012,7 @@ class GenericTxtIndex:
             fn,
             self._roots(),
             relpaths,
-            missing=self.missing_result,
+            missing=FILE_NOT_FOUND,
             chunksize=self.parse_chunksize,
             vanilla_root=self.vanilla_path,
         )

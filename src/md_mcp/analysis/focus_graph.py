@@ -295,7 +295,7 @@ def _path_entry(
             reliability.append("expansion budget stopped early; closure may be incomplete")
             break
         for owner, gi, group in pending:
-            if (owner, gi) in decided or (set(group) & chosen):
+            if set(group) & chosen:
                 continue  # satisfied by an earlier addition this round
             resolvable = [m for m in group if m in by_id]
             if not resolvable:
@@ -339,8 +339,6 @@ def _path_entry(
     for pass_no in range(_MAX_PRUNE_PASSES):
         progress = False
         for cand in sorted(chosen - {real}, key=lambda f2: (-cost_of(f2), f2)):
-            if cand not in chosen:
-                continue
             if not _needed_solely(cand, chosen):
                 chosen.discard(cand)
                 progress = True

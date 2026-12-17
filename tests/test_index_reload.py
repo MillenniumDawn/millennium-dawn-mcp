@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from md_mcp.indexes import CountryHistoryIndex, IndexCache, UnitHistoryIndex, file_signature
 from md_mcp.indexes import base as base_mod
 from md_mcp.util.process import run_in_group
 from tests.support.index_worker import make_index, snapshot
@@ -185,6 +186,41 @@ def test_external_process_manifest_does_not_hide_changes_from_warm_index(
     if change == "remove":
         key = "TST_shared" if kind == "focus" else ("l_english", "TST_shared")
         assert index._by_key[key]["file"] == str(a)
+
+
+@pytest.mark.parametrize(
+    ("index_type", "filename", "text", "expected"),
+    [
+        (CountryHistoryIndex, "TST - Testland.txt", "capital = 1", ["TST"]),
+        (
+            UnitHistoryIndex,
+            "TST_2000.txt",
+            'division_template = { name = "Infantry" }',
+            ["TST_2000", "TST_2000:Infantry"],
+        ),
+    ],
+)
+def test_history_indexes_rebuild_v2_windows_keys(
+    tmp_path, monkeypatch, index_type, filename, text, expected
+):
+    root = tmp_path / "Mod"
+    cache = tmp_path / "Cache"
+    rel = Path(index_type.subdir) / filename
+    write_stepped(root / rel, text, 1)
+    sig = file_signature(root / rel)
+    assert sig is not None
+
+    # v2 included the directory in the key on Windows, even for unchanged files.
+    old = IndexCache(cache, index_type.cache_name + index_type.parser_cache_generation, 2)
+    old.save_manifest({str(rel): sig})
+    bad_key = index_type.subdir.replace("/", "\\") + "\\" + expected[0]
+    old.save_data({"files": {str(rel): [{index_type.primary_key: bad_key}]}})
+
+    assert index_type(root, cache).list_keys() == expected
+    reloaded = index_type(root, cache)
+    parsed = spy_parse(reloaded, monkeypatch)
+    assert reloaded.list_keys() == expected
+    assert parsed == []
 
 
 def test_build_index_cli_is_headless_with_native_pool_and_unicode_paths(tmp_path):

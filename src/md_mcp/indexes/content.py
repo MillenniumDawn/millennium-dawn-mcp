@@ -52,7 +52,7 @@ class ModifierDefinitionIndex(ParsedTxtIndex):
 
 
 class CountryHistoryIndex(ParsedTxtIndex):
-    cache_version = 2
+    cache_version = 3
     cache_name = "country_history"
     subdir = "history/countries"
     parser_fn = staticmethod(parse_country_history_file)
@@ -61,7 +61,7 @@ class CountryHistoryIndex(ParsedTxtIndex):
 
 
 class UnitHistoryIndex(ParsedTxtIndex):
-    cache_version = 2
+    cache_version = 3
     cache_name = "unit_history"
     subdir = "history/units"
     parser_fn = staticmethod(parse_unit_history_file)

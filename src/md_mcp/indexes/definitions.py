@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 from typing import Callable, Optional
 
 from ..paradox import parse_string
@@ -209,8 +210,7 @@ def parse_country_history_file(
     if isinstance(parsed, ParseResult):
         return parsed
     root, text = parsed
-    stem = relpath.rsplit("/", 1)[-1].rsplit(".", 1)[0]
-    tag = stem.split(" - ", 1)[0].upper()
+    tag = Path(abs_path).stem.split(" - ", 1)[0].upper()
     return ParseResult(
         [
             {
@@ -233,7 +233,7 @@ def parse_unit_history_file(
     root, text = parsed
     starts = line_starts(text)
     records: list[dict] = []
-    stem = relpath.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    stem = Path(abs_path).stem
     for node in root.children():
         if node.name == "division_template" and isinstance(node.value, list):
             name = next(

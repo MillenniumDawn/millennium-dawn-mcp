@@ -51,9 +51,11 @@ def test_check_encoding_paginates_violations(fake_mod_root):
 
 
 def test_check_encoding_budget_guard_drops_oversized_page(fake_mod_root):
-    bad = fake_mod_root / "common" / "national_focus" / "test.txt"
-    bad.write_bytes(b"\xef\xbb\xbf" + bad.read_bytes())
-    files = ["common/national_focus/test.txt"] * 2_000
+    focus_dir = fake_mod_root / "common" / "national_focus"
+    files = []
+    for i in range(2_000):
+        (focus_dir / f"bom_{i:04d}.txt").write_bytes(b"\xef\xbb\xbf")
+        files.append(f"common/national_focus/bom_{i:04d}.txt")
 
     result = check_encoding(fake_mod_root, files=files, limit=2_000)
 
@@ -120,6 +122,19 @@ def test_detects_bom_on_txt(fake_mod_root):
     v = next(v for v in r["violations"] if "test.txt" in v["file"])
     assert v["expected"] == "no-bom"
     assert v["actual"] == "bom"
+
+
+def test_check_encoding_counts_a_repeated_file_once(fake_mod_root):
+    txt = fake_mod_root / "common" / "national_focus" / "test.txt"
+    txt.write_bytes(b"\xef\xbb\xbf" + txt.read_bytes())
+
+    r = check_encoding(
+        fake_mod_root,
+        files=["common/national_focus/test.txt", "./common/national_focus/test.txt"],
+    )
+
+    assert r["checked"] == 1
+    assert [v["file"] for v in r["violations"]] == ["common/national_focus/test.txt"]
 
 
 def test_detects_missing_bom_on_loc_yml(fake_mod_root):

@@ -54,7 +54,19 @@ def load(mod_root: str | Path | None = None, submod_root: str | Path | None = No
     """Resolve all settings. Explicit roots take precedence over env/config."""
     file_cfg = _load_file_config()
 
-    root = find_mod_root(mod_root or os.environ.get("MD_MOD_ROOT") or file_cfg.get("mod_root"))
+    root_setting, root_source = next(
+        (
+            (value, source)
+            for value, source in (
+                (mod_root, "explicit --mod-root"),
+                (os.environ.get("MD_MOD_ROOT"), "MD_MOD_ROOT env var"),
+                (file_cfg.get("mod_root"), f"mod_root in {CONFIG_PATH}"),
+            )
+            if value
+        ),
+        (None, ""),
+    )
+    root = find_mod_root(root_setting, source=root_source)
 
     submod_setting = (
         submod_root or os.environ.get("MD_MCP_SUBMOD_ROOT") or file_cfg.get("submod_root")

@@ -23,18 +23,27 @@ class PathAccessError(ValueError):
     """A user-supplied path escapes the allowed content roots or fails a file check."""
 
 
-def find_mod_root(explicit: str | Path | None = None, start: Path | None = None) -> Path:
-    """Locate the Millennium-Dawn mod root, raising ModRootNotFound with the attempts on failure."""
+def find_mod_root(
+    explicit: str | Path | None = None,
+    start: Path | None = None,
+    *,
+    source: str = "explicit --mod-root",
+) -> Path:
+    """Locate the Millennium-Dawn mod root, raising ModRootNotFound with the attempts on failure.
+
+    `source` names where `explicit` came from in that message.
+    """
     attempts: list[str] = []
+    tried: Path | None = None
 
     if explicit is not None:
-        p = Path(explicit).expanduser().resolve()
-        if _looks_like_mod_root(p):
-            return p
-        attempts.append(f"explicit --mod-root: {p}")
+        tried = Path(explicit).expanduser().resolve()
+        if _looks_like_mod_root(tried):
+            return tried
+        attempts.append(f"{source}: {tried}")
 
     env = os.environ.get("MD_MOD_ROOT")
-    if env:
+    if env and Path(env).expanduser().resolve() != tried:
         p = Path(env).expanduser().resolve()
         if _looks_like_mod_root(p):
             return p

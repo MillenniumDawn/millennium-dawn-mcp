@@ -7,7 +7,7 @@ import logging
 from ..paradox import parse_string
 from ..paradox.schema import extract_idea_records
 from ..util.encoding import read_text
-from .base import FILE_NOT_FOUND, ParsedTxtIndex, ParseResult
+from .base import ParsedTxtIndex, ParseResult
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,5 @@ class IdeaIndex(ParsedTxtIndex):
     cache_name = "idea"
     subdir = "common/ideas"
     parser_fn = staticmethod(_parse_idea_file)
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True
     tag_indexed = True

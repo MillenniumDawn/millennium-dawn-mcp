@@ -271,9 +271,9 @@ is unchanged.
    with signature `(abs_path: str, relpath: str) -> ParseResult`. Return
    `ParseResult([...])` for records (`[]` for "no records found") and
    `ParseResult.failed("read" | "parse", exc)` for a failure, then set
-   `track_parse_errors = True` and `missing_result = FILE_NOT_FOUND` on the index
-   (see `event.py`). A parser that returns a bare `Optional[List[dict]]` (`None` for
-   "can't parse") still works, but its failures are dropped. Have the parser read
+   `track_parse_errors = True` on the index (see `event.py`). A parser that
+   returns a bare `Optional[List[dict]]` (`None` for "can't parse") still works,
+   but its failures are dropped. Have the parser read
    the file and do its own cheap substring check up front (see `event.py`,
    `idea.py`, `gfx.py`) so files that obviously don't contain the record kind
    skip the full parse.

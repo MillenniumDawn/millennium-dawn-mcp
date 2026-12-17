@@ -100,25 +100,6 @@ def _wrapped_records(
     return records
 
 
-def parse_character_file(
-    abs_path: str, relpath: str, close_blocks_at_eof: bool = False
-) -> Optional[list[dict]]:
-    parsed = _parse_root(abs_path, relpath, close_blocks_at_eof)
-    if isinstance(parsed, ParseResult):
-        return None
-    root, text = parsed
-    starts = line_starts(text)
-    records: list[dict] = []
-    for top in root.children():
-        if top.name == "characters" and isinstance(top.value, list):
-            records.extend(
-                _record(node, relpath, starts, kind="character")
-                for node in top.children()
-                if node.name and isinstance(node.value, list)
-            )
-    return records
-
-
 def parse_trait_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> Optional[list[dict]]:

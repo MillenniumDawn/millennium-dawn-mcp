@@ -11,9 +11,6 @@
 
 ### Fixed
 
-- `generate_missing_loc` gives the same placeholder focus title for `file=` as for
-  `focus_ids=`: the id without its tag, so `ISR_a_new_singapore` becomes
-  "A New Singapore" instead of "Singapore". Issue #433.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.
@@ -24,6 +21,9 @@
   Issue #428.
 - `list_country_content` finds event files named like `05_china.txt` or
   `Israel_events.txt`. Issue #429.
+- `generate_missing_loc` gives the same placeholder focus title for `file=` as for
+  `focus_ids=`: the id without its tag, so `ISR_a_new_singapore` becomes
+  "A New Singapore" instead of "Singapore". Issue #433.
 - File-scoped localisation checks no longer report orphaned tooltips when a
   script outside the scope references them.
 - `focus_graph`, `focus_layout` positions, `find_references` and `lookup_docs`

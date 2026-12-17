@@ -11,8 +11,6 @@
 
 ### Fixed
 
-- `md-mcp build-index` reports a file that vanished before parsing as `file not
-  found`, as the server does, instead of `parser worker failed`. Issue #436.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.
@@ -31,6 +29,8 @@
   `check_refs(counts_only=True)` reports zero returned detail rows.
 - `validate` keeps the first complete issues that fit the response budget and
   reports `truncated: true` when it omits details.
+- `md-mcp build-index` reports a file that vanished before parsing as `file not
+  found`, as the server does, instead of `parser worker failed`. Issue #436.
 - `parse_string` accepts a leading BOM without shifting source offsets.
 - `check_encoding` and `lint` report missing files and fail if none exist.
   `focus_layout` and `check_refs` count only files they parsed and report an

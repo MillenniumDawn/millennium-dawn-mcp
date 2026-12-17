@@ -521,7 +521,7 @@ def _shared_roots_for_tag(
             errors,
         )
         for focus in layout_file(relpath, root, text)["shared"]
-        if not focus["prerequisites"] and focus["id"].upper().startswith(tag.upper())
+        if not focus["prerequisites"] and focus["id"].upper().startswith(tag.upper() + "_")
     ]
 
 

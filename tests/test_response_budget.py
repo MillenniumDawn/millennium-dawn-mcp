@@ -114,6 +114,18 @@ def test_enforce_budget_keeps_empty_pages_when_another_list_overflows():
     assert out["items_truncated"] is False
 
 
+@pytest.mark.parametrize("empty", [{}, []], ids=["dict", "list"])
+def test_enforce_budget_keeps_empty_containers(empty):
+    result = {"economy": empty, "economy_returned": 0, "economy_truncated": False}
+    result["errors"] = ["x" * 5000]
+    out = enforce_budget(result, budget=1000, heavy_keys=("economy", "errors"))
+
+    assert out["errors_dropped"] == 1
+    assert out["economy"] == empty
+    assert "economy_dropped" not in out
+    assert out["economy_truncated"] is False
+
+
 def test_enforce_budget_measures_utf8_bytes_not_chars():
     # 400 three-byte characters: about 425 chars of JSON, but about 1225 bytes.
     result = {"ok": True, "items": ["€" * 400]}

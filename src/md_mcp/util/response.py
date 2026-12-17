@@ -83,9 +83,9 @@ def enforce_budget(
     budget: int = BUDGET_BYTES,
     heavy_keys: Sequence[str] = (),
 ) -> dict:
-    """If the emitted MCP result exceeds `budget` bytes, drop heavy list keys.
+    """If the emitted MCP result exceeds `budget` bytes, drop heavy keys.
 
-    Drops in `heavy_keys` order until the result fits, leaving empty lists intact.
+    Drops in `heavy_keys` order until the result fits, keeping empty lists and dicts.
     Replaces each dropped key with `<key>_dropped: <original_count>` and sets
     `size_truncated=True` on the result. A dropped key's `<key>_returned` and
     `<key>_truncated` counters, when present, become 0 and True. This is a safety net — tools should
@@ -114,7 +114,7 @@ def enforce_budget(
         if k not in result:
             continue
         v = result[k]
-        if isinstance(v, list) and not v:
+        if isinstance(v, (list, dict)) and not v:
             continue
         count = len(v) if hasattr(v, "__len__") else None
         del result[k]

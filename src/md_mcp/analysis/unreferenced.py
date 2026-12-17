@@ -332,7 +332,9 @@ def _upstream_scan(
             if kind == "scripted_loc":
                 found = _search_scripted_loc(module, directories, path, names)
             else:
-                search = _fast_idea_searcher(module, directories) or factory(directories)
+                search = _fast_idea_searcher(module, directories) or finder.make_idea_searcher(
+                    directories
+                )
                 found = search(names)
             for name in names:
                 for rel, number, content in found.get(name, ()):

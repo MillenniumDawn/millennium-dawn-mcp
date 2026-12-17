@@ -215,7 +215,7 @@ def _index_path(path: str) -> str:
 def _load_finder(mod_root: Path, module_name: str):
     try:
         return _FINDERS.load(mod_root, (module_name,))[module_name]
-    except ModuleNotFoundError, ImportError:
+    except ImportError:
         return None
 
 
@@ -307,10 +307,7 @@ def _upstream_scan(
     samples: bool,
 ) -> tuple[list[str], dict[str, int], dict[str, list[dict]]] | None:
     """Count references with the checkout's finder. None when that finder is absent."""
-    spec = _FINDER_API.get(kind)
-    if spec is None:
-        return None
-    module_name, extract_name, factory_name = spec
+    module_name, extract_name, factory_name = _FINDER_API[kind]
     module = _load_finder(mod_root, module_name)
     if module is None:
         return None
@@ -335,9 +332,7 @@ def _upstream_scan(
             if kind == "scripted_loc":
                 found = _search_scripted_loc(module, directories, path, names)
             else:
-                search = _fast_idea_searcher(module, directories) or finder.make_idea_searcher(
-                    directories
-                )
+                search = _fast_idea_searcher(module, directories) or factory(directories)
                 found = search(names)
             for name in names:
                 for rel, number, content in found.get(name, ()):
@@ -495,8 +490,6 @@ def _walk(
                                 paths.append(path)
                 for path in sorted(paths):
                     rel = path.relative_to(base).as_posix()
-                    if rel in shadowed:
-                        continue
                     if not stat.S_ISREG(path.stat().st_mode):
                         continue
                     seen.add(rel)

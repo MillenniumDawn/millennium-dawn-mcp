@@ -311,7 +311,7 @@ def test_find_focus_references_in_focus_file(fake_mod_root):
     assert r["ok"]
     assert r["total"] >= 2  # TST_branch_a and TST_branch_b both prereq TST_root
     files = {m["file"] for m in r["matches"]}
-    assert any(f.endswith("test.txt") for f in files)
+    assert "common/national_focus/test.txt" in files
 
 
 def test_find_idea_references(fake_mod_root):
@@ -478,7 +478,7 @@ def test_find_references_files_only_does_not_merge_shadowed_counts(fake_mod_root
 
     result = find_references(fake_mod_root, "focus", "TST_dup", submod_root=submod, files_only=True)
 
-    assert result["files"] == [{"file": str(rel), "hits": 2}]
+    assert result["files"] == [{"file": "common/national_focus/shadow.txt", "hits": 2}]
 
 
 @pytest.mark.parametrize(

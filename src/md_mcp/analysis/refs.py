@@ -107,7 +107,7 @@ def find_references(
                         break
                     if not path.is_file():
                         continue
-                    rel = str(path.relative_to(base))
+                    rel = path.relative_to(base).as_posix()
                     seen.add(rel)
                     if rel in shadowed:
                         continue

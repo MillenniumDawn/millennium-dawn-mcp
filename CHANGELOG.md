@@ -11,6 +11,9 @@
 
 ### Fixed
 
+- The localisation index files a key under the language in the file name, as
+  HOI4 does, when the `l_<language>:` header names another language. Lookups in
+  the filename language now find it. Rebuilds the localisation cache once. Issue #439.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.

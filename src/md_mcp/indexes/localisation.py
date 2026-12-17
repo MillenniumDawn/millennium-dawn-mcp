@@ -45,7 +45,7 @@ from .base import (
 logger = logging.getLogger(__name__)
 
 # v4: localisation escape decoding changed, so persisted values must be rebuilt.
-LOC_CACHE_VERSION = 4
+LOC_CACHE_VERSION = 5
 LOC_SUBDIR = "localisation"
 
 # ISO code → file suffix
@@ -147,7 +147,8 @@ def _parse_loc_worker(
         logger.warning("loc index: cannot read %s: %s", abs_path, e)
         return None
     payload = _parse_loc_file(text, relpath)
-    lang = payload.get("lang")
+    # HOI4 selects a file by its suffix, so the filename names the language.
+    lang = _file_lang_suffix(Path(relpath)) or payload.get("lang")
     if not lang:
         return []
     return [{"lang": lang, **entry} for entry in payload.get("keys", [])]
@@ -225,7 +226,6 @@ class LocalisationIndex(GenericTxtIndex):
 
     def key_count(self) -> int:
         self.ensure_fresh()
-        # The header can name a different language than the indexed filename.
         return sum(language in self._indexed_suffixes for language, _ in self._by_key)
 
     def list_keys(self, lang: str = "en") -> list[str]:

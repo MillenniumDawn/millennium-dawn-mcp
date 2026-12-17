@@ -815,6 +815,22 @@ def test_parse_files_routes_the_vanilla_root_flag_per_file(tmp_path):
     assert parsed[2] is None
 
 
+@pytest.mark.parametrize("serial", [True, False], ids=["serial", "pooled"])
+def test_parse_files_gives_an_unresolved_file_the_missing_result(tmp_path, monkeypatch, serial):
+    root = tmp_path / "Mod"
+    (root / "common").mkdir(parents=True)
+    present = [f"common/{name}.txt" for name in "abcd"]
+    for relpath in present:
+        (root / relpath).write_text("x", encoding="utf-8")
+    if not serial:
+        monkeypatch.delenv("MD_MCP_SERIAL_PARSE")
+
+    parsed = parse_files(_echo, [root], [*present, "common/gone.txt"], missing="not found")
+
+    assert parsed[:4] == [[str(root / relpath), relpath] for relpath in present]
+    assert parsed[4] == "not found"
+
+
 def test_index_without_a_parser_fn_says_so(tmp_path, cache_dir):
     index = _NoParserIndex(_one_file_mod(tmp_path), cache_dir, include_vanilla=False)
 

@@ -45,6 +45,8 @@ from typing import Any, Callable, Optional, Sequence, cast
 from ..content_registry import (
     AUDIT_NODE_SETS,
     CONTENT_TYPES,
+    REFERENCE_KIND_ALIASES,
+    build_registry_views,
 )
 from ..indexes import (
     CharacterIndex,
@@ -63,7 +65,6 @@ from ..indexes.mio import MioIndex
 from ..paradox.nodes import Node, node_line, symbol_or_str
 from ..util.line_numbers import line_starts
 from ..util.response import enforce_budget, summarize_index_errors
-from .refs import KIND_ALIASES
 from .scope import iter_scope_files
 
 # Reused icons are common (163 groups in 05_usa.txt), so this one is opt-in.
@@ -122,11 +123,9 @@ def check_refs(
     if not tag and not files:
         return {"ok": False, "error": "Pass tag= or files=[...] (mod-relative paths)."}
 
-    default_kinds = tuple(
-        item.name
-        for item in sorted(CONTENT_TYPES, key=lambda content: content.audit_default_order)
-        if item.audit_default
-    )
+    # Built per call so a patched CONTENT_TYPES reaches every view.
+    views = build_registry_views(CONTENT_TYPES)
+    default_kinds = views["audit_default_kinds"]
     valid_kinds = (
         *(
             item.name
@@ -136,7 +135,7 @@ def check_refs(
         "duplicate_icons",
     )
     selected = list(kinds) if kinds else list(default_kinds)
-    selected = [KIND_ALIASES.get(kind, kind) for kind in selected]
+    selected = [REFERENCE_KIND_ALIASES.get(kind, kind) for kind in selected]
     unknown = [k for k in selected if k not in valid_kinds]
     if unknown:
         return {"ok": False, "error": f"Unknown kind(s): {unknown}. Valid: {list(valid_kinds)}"}
@@ -256,11 +255,6 @@ def check_refs(
     ]
 
     vanilla_sprites_set = vanilla_sprites or frozenset()
-    index_by_attribute = {
-        item.index_attribute: indexes_by_attribute.get(item.index_attribute)
-        for item in CONTENT_TYPES
-        if item.index_attribute and item.audit_resolver
-    }
     resolvers: dict[str, Callable[[str], bool]] = {}
 
     def _index_resolver(index: Any, *, localisation: bool = False) -> Callable[[str], bool]:
@@ -278,15 +272,9 @@ def check_refs(
             )
         )
 
-    resolver_index_attrs = {
-        item.name: item.index_attribute
-        for item in CONTENT_TYPES
-        if item.audit_resolver and item.index_attribute is not None
-    }
-    content_types_by_name = {item.name: item for item in CONTENT_TYPES}
-    for kind, attr in resolver_index_attrs.items():
-        index = index_by_attribute[attr]
-        resolver_field = content_types_by_name[kind].audit_resolver_field
+    for kind, attr in views["audit_resolvers"].items():
+        index = indexes_by_attribute.get(attr)
+        resolver_field = views["by_name"][kind].audit_resolver_field
         if resolver_field:
             resolvers[kind] = _field_index_resolver(index, resolver_field)
         else:
@@ -336,11 +324,7 @@ def check_refs(
         "files_scanned": files_read,
         "files_truncated": files_truncated,
         "kinds_checked": selected,
-        "not_checked": [
-            item.not_checked_label
-            for item in sorted(CONTENT_TYPES, key=lambda content: content.not_checked_order)
-            if item.not_checked_label is not None
-        ],
+        "not_checked": list(views["not_checked"]),
         "vanilla_indexed": vanilla_path is not None,
         "vanilla_manifest": vanilla_sprites is not None,
         "counts": {

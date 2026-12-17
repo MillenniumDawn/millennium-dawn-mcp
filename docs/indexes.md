@@ -279,7 +279,9 @@ is unchanged.
    skip the full parse.
 4. Set `parser_fn = _your_parser_fn` on the class.
 5. Add the class to `src/md_mcp/indexes/__init__.py`.
-6. Wire into `server.py`: instantiate once, pass to resolver/analysis tools.
+6. Register it in `src/md_mcp/content_registry.py` with `index_class` and
+   `index_attribute`. `server.py` builds one instance per attribute; pass it to
+   the resolver and analysis tools there.
 7. Test: at least cold-build, warm-resolve, and one stale-invalidation case.
 
 Don't subclass `parse_one` — that hook was removed in favour of the

@@ -73,9 +73,3 @@ class UnitHistoryIndex(ParsedTxtIndex):
     primary_key = "id"
     missing_result = FILE_NOT_FOUND
     track_parse_errors = True
-
-
-# Both query types read the same parsed files and persistent cache. These aliases
-# preserve descriptive public names without building the 851-file history twice.
-DivisionTemplateIndex = UnitHistoryIndex
-OobIndex = UnitHistoryIndex

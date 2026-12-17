@@ -15,6 +15,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Any, Callable, Optional, TypeVar, cast
 
+from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError
 
 from .analysis.diff_summary import diff_summary
@@ -28,7 +29,7 @@ from .analysis.refs import find_references
 from .analysis.unreferenced import find_unreferenced
 from .analysis.vanilla_manifest import load_sprite_manifest
 from .config import Settings, load
-from .content_registry import INDEX_TYPES
+from .content_registry import INDEX_CLASSES
 from .generators import (
     generate_decision,
     generate_event,
@@ -126,26 +127,12 @@ def build_server(settings: Settings):
 
     Returns the MCPServer instance.
     """
-    try:
-        from mcp.server.mcpserver import MCPServer
-    except ImportError as e:  # pragma: no cover
-        raise SystemExit(
-            "The `mcp` package is not installed. Run `pip install -e .` from the "
-            "millennium-dawn-mcp directory."
-        ) from e
-
     mcp = MCPServer("md-mcp")
     blocking_tools = BoundedOffloader()
     # Embedders and tests close this pool before any subsequent fork.
     cast(Any, mcp)._md_blocking_tools = blocking_tools
 
-    def _index(cls: type[_IndexT]) -> _IndexT:
-        return _make_index(cls, settings)
-
-    indexes: dict[str, Any] = {}
-    for item in INDEX_TYPES:
-        if item.index_attribute and item.index_class and item.index_attribute not in indexes:
-            indexes[item.index_attribute] = _index(item.index_class)
+    indexes = {attribute: _make_index(cls, settings) for attribute, cls in INDEX_CLASSES.items()}
     focus_index = indexes["focus_index"]
     loc_index = indexes["loc_index"]
     gfx_index = indexes["gfx_index"]
@@ -415,8 +402,6 @@ def build_server(settings: Settings):
             settings.mod_root,
             kind,
             target,
-            vanilla_path=settings.vanilla_path,
-            include_vanilla=False,
             submod_root=settings.submod_root,
             limit=limit,
             offset=offset,
@@ -1156,14 +1141,7 @@ def main() -> None:  # pragma: no cover — entry point
         sys.exit(0)
 
     if args.cmd == "build-index":
-        seen_index_attributes: set[str] = set()
-        for content_type in INDEX_TYPES:
-            assert content_type.index_class is not None
-            assert content_type.index_attribute is not None
-            if content_type.index_attribute in seen_index_attributes:
-                continue
-            seen_index_attributes.add(content_type.index_attribute)
-            cls = content_type.index_class
+        for cls in INDEX_CLASSES.values():
             idx = _make_index(cls, settings)
             key_count = idx.key_count()
             file_count = len(idx._by_file)

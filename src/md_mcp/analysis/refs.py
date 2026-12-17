@@ -11,7 +11,6 @@ strings inside comments or unrelated identifiers.
 
 from __future__ import annotations
 
-import logging
 import re
 from pathlib import Path
 from typing import Optional
@@ -27,27 +26,12 @@ from ..util.pathing import roots_for
 from ..util.response import enforce_budget, fit_prefix
 from .text_cache import read_text
 
-logger = logging.getLogger(__name__)
-
 Kind = str
 
 
 _PATTERNS = REFERENCE_PATTERNS
 _SCAN_DIRS = REFERENCE_SCAN_DIRS
 _EXTENSIONS = REFERENCE_EXTENSIONS
-KIND_ALIASES = REFERENCE_KIND_ALIASES
-_character_pattern = REFERENCE_PATTERNS["character"]
-_country_tag_pattern = REFERENCE_PATTERNS["country_tag"]
-_decision_pattern = REFERENCE_PATTERNS["decision"]
-_event_pattern = REFERENCE_PATTERNS["event"]
-_flag_pattern = REFERENCE_PATTERNS["flag"]
-_focus_pattern = REFERENCE_PATTERNS["focus"]
-_idea_pattern = REFERENCE_PATTERNS["idea"]
-_loc_pattern = REFERENCE_PATTERNS["loc"]
-_named_definition_pattern = REFERENCE_PATTERNS["scripted_effect"]
-_sprite_pattern = REFERENCE_PATTERNS["sprite"]
-_trait_pattern = REFERENCE_PATTERNS["trait"]
-_variable_pattern = REFERENCE_PATTERNS["variable"]
 
 
 def find_references(
@@ -80,11 +64,14 @@ def find_references(
     or alternation branch that omits it), so a file lacking the raw target
     cannot match. `prefilter=False` disables the shortcut (equivalence tests).
     """
-    canonical = KIND_ALIASES.get(kind, kind)
+    canonical = REFERENCE_KIND_ALIASES.get(kind, kind)
     if canonical not in _PATTERNS:
         return {
             "ok": False,
-            "error": f"Unknown kind '{kind}'. Use one of: {sorted([*_PATTERNS, *KIND_ALIASES])}",
+            "error": (
+                f"Unknown kind '{kind}'. "
+                f"Use one of: {sorted([*_PATTERNS, *REFERENCE_KIND_ALIASES])}"
+            ),
         }
 
     limit, offset = max(0, limit), max(0, offset)

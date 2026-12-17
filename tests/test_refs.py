@@ -8,23 +8,23 @@ from pathlib import Path
 import pytest
 
 from md_mcp.analysis import refs as refs_module
-from md_mcp.analysis.refs import (
-    _character_pattern,
-    _country_tag_pattern,
-    _decision_pattern,
-    _event_pattern,
-    _flag_pattern,
-    _focus_pattern,
-    _idea_pattern,
-    _loc_pattern,
-    _named_definition_pattern,
-    _sprite_pattern,
-    _trait_pattern,
-    _variable_pattern,
-    find_references,
-)
+from md_mcp.analysis.refs import find_references
+from md_mcp.content_registry import REFERENCE_PATTERNS
 from md_mcp.paradox.schema import EVENT_KINDS
 from md_mcp.util.response import enforce_budget, fit_prefix, mcp_result_size
+
+_character_pattern = REFERENCE_PATTERNS["character"]
+_country_tag_pattern = REFERENCE_PATTERNS["country_tag"]
+_decision_pattern = REFERENCE_PATTERNS["decision"]
+_event_pattern = REFERENCE_PATTERNS["event"]
+_flag_pattern = REFERENCE_PATTERNS["flag"]
+_focus_pattern = REFERENCE_PATTERNS["focus"]
+_idea_pattern = REFERENCE_PATTERNS["idea"]
+_loc_pattern = REFERENCE_PATTERNS["loc"]
+_named_definition_pattern = REFERENCE_PATTERNS["scripted_effect"]
+_sprite_pattern = REFERENCE_PATTERNS["sprite"]
+_trait_pattern = REFERENCE_PATTERNS["trait"]
+_variable_pattern = REFERENCE_PATTERNS["variable"]
 
 
 def test_event_pattern_matches_every_canonical_event_kind():

@@ -15,7 +15,6 @@ from md_mcp.indexes import (
     CharacterIndex,
     CountryTagIndex,
     DecisionIndex,
-    DivisionTemplateIndex,
     DynamicModifierIndex,
     EventIndex,
     FocusIndex,
@@ -26,6 +25,7 @@ from md_mcp.indexes import (
     ScriptedTriggerIndex,
     TechnologyIndex,
     TraitIndex,
+    UnitHistoryIndex,
 )
 from md_mcp.paradox.nodes import SymbolNode
 from md_mcp.paradox.parser import parse_string
@@ -115,7 +115,7 @@ def test_content_definition_refs_resolve_with_explicit_kinds(fake_mod_root, cach
     registry_indexes = {
         "technology_index": TechnologyIndex(root, cache_dir, None),
         "dynamic_modifier_index": DynamicModifierIndex(root, cache_dir, None),
-        "unit_history_index": DivisionTemplateIndex(root, cache_dir, None),
+        "unit_history_index": UnitHistoryIndex(root, cache_dir, None),
     }
     result = check_refs(
         root,

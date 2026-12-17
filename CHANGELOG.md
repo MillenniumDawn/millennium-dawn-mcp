@@ -11,6 +11,9 @@
 
 ### Fixed
 
+- Over-budget responses keep empty dict fields instead of dropping them and marking
+  them truncated, so `summarize_game_log` no longer reports an empty `economy`,
+  `inflation` or `focus_countries` as cut. Issue #437.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.

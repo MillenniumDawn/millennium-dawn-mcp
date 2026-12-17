@@ -114,7 +114,7 @@ def enforce_budget(
         if k not in result:
             continue
         v = result[k]
-        if isinstance(v, list) and not v:
+        if isinstance(v, (list, dict)) and not v:
             continue
         count = len(v) if hasattr(v, "__len__") else None
         del result[k]

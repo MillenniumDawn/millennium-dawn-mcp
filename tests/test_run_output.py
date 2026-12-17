@@ -347,7 +347,7 @@ snapshot = SimpleNamespace(bytes=1, country_blocks=2, alive_by_state_owner=1, fi
 
 
 def test_run_output_timeout_is_bounded(monkeypatch, fake_mod_root):
-    def timeout(args, *, timeout, text):
+    def timeout(args, *, timeout, text, env):
         assert timeout == 120 and text
         raise subprocess.TimeoutExpired(args, timeout)
 

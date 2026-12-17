@@ -23,7 +23,7 @@ from ..paradox.parser import _unescape_string
 from ..paradox.schema import SPRITE_KINDS, extract_sprite_records
 from ..util.encoding import read_text
 from ..util.line_numbers import line_starts, pos_to_line
-from .base import FILE_NOT_FOUND, ParsedTxtIndex, ParseResult
+from .base import ParsedTxtIndex, ParseResult
 
 logger = logging.getLogger(__name__)
 
@@ -174,5 +174,4 @@ class GfxIndex(ParsedTxtIndex):
     pattern = "*.gfx"
     primary_key = "name"
     parser_fn = staticmethod(_parse_gfx_file)
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True

@@ -22,7 +22,6 @@ from md_mcp.indexes.base import ParseResult
 from md_mcp.indexes.decision import _parse_decision_file
 from md_mcp.indexes.definitions import (
     _parse_root,
-    parse_character_file,
     parse_country_tag_file,
     parse_scripted_effect_file,
     parse_scripted_trigger_file,
@@ -144,6 +143,8 @@ MALFORMED = [
     (_parse_idea_file, "ideas = {{{"),
     (parse_scripted_effect_file, "TST_effect = {{{"),
     (parse_scripted_trigger_file, "TST_trigger = {{{"),
+    # CharacterIndex does not track errors, so the index drops this reason.
+    (CharacterIndex.parser_fn, "characters = {{{"),
     # The sprite scanner rejects unbalanced braces and the AST fallback fails too.
     (_parse_gfx_file, "spriteTypes = { spriteType = {{{"),
     (_parse_gfx_file, "spriteTypes = { spriteType = { } } }"),
@@ -152,7 +153,6 @@ MALFORMED = [
 # These indexes do not track parse errors, so their parsers still drop the reason.
 UNTRACKED_MALFORMED = [
     (parse_country_tag_file, "TST = {{{"),
-    (parse_character_file, "characters = {{{"),
     (parse_trait_file, "leader_traits = {{{"),
 ]
 
@@ -295,7 +295,7 @@ def test_trait_parser_reads_bare_traits_only_from_a_traits_file(tmp_path):
 def test_character_parser_reads_only_blocks_inside_characters(tmp_path):
     text = "characters = { TST_one = { name = One } note = 1 }\nother = { TST_two = { } }\n"
 
-    assert _ids(parse_character_file, tmp_path, "TST.txt", text) == ["TST_one"]
+    assert _ids(CharacterIndex.parser_fn, tmp_path, "TST.txt", text) == ["TST_one"]
 
 
 # Vanilla-recovery fixtures (issue #300): the engine loads files with an unclosed

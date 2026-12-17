@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 from .base import ParsedTxtIndex
-from .definitions import parse_character_file, parse_trait_file
+from .definitions import parse_named_blocks_file, parse_trait_file
 
 
 class CharacterIndex(ParsedTxtIndex):
@@ -14,7 +16,9 @@ class CharacterIndex(ParsedTxtIndex):
     cache_version = 3
     cache_name = "character"
     subdir = "common/characters"
-    parser_fn = staticmethod(parse_character_file)
+    parser_fn = staticmethod(
+        partial(parse_named_blocks_file, kind="character", wrapper="characters")
+    )
     tag_indexed = True
     source_tag_indexed = True
 

@@ -4,7 +4,7 @@ from functools import partial
 
 from ..paradox.nodes import Node, symbol_or_str
 from ..paradox.schema import summarize_fields
-from .base import FILE_NOT_FOUND, ParsedTxtIndex
+from .base import ParsedTxtIndex
 from .definitions import parse_named_blocks_file
 
 
@@ -20,5 +20,4 @@ class AiStrategyIndex(ParsedTxtIndex):
     parser_fn = staticmethod(
         partial(parse_named_blocks_file, kind="ai_strategy", project=_strategy_fields)
     )
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True

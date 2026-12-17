@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from md_mcp import config
+from md_mcp.util.pathing import ModRootNotFound
 from tests.support.mod import make_mod_root
 
 
@@ -32,6 +33,38 @@ def test_explicit_mod_root_wins_over_env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "no-such-config.toml")
     monkeypatch.setenv("MD_MOD_ROOT", str(env_root))
     assert config.load(str(explicit_root)).mod_root == explicit_root
+
+
+def test_bad_env_mod_root_is_reported_once_under_its_own_name(tmp_path, monkeypatch):
+    bad = tmp_path / "not-a-mod"
+    bad.mkdir()
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "no-such-config.toml")
+    monkeypatch.setenv("MD_MOD_ROOT", str(bad))
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(ModRootNotFound) as exc:
+        config.load()
+
+    message = str(exc.value)
+    assert message.count(str(bad)) == 1
+    assert f"MD_MOD_ROOT env var: {bad}" in message
+    assert "--mod-root:" not in message
+
+
+def test_bad_config_file_mod_root_is_labelled_as_the_config_file(tmp_path, monkeypatch):
+    bad = tmp_path / "not-a-mod"
+    bad.mkdir()
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(f'mod_root = "{bad.as_posix()}"\n', encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_PATH", cfg)
+    monkeypatch.delenv("MD_MOD_ROOT", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(ModRootNotFound) as exc:
+        config.load()
+
+    assert f"mod_root in {cfg}: {bad}" in str(exc.value)
+    assert "--mod-root:" not in str(exc.value)
 
 
 def test_unrecognized_validator_mode_fails_loudly(tmp_path, monkeypatch):

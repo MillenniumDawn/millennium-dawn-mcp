@@ -153,7 +153,10 @@ def fix_lint_tool(
             resolved = validate_user_path(norm_path, roots, require_file=True)
         except PathAccessError as e:
             return {"ok": False, "error": str(e)}
-        raw = resolved.read_bytes()
+        try:
+            raw = resolved.read_bytes()
+        except OSError as exc:
+            return {"ok": False, "error": f"Could not read {norm_path}: {exc.strerror or exc}"}
         had_bom = raw.startswith(UTF8_BOM)
         if had_bom:
             raw = raw[len(UTF8_BOM) :]
@@ -221,7 +224,7 @@ def fix_lint_tool(
     if fixer == "cleanup_or":
         return _fix_cleanup_or(result, modules["cleanup_or"], text, norm_path, mod_root)
     if fixer == "changelog":
-        fixed = "".join(_load_changelog_core(mod_root).order_lines(text.splitlines(keepends=True)))
+        fixed = "".join(modules["check_changelog"].order_lines(text.splitlines(keepends=True)))
         return _finish(result, text, fixed, int(fixed != text), {}, [])
     if fixer == "styling":
         fixed, fixes, summary, warnings = _fix_styling(modules, text)

@@ -134,10 +134,9 @@ a rebuild. Localisation uses its own parser and retains its existing cache names
 
 ```
 .md-mcp-cache/
-├── v5/                           (focus v5)
+├── v5/                           (focus v5 and localisation v5)
 │   ├── focus-parser368.data.json
 │   ├── focus-parser368.manifest.json
-├── v4/                           (localisation v4)
 │   ├── loc-en.manifest.json      one cache per language set (loc-en, loc-de_en, ...)
 │   └── loc-en.data/              sharded: one JSON file per contributing .yml
 │       ├── MD_GCC_membership_l_english.yml-3fa9c1…json
@@ -150,7 +149,8 @@ and cross-language inspection / corruption diagnosis with `jq` is trivial.
 
 Loc cache v3 changed meaning twice over (only the configured languages are
 indexed; data is sharded), so v2 caches are ignored. Loc cache v4 rebuilds
-persisted values after localisation escape decoding changed.
+persisted values after localisation escape decoding changed. Loc cache v5 files
+keys under the filename language instead of the header language.
 
 ## Sharded cache
 
@@ -271,15 +271,17 @@ is unchanged.
    with signature `(abs_path: str, relpath: str) -> ParseResult`. Return
    `ParseResult([...])` for records (`[]` for "no records found") and
    `ParseResult.failed("read" | "parse", exc)` for a failure, then set
-   `track_parse_errors = True` and `missing_result = FILE_NOT_FOUND` on the index
-   (see `event.py`). A parser that returns a bare `Optional[List[dict]]` (`None` for
-   "can't parse") still works, but its failures are dropped. Have the parser read
+   `track_parse_errors = True` on the index (see `event.py`). A parser that
+   returns a bare `Optional[List[dict]]` (`None` for "can't parse") still works,
+   but its failures are dropped. Have the parser read
    the file and do its own cheap substring check up front (see `event.py`,
    `idea.py`, `gfx.py`) so files that obviously don't contain the record kind
    skip the full parse.
 4. Set `parser_fn = _your_parser_fn` on the class.
 5. Add the class to `src/md_mcp/indexes/__init__.py`.
-6. Wire into `server.py`: instantiate once, pass to resolver/analysis tools.
+6. Register it in `src/md_mcp/content_registry.py` with `index_class` and
+   `index_attribute`. `server.py` builds one instance per attribute; pass it to
+   the resolver and analysis tools there.
 7. Test: at least cold-build, warm-resolve, and one stale-invalidation case.
 
 Don't subclass `parse_one` — that hook was removed in favour of the

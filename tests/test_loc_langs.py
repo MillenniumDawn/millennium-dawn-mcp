@@ -185,6 +185,20 @@ def test_langs_without_english_still_falls_back_to_english(multi_lang_root, cach
     assert hit is not None and hit["value"] == "Branch A" and hit["lang"] == "en"
 
 
+@pytest.mark.parametrize("langs", ["en", "de"], ids=["indexed", "scanned"])
+def test_filename_language_wins_over_a_mismatched_header(fake_mod_root, cache_dir, langs):
+    (fake_mod_root / "localisation" / "english" / "odd_l_english.yml").write_text(
+        'l_german:\n TST_odd_header: "Filed by name"\n', encoding="utf-8"
+    )
+    li = LocalisationIndex(fake_mod_root, cache_dir, include_vanilla=False, langs=langs)
+
+    hit = li.resolve("TST_odd_header", "en")
+
+    assert hit is not None and hit["value"] == "Filed by name" and hit["lang"] == "en"
+    assert "TST_odd_header" in li.list_keys("en")
+    assert "TST_odd_header" not in li.list_keys("de")
+
+
 def test_changing_langs_uses_a_separate_cache_per_language_set(multi_lang_root, cache_dir):
     en = LocalisationIndex(multi_lang_root, cache_dir, include_vanilla=False)
     en.ensure_fresh()

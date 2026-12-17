@@ -8,7 +8,7 @@ from typing import Optional
 
 from ..analysis.focus_scenario import check_completed, check_country, check_date
 from ..util.pathing import PathAccessError, roots_for, validate_user_path
-from ..util.process import run_in_group
+from ..util.process import package_env, run_in_group
 from ..util.response import bounded_text, coerce_int, enforce_budget, fit_prefix
 
 _FOCUS_OVERLAP_TIMEOUT = 120
@@ -28,6 +28,7 @@ def _run_shim(mod_root: Path, operation: str, payload: dict, *, timeout: int) ->
             [sys.executable, str(_SHIM), operation, str(mod_root), json.dumps(payload)],
             timeout=timeout,
             text=True,
+            env=package_env(),
         )
     except subprocess.TimeoutExpired as exc:
         return {"ok": False, "error": f"{operation} timed out after {timeout}s: {exc}"}
@@ -141,17 +142,11 @@ def tick_spot_check_tool(
         timeout=_TICK_SPOT_TIMEOUT,
     )
     result = enforce_budget(result, heavy_keys=("findings", "diagnostics", "assumptions"))
-    if result.get("size_truncated"):
-        # The budget guard may remove a whole page. Keep the pagination fields
-        # consistent with the lists that are actually present in the response.
-        for key, total_key, returned_key, truncated_key in (
-            ("findings", "total", "returned", "truncated"),
-            ("diagnostics", "diagnostics_total", "diagnostics_returned", "diagnostics_truncated"),
-        ):
-            dropped = result.get(f"{key}_dropped")
-            if dropped is not None:
-                result[returned_key] = 0
-                result[truncated_key] = bool(result.get(total_key, dropped))
+    dropped = result.get("findings_dropped")
+    if dropped is not None:
+        # Findings page with unprefixed counters, which enforce_budget cannot see.
+        result["returned"] = 0
+        result["truncated"] = bool(result.get("total", dropped))
     return enforce_budget(result, heavy_keys=("findings", "diagnostics", "assumptions"))
 
 
@@ -230,7 +225,7 @@ def game_log_summary_tool(
         },
         timeout=120,
     )
-    bounded = enforce_budget(
+    return enforce_budget(
         result,
         heavy_keys=(
             "focus_countries",
@@ -241,20 +236,6 @@ def game_log_summary_tool(
             "annexations",
         ),
     )
-    for key in (
-        "focus_countries",
-        "economy",
-        "inflation",
-        "conflicts",
-        "politics",
-        "annexations",
-    ):
-        if f"{key}_dropped" not in bounded:
-            continue
-        if bounded[f"{key}_dropped"] != 0:
-            bounded[f"{key}_returned"] = 0
-            bounded[f"{key}_truncated"] = True
-    return enforce_budget(bounded, heavy_keys=())
 
 
 def run_output_tool(
@@ -412,21 +393,7 @@ def focus_overlap_scenarios_tool(
         + (("adjacent_pairs",) if result.get("adjacent_included") else ())
         + ("collision_groups", "diagnostics")
     )
-    shaped = enforce_budget(result, heavy_keys=heavy_keys)
-    for _ in range(len(heavy_keys) + 1):
-        metadata_changed = False
-        for name in ("positions", "adjacent_pairs", "collision_groups", "diagnostics"):
-            dropped_key = f"{name}_dropped"
-            if dropped_key in shaped and (
-                shaped.get(f"{name}_returned") != 0 or shaped.get(f"{name}_truncated") is not True
-            ):
-                shaped[f"{name}_returned"] = 0
-                shaped[f"{name}_truncated"] = True
-                metadata_changed = True
-        if not metadata_changed:
-            return shaped
-        shaped = enforce_budget(shaped, heavy_keys=heavy_keys)
-    return enforce_budget(shaped, heavy_keys=heavy_keys)
+    return enforce_budget(result, heavy_keys=heavy_keys)
 
 
 def rename_focus_ids_tool(

@@ -13,7 +13,7 @@ the language count. Other languages still resolve through an on-demand scan (see
 `LocalisationIndex._scan_lang`).
 
 Cache layout (sharded, one cache per language set: one JSON file per contributing
-.yml under <cache_dir>/v4/loc-<langs>.data/<name>-<digest>.json; manifest in
+.yml under <cache_dir>/v5/loc-<langs>.data/<name>-<digest>.json; manifest in
 loc-<langs>.manifest.json, e.g. `loc-en`, `loc-de_en`):
     {
         "relpath": "<relpath>",
@@ -44,8 +44,8 @@ from .base import (
 
 logger = logging.getLogger(__name__)
 
-# v4: localisation escape decoding changed, so persisted values must be rebuilt.
-LOC_CACHE_VERSION = 4
+# v5: use the filename language even when the header disagrees.
+LOC_CACHE_VERSION = 5
 LOC_SUBDIR = "localisation"
 
 # ISO code → file suffix
@@ -147,7 +147,8 @@ def _parse_loc_worker(
         logger.warning("loc index: cannot read %s: %s", abs_path, e)
         return None
     payload = _parse_loc_file(text, relpath)
-    lang = payload.get("lang")
+    # HOI4 selects a file by its suffix, so the filename names the language.
+    lang = _file_lang_suffix(Path(relpath)) or payload.get("lang")
     if not lang:
         return []
     return [{"lang": lang, **entry} for entry in payload.get("keys", [])]
@@ -225,7 +226,6 @@ class LocalisationIndex(GenericTxtIndex):
 
     def key_count(self) -> int:
         self.ensure_fresh()
-        # The header can name a different language than the indexed filename.
         return sum(language in self._indexed_suffixes for language, _ in self._by_key)
 
     def list_keys(self, lang: str = "en") -> list[str]:

@@ -145,7 +145,7 @@ def diff_summary(
         # (that's where the file lives now). Fall back to old_path for pure
         # deletions.
         classify_path = new_path or old_path or ""
-        kind = _classify(classify_path)
+        kind = classify_content_path(classify_path)
         if kinds_set is not None and kind not in kinds_set:
             continue
         record: dict[str, Any] = {
@@ -215,10 +215,6 @@ def diff_summary(
         },
         heavy_keys=("files",),
     )
-
-
-def _classify(path: str) -> str:
-    return classify_content_path(path)
 
 
 def branch_changes(root: Path, base: str) -> list[dict[str, str]] | dict:

@@ -26,7 +26,7 @@ import logging
 from ..paradox import parse_string
 from ..paradox.schema import extract_focus_records, is_focus_file_content
 from ..util.encoding import read_text
-from .base import FILE_NOT_FOUND, ParsedTxtIndex, ParseResult
+from .base import ParsedTxtIndex, ParseResult
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +64,6 @@ class FocusIndex(ParsedTxtIndex):
     cache_name = "focus"
     subdir = FOCUS_SUBDIR
     parser_fn = staticmethod(_parse_focus_file)
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True
     tag_indexed = True
     tag_file_indexed = True

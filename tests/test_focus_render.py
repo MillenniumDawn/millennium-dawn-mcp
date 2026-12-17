@@ -11,7 +11,6 @@ import pytest
 
 from md_mcp.analysis import focus_render
 from md_mcp.analysis.focus_render import (
-    EVALUATOR,
     _font,
     _label_lines,
     _label_room,
@@ -19,6 +18,7 @@ from md_mcp.analysis.focus_render import (
     _wrap,
     render_focus_tree,
 )
+from md_mcp.analysis.focus_scenario import EVALUATOR
 from md_mcp.indexes import FocusIndex, GfxIndex, LocalisationIndex
 from md_mcp.util.response import BUDGET_BYTES
 from tests.support.mod import git, init_repo, make_mod_root
@@ -237,6 +237,16 @@ def test_region_crop_limits_the_rendered_focuses(mod: Path, tmp_path: Path) -> N
     assert result["focuses"]["rendered"] == 3
 
 
+def test_limit_does_not_change_the_output_name(mod: Path, tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+
+    first = _render(mod, cache, tag="RND", format="html", limit=1)
+    second = _render(mod, cache, tag="RND", format="html", limit=50)
+
+    assert first["outputs"]["html"] == second["outputs"]["html"]
+    assert len(list((cache / "renders").glob("*.html"))) == 1
+
+
 def test_ref_renders_a_committed_revision(mod: Path, tmp_path: Path) -> None:
     init_repo(mod)
     git(mod, "add", "-A")
@@ -276,6 +286,13 @@ def test_shared_only_tag_points_at_importing_trees(mod: Path, tmp_path: Path) ->
     assert result["trees_total"] == 2
     assert result["trees_truncated"] is True
     assert len(result["trees"]) == 1
+
+
+def test_shared_roots_need_the_tag_and_separator(mod: Path, tmp_path: Path) -> None:
+    result = _render(mod, tmp_path / "cache", tag="SH", format="html")
+
+    assert result["ok"] is False
+    assert "SHR_root" not in result.get("shared_roots", [])
 
 
 def test_shared_file_points_at_importing_trees(mod: Path, tmp_path: Path) -> None:

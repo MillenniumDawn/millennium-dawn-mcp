@@ -11,11 +11,17 @@
 
 ### Fixed
 
+- When the mod root cannot be found, the error names where a bad path came from:
+  `MD_MOD_ROOT` once under its own name, and the config file `mod_root` as the
+  config file, not as `--mod-root`. Issue #438.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.
 - `standardize` pages long output with `offset=`, so whole focus trees and event
   files can be read instead of stopping at the first clipped page. Issue #427.
+- Over-budget responses keep empty dict fields instead of dropping them and marking
+  them truncated, so `summarize_game_log` no longer reports an empty `economy`,
+  `inflation` or `focus_countries` as cut. Issue #437.
 - `rename_focus_ids` lists only the IDs that change and pages them with `limit`
   and `offset`, so large trees no longer push the file list out of the response.
   Issue #428.
@@ -26,22 +32,35 @@
   "A New Singapore" instead of "Singapore". Issue #433.
 - File-scoped localisation checks no longer report orphaned tooltips when a
   script outside the scope references them.
+- `render_focus_tree` no longer suggests shared roots from tags that only share a
+  prefix, such as `USA_` roots for `tag="US"`. Issue #432.
 - `focus_graph`, `focus_layout` positions, `find_references` and `lookup_docs`
   keep the part of a large page that fits the response budget. Dropped lists no
   longer count as returned. A long first snippet no longer stalls pagination.
   `check_refs(counts_only=True)` reports zero returned detail rows.
+- `render_focus_tree` reuses one output file for the same render whatever `limit`
+  is, since `limit` only pages error lists. Issue #440.
 - `validate` keeps the first complete issues that fit the response budget and
   reports `truncated: true` when it omits details.
+- `md-mcp build-index` reports a file that vanished before parsing as `file not
+  found`, as the server does, instead of `parser worker failed`. Issue #436.
 - `parse_string` accepts a leading BOM without shifting source offsets.
+- `check_encoding(files=...)` checks a file once when the list names it more than
+  once, for example as `common/a.txt` and `./common/a.txt`. Issue #434.
 - `check_encoding` and `lint` report missing files and fail if none exist.
   `focus_layout` and `check_refs` count only files they parsed and report an
   error if they could not parse any of the requested files.
+- `fix_lint(path=...)` returns `{ok: false, error}` when the file cannot be read,
+  instead of failing the call. Issue #435.
 - `find_references` and `check_refs` recognize character recruitment, retirement,
   promotion, `is_character`, leader trait effects and trait lists. Idea searches
   find both sides of `swap_ideas`.
 - `parse_file(top_level_only=True)` lists nodes even above the full AST size
   limit without retaining nested syntax trees. `list_country_content` rejects
   unknown `include` categories.
+- The localisation index files a key under the language in the file name, as
+  HOI4 does, when the `l_<language>:` header names another language. Lookups in
+  the filename language now find it. Rebuilds the localisation cache once. Issue #439.
 - Name-based resolvers report shadowed definitions. Additive on-actions keep
   their source list without logging duplicate warnings. `md://` errors name
   the missing ID or explain why the indexed definition could not be read.
@@ -59,6 +78,9 @@
 - `validate()` reports an error if the checkout has no default validators.
   `validate(staged_only=True, files=[...])` no longer includes unstaged paths.
   In-process validation no longer reuses another checkout's validators or helpers.
+- `summarize_game_log`, `focus_overlap_scenarios` and `run_output` run the server's
+  own copy of md-mcp in their helper process, so they work when the server runs from a
+  source tree that is not installed. Issue #442.
 
 ## 1.1.0 - 2026-10-28
 

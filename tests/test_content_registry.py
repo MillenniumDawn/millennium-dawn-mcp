@@ -2,14 +2,11 @@ import runpy
 from pathlib import Path
 
 from md_mcp.content_registry import (
-    AUDIT_DEFAULT_KINDS,
-    AUDIT_NOT_CHECKED,
-    AUDIT_RESOLVER_INDEX_ATTRS,
     CONTENT_BY_NAME,
     CONTENT_TYPES,
     ENCODING_TEXT_DIRS,
     ENCODING_YML_DIRS,
-    INDEX_TYPES,
+    INDEX_CLASSES,
     MANIFEST_CATEGORIES,
     REFERENCE_EXTENSIONS,
     REFERENCE_KIND_ALIASES,
@@ -21,13 +18,20 @@ from md_mcp.content_registry import (
     classify_registered_path,
     prepare_content_types,
 )
+from md_mcp.indexes import DivisionTemplateIndex, OobIndex, UnitHistoryIndex
+
+
+def test_unit_history_imports_share_one_registered_index():
+    assert DivisionTemplateIndex is OobIndex is UnitHistoryIndex
+    assert INDEX_CLASSES["unit_history_index"] is UnitHistoryIndex
 
 
 def test_registry_has_unique_canonical_content_names():
     names = [content.name for content in CONTENT_TYPES]
     assert len(names) == len(set(names))
     assert set(names) == set(CONTENT_BY_NAME)
-    assert all(item.index_name and item.index_attribute for item in INDEX_TYPES)
+    assert all(item.index_attribute for item in CONTENT_TYPES if item.index_class is not None)
+    assert INDEX_CLASSES["unit_history_index"] is CONTENT_BY_NAME["oob"].index_class
 
 
 def test_reference_registry_is_complete_and_aliases_are_canonical():
@@ -36,8 +40,7 @@ def test_reference_registry_is_complete_and_aliases_are_canonical():
     assert set(REFERENCE_EXTENSIONS) <= canonical
     assert all(target in canonical for target in REFERENCE_KIND_ALIASES.values())
     assert all(source not in canonical for source in REFERENCE_KIND_ALIASES)
-    assert set(AUDIT_DEFAULT_KINDS) <= set(REFERENCE_PATTERNS)
-    assert set(AUDIT_RESOLVER_INDEX_ATTRS) <= {item.name for item in CONTENT_TYPES}
+    assert set(build_registry_views(CONTENT_TYPES)["audit_default_kinds"]) <= canonical
 
 
 def test_registry_path_classification_preserves_analysis_kinds():
@@ -56,7 +59,7 @@ def test_registry_path_classification_preserves_analysis_kinds():
 
 def test_manifest_categories_are_unique():
     assert len(MANIFEST_CATEGORIES) == len(set(MANIFEST_CATEGORIES))
-    assert AUDIT_NOT_CHECKED == (
+    assert build_registry_views(CONTENT_TYPES)["not_checked"] == (
         "country_flags",
         "variables",
         "scripted_effects",
@@ -84,7 +87,6 @@ def test_synthetic_content_entry_routes_consumers_and_fixture_builder(tmp_path, 
     build_fake_mod = runpy.run_path(str(Path(__file__).with_name("conftest.py")))["_build_fake_mod"]
     synthetic = ContentType(
         "synthetic",
-        index_name="FocusIndex",
         index_attribute="synthetic_index",
         index_class=CONTENT_BY_NAME["focus"].index_class,
         path_prefixes=("common/synthetic/",),
@@ -107,13 +109,12 @@ def test_synthetic_content_entry_routes_consumers_and_fixture_builder(tmp_path, 
     entries = prepare_content_types((*CONTENT_TYPES, synthetic))
     views = build_registry_views(entries)
     assert classify_registered_path("common/synthetic/refs.txt", entries) == "synthetic"
-    assert views["index_types"][-1] == synthetic
+    assert views["index_classes"]["synthetic_index"] is synthetic.index_class
     assert views["reference_patterns"]["synthetic"] is synthetic.reference_pattern
     assert views["reference_scan_dirs"]["synthetic"] == ("common/synthetic",)
     assert views["manifest_categories"][-2:] == ("synthetic_ids", "synthetic_files")
     assert views["encoding_text_dirs"][-1] == "common/synthetic"
     assert views["audit_resolvers"]["synthetic"] == "synthetic_index"
-    assert views["audit_symbol_kinds"][-1] == "synthetic"
     assert "synthetic" not in views["audit_default_kinds"]
     assert views["not_checked"][-1] == "synthetic_refs"
 

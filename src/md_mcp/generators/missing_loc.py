@@ -140,31 +140,32 @@ def generate_missing_loc_tool(
     generated = generate_loc_stub(
         selected, lang=lang_suffix, include_header=True, bom_prefix=bom_prefix
     )
-    complete = offset == 0 and not page_truncated and not unresolved and not failures
+    txt_truncated = bool(
+        generated.get("txt_truncated")
+        or generated.get("size_truncated")
+        or generated.get("txt_dropped") is not None
+    )
+    complete = (
+        offset == 0 and not page_truncated and not unresolved and not failures and not txt_truncated
+    )
     result = {
         "ok": True,
         "lang": lang,
         "total": total,
         "returned": len(selected),
         "truncated": page_truncated,
-        "complete": complete and not page_truncated,
+        "complete": complete,
         "partial": not complete,
         "unresolved": unresolved[:50],
         "failures": failures[:50],
         "txt": generated.get("txt", ""),
-        "txt_truncated": bool(
-            generated.get("txt_truncated")
-            or generated.get("size_truncated")
-            or generated.get("txt_dropped") is not None
-        ),
+        "txt_truncated": txt_truncated,
         "loc_yml_keys": selected,
         "note": (
             "Generated text only; review and write it explicitly. Partial results omit "
             "unresolved or unreadable inputs."
         ),
     }
-    result["complete"] = complete and not page_truncated and not result["txt_truncated"]
-    result["partial"] = not result["complete"]
     bounded = enforce_budget(result, heavy_keys=("loc_yml_keys", "failures", "unresolved", "txt"))
     if (
         bounded.get("size_truncated")

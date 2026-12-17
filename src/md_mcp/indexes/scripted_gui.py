@@ -3,7 +3,7 @@
 from functools import partial
 
 from ..paradox.nodes import Node, symbol_or_str
-from .base import FILE_NOT_FOUND, ParsedTxtIndex
+from .base import ParsedTxtIndex
 from .definitions import parse_named_blocks_file
 
 
@@ -45,5 +45,4 @@ class ScriptedGuiIndex(ParsedTxtIndex):
             project=_gui_fields,
         )
     )
-    missing_result = FILE_NOT_FOUND
     track_parse_errors = True

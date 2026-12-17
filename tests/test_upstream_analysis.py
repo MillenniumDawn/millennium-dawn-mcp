@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -259,6 +260,8 @@ def test_shim_runs_in_a_process_group_with_timeout_and_json(monkeypatch, tmp_pat
     ]
     assert observed["timeout"] == upstream_analysis._GDP_TIMEOUT
     assert observed["text"] is True
+    source_root = str(Path(upstream_analysis.__file__).resolve().parents[2])
+    assert observed["env"]["PYTHONPATH"].split(os.pathsep)[0] == source_root
 
 
 def test_tick_audit_enforces_budget(monkeypatch, tmp_path):

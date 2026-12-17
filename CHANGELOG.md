@@ -71,6 +71,9 @@
 - `validate()` reports an error if the checkout has no default validators.
   `validate(staged_only=True, files=[...])` no longer includes unstaged paths.
   In-process validation no longer reuses another checkout's validators or helpers.
+- `summarize_game_log`, `focus_overlap_scenarios` and `run_output` run the server's
+  own copy of md-mcp in their helper process, so they work when the server runs from a
+  source tree that is not installed. Issue #442.
 
 ## 1.1.0 - 2026-10-28
 

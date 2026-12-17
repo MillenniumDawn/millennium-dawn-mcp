@@ -12,7 +12,23 @@ import contextlib
 import os
 import signal
 import subprocess
+from pathlib import Path
 from typing import Mapping, Optional
+
+_SOURCE_ROOT = str(Path(__file__).resolve().parents[2])
+
+
+def package_env() -> dict[str, str]:
+    """This environment with this ``md_mcp`` copy first on ``PYTHONPATH``.
+
+    A child that imports ``md_mcp`` then gets the copy the server runs, not
+    whichever one is installed for ``sys.executable``.
+    """
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        value for value in (_SOURCE_ROOT, env.get("PYTHONPATH", "")) if value
+    )
+    return env
 
 
 def run_in_group(

@@ -11,6 +11,8 @@
 
 ### Fixed
 
+- `render_focus_tree` reuses one output file for the same render whatever `limit`
+  is, since `limit` only pages error lists. Issue #440.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426.

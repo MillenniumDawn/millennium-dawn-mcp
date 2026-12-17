@@ -237,6 +237,16 @@ def test_region_crop_limits_the_rendered_focuses(mod: Path, tmp_path: Path) -> N
     assert result["focuses"]["rendered"] == 3
 
 
+def test_limit_does_not_change_the_output_name(mod: Path, tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+
+    first = _render(mod, cache, tag="RND", format="html", limit=1)
+    second = _render(mod, cache, tag="RND", format="html", limit=50)
+
+    assert first["outputs"]["html"] == second["outputs"]["html"]
+    assert len(list((cache / "renders").glob("*.html"))) == 1
+
+
 def test_ref_renders_a_committed_revision(mod: Path, tmp_path: Path) -> None:
     init_repo(mod)
     git(mod, "add", "-A")

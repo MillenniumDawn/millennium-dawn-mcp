@@ -193,7 +193,7 @@ def bounded_text(
 
 def mcp_result_size(obj: Any) -> int:
     """Conservative SDK tool-result size, including text and structured copies."""
-    text = to_json(obj, fallback=str, indent=2).decode("utf-8")
+    text = to_json(obj, fallback=str).decode("utf-8")
     result = CallToolResult(
         content=[TextContent(type="text", text=text)],
         structured_content=obj,

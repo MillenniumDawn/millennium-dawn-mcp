@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "MIT" }
 dependencies = [
-  "mcp>=2",
+  "mcp>=2.4",  # the response budget assumes compact JSON text content
 ]
 
 [project.optional-dependencies]

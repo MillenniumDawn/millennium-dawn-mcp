@@ -69,12 +69,12 @@ BUDGET_BYTES = 100_000
 ```
 
 Self-imposed byte ceiling conservatively measured using the SDK's serialized
-`CallToolResult` with both indented JSON text content and structured content.
+`CallToolResult` with both compact JSON text content and structured content.
 Tools currently returning bare dictionaries may emit content-only results; the
 conservative structured-result estimate still fits the same ceiling. The
 enclosing JSON-RPC response (including its request ID) is explicitly outside
 this budget. Text content uses the SDK's `pydantic_core.to_json(payload,
-fallback=str, indent=2)` conversion, and the enclosing result uses
+fallback=str)` conversion (mcp 2.4+), and the enclosing result uses
 `model_dump_json(by_alias=True, exclude_unset=True)`.
 
 ### `paginate(items, offset=0, limit=200) -> (slice, truncated, total)`

@@ -352,7 +352,7 @@ def test_find_references_respects_limit(fake_mod_root):
 def test_find_references_keeps_a_prefix_over_budget(
     fake_mod_root, monkeypatch, files_only, list_key, count_key, total_key
 ):
-    budget = 700
+    budget = 600
     monkeypatch.setattr(refs_module, "fit_prefix", partial(fit_prefix, budget=budget))
     monkeypatch.setattr(refs_module, "enforce_budget", partial(enforce_budget, budget=budget))
 

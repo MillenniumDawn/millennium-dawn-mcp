@@ -11,7 +11,7 @@ from pydantic_core import to_json
 
 def mcp_result_size(payload: Any) -> int:
     """Measure the SDK's emitted CallToolResult, including text and structured copies."""
-    text = to_json(payload, fallback=str, indent=2).decode("utf-8")
+    text = to_json(payload, fallback=str).decode("utf-8")
     result = CallToolResult(
         content=[TextContent(type="text", text=text)],
         structured_content=payload,

@@ -32,8 +32,6 @@ def test_enforce_budget_caps_actual_mcp_result_with_nested_unicode_and_duplicate
     # This fixture fits the old compact one-copy estimate but not the bytes emitted by MCP.
     compact_size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
     assert compact_size <= BUDGET_BYTES
-    text_size = len(to_json(payload, fallback=str, indent=2))
-    assert text_size > BUDGET_BYTES
     assert mcp_result_size(payload) > BUDGET_BYTES
 
     bounded = enforce_budget(payload, heavy_keys=("items",))
@@ -60,7 +58,7 @@ def test_focus_graph_stdio_result_uses_sdk_serialization_budget(real_mod_root, t
     assert payload["ok"] is True
     assert payload["tag"] == "ISR"
     assert isinstance(result.content[0], TextContent)
-    assert result.content[0].text == to_json(payload, fallback=str, indent=2).decode("utf-8")
+    assert result.content[0].text == to_json(payload, fallback=str).decode("utf-8")
     assert len(result.content[0].text.encode("utf-8")) <= BUDGET_BYTES
     assert result.structured_content is None
     actual = result.model_dump_json(by_alias=True, exclude_unset=True).encode("utf-8")
@@ -150,7 +148,7 @@ def test_structured_stdio_result_matches_sdk_budget_estimator(item_count: int) -
     assert payload["size_truncated"] is True
     assert payload["items_dropped"] == item_count
     assert payload["total"] == item_count
-    assert result.content[0].text == to_json(payload, fallback=str, indent=2).decode("utf-8")
+    assert result.content[0].text == to_json(payload, fallback=str).decode("utf-8")
     assert len(result.content[0].text.encode("utf-8")) <= BUDGET_BYTES
     actual = result.model_dump_json(by_alias=True, exclude_unset=True).encode("utf-8")
     assert mcp_result_size(payload) == len(actual)

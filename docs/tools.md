@@ -1283,6 +1283,17 @@ to mod files. Caller-supplied script and localisation content is guarded by
 `enforce_budget`; an oversized response sets `size_truncated` and reports
 dropped keys instead of exceeding the MCP response cap.
 
+`generate_focus`, `generate_event`, `generate_decision`, `generate_idea`,
+`generate_gfx_entry` and `generate_loc_stub` return `ok: true` with their
+text, or `{ok: false, error}` for input that would produce broken script:
+an id, tag, namespace, icon or picture that is not a plain identifier
+(letters, digits, `_ . -`), a raw script argument (`available`,
+`completion_reward`, `modifier`, an option's `effects`, and the rest) that
+does not parse on its own, a negative focus cost, an event number below 1,
+a GFX kind other than `spriteType`, `frameAnimatedSpriteType`,
+`corneredTileSpriteType` or `textSpriteType` (any case), `frames` below 1,
+or a loc `lang` that is not an `l_<language>` header.
+
 ### `standardize(content?, path?, content_type?, offset?) -> dict`
 
 Run the upstream standardizer in memory and return `{ok, txt, changed, kind}`.

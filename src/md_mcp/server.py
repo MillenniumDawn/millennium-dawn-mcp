@@ -12,7 +12,7 @@ import logging
 import os
 import sys
 from dataclasses import replace
-from functools import partial
+from functools import partial, wraps
 from typing import Any, Callable, Optional, TypeVar, cast
 
 from mcp.server.mcpserver import MCPServer
@@ -112,6 +112,19 @@ def _bind_tool(
     bound = _NamedPartial(function, *args, **kwargs)
     bound.__name__ = function.__name__
     return bound
+
+
+def _generator(function: Callable[..., dict]) -> Callable[..., dict]:
+    """Report a generator's input error as `{ok: false, error}` instead of a bare tool failure."""
+
+    @wraps(function)
+    def run(*args: object, **kwargs: object) -> dict:
+        try:
+            return {"ok": True, **function(*args, **kwargs)}
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+
+    return run
 
 
 def _make_index(cls: type[_IndexT], settings: Settings) -> _IndexT:
@@ -555,23 +568,23 @@ def build_server(settings: Settings):
     mcp.tool(
         name="generate_focus",
         description="Scaffold a `focus = { ... }` block. Returns {txt, loc_yml_keys}; agent writes via Edit. Keep trees tight: siblings 2 apart on x, tiers 1 apart on y (default x=0 y=1 under relative_position_id) unless the user asks for wider.",
-    )(generate_focus)
+    )(_generator(generate_focus))
     mcp.tool(
         name="generate_event",
         description="Scaffold a country/news/state event block. Returns {txt, namespace_directive, loc_yml_keys}.",
-    )(generate_event)
+    )(_generator(generate_event))
     mcp.tool(
         name="generate_decision",
         description="Scaffold a decision block. Goes inside an existing `<category> = { ... }`.",
-    )(generate_decision)
+    )(_generator(generate_decision))
     mcp.tool(
         name="generate_idea",
         description="Scaffold an idea block. Goes inside `ideas = { <category> = { ... } }`.",
-    )(generate_idea)
+    )(_generator(generate_idea))
     mcp.tool(
         name="generate_gfx_entry",
         description="Scaffold a `spriteType = { name = ... texturefile = ... }` entry. Goes inside `spriteTypes = { }`.",
-    )(generate_gfx_entry)
+    )(_generator(generate_gfx_entry))
     mcp.tool(
         name="generate_gfx_merge",
         description="Merge a texture dir into a .gfx file. Returns new entries plus new/changed/orphaned; never writes. Refuses a nonempty file with no closed spriteTypes root or with a stray quote. prefix must match the target file; limit/offset page the names and txt together; include_file adds the full merged file.",
@@ -579,7 +592,7 @@ def build_server(settings: Settings):
     mcp.tool(
         name="generate_loc_stub",
         description="Build a localisation YAML stub from [{key, value}, ...]. Use bom_prefix=True for new files.",
-    )(generate_loc_stub)
+    )(_generator(generate_loc_stub))
     mcp.tool(
         name="generate_missing_loc",
         description="Generate missing English localisation for focus_ids/event_ids or a source file=; target_file= skips existing keys and derives BOM from target existence. Returns bounded text only.",

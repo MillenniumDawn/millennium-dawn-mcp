@@ -11,6 +11,12 @@
 
 ### Fixed
 
+- The generators explain bad input with `ok: false` and an error instead of failing
+  with an unexplained tool error, and report `ok: true` on success. Issue #462.
+- The generators refuse input that would produce script the game cannot load: an id
+  or tag with spaces or braces, a raw script argument with unbalanced braces, an
+  unknown GFX kind, zero frames, an event number below 1, or a loc language without
+  its `l_` prefix. Issue #463.
 - When the mod root cannot be found, the error names where a bad path came from:
   `MD_MOD_ROOT` once under its own name, and the config file `mod_root` as the
   config file, not as `--mod-root`. Issue #438.

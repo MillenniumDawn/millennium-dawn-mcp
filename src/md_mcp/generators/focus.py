@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ..util.response import enforce_budget
-from ._blocks import block, indent
+from ._blocks import block, check_identifiers, check_scripts, indent
 
 
 def generate_focus(
@@ -65,6 +65,18 @@ def generate_focus(
       ai_base               — `ai_will_do.base` weight (1 = default)
       title, description    — loc values; default to placeholder strings
     """
+    check_identifiers(
+        id=id,
+        tag=tag,
+        icon=icon or None,
+        relative_position_id=relative_position_id,
+        prerequisites=prerequisites,
+        mutually_exclusive=mutually_exclusive,
+        search_filters=search_filters,
+    )
+    check_scripts(available=available, completion_reward=completion_reward)
+    if cost < 0:
+        raise ValueError(f"cost must not be negative, got {cost:g}")
     parts: list[str] = ["\tfocus = {"]
     parts.append(f"\t\tid = {id}")
     sprite = icon or "placeholder_focus"

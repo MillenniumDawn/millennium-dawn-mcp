@@ -11,6 +11,9 @@
 
 ### Fixed
 
+- `standardize` no longer refuses a block that holds only `log` lines or nothing at
+  all, such as the default `completion_reward` that `generate_focus` writes. The
+  standardizer removes those on purpose.
 - When the mod root cannot be found, the error names where a bad path came from:
   `MD_MOD_ROOT` once under its own name, and the config file `mod_root` as the
   config file, not as `--mod-root`. Issue #438.

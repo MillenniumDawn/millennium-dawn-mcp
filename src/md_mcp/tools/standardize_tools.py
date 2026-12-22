@@ -355,8 +355,22 @@ def _idea_names(node: Node) -> list[str]:
     return names
 
 
-def _keys(text: str) -> Counter[_Key] | None:
-    """Count keys by path and shape without comparing scalar values or order."""
+def _holds_only_logs(node: Node) -> bool:
+    """True for a block with nothing in it but `log` lines; upstream drops those as no-ops."""
+    return all(
+        _holds_only_logs(child)
+        if isinstance(child.value, list)
+        else child.operator is not None and (child.name or "").lower() == "log"
+        for child in node.children()
+    )
+
+
+def _keys(text: str, *, skip_log_only: bool = False) -> Counter[_Key] | None:
+    """Count keys by path and shape without comparing scalar values or order.
+
+    `skip_log_only` leaves out blocks holding nothing but `log` lines, which
+    upstream removes as no-ops; it applies to the input side only.
+    """
     try:
         root = parse_string(text)
     except ParseError, RecursionError, ValueError:
@@ -372,6 +386,8 @@ def _keys(text: str) -> Counter[_Key] | None:
             if name == "add_ideas" and (names := _idea_names(child)):
                 ideas.update(names)
             elif isinstance(child.value, list):
+                if skip_log_only and _holds_only_logs(child):
+                    continue
                 if name not in merged:
                     keys[key, "block"] += 1
                 if _mergeable(node, name):
@@ -389,7 +405,7 @@ def _keys(text: str) -> Counter[_Key] | None:
 
 
 def _check_changes(kind: str, before: str, after: str) -> dict | None:
-    old = _keys(before)
+    old = _keys(before, skip_log_only=True)
     if old is None:
         return {
             "ok": False,

@@ -899,6 +899,38 @@ def test_allows_merging_sibling_effects_without_losing_statements(fake_mod_root,
     assert result["ok"] is True
 
 
+@pytest.mark.parametrize(
+    "block",
+    [
+        'completion_reward = { log = "x" }',
+        "available = { }",
+        'on_add = { if = { limit = { } log = "x" } }',
+    ],
+)
+def test_allows_dropping_blocks_that_hold_only_logs(fake_mod_root, monkeypatch, block):
+    _stub_upstream(monkeypatch, "focus = { id = a }")
+    result = standardize_tool(
+        fake_mod_root, content=f"focus = {{ id = a {block} }}", content_type="focus"
+    )
+
+    assert result["ok"] is True
+
+
+def test_refuses_dropping_a_block_with_a_log_and_an_effect(fake_mod_root, monkeypatch):
+    _stub_upstream(monkeypatch, "focus = { id = a }")
+    result = standardize_tool(
+        fake_mod_root,
+        content='focus = { id = a completion_reward = { log = "x" add_stability = 0.1 } }',
+        content_type="focus",
+    )
+
+    assert result["ok"] is False
+    assert result["dropped_keys"] == [
+        "focus/completion_reward",
+        "focus/completion_reward/add_stability",
+    ]
+
+
 def test_allows_reordering_rewritten_logs_and_folded_lists(fake_mod_root: Path, monkeypatch):
     _stub_upstream(
         monkeypatch,

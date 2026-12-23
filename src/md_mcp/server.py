@@ -55,6 +55,7 @@ from .resources import (
 from .tools.analysis_tools import find_focuses_tool, find_indexed_tool
 from .tools.changelog import changelog_preflight
 from .tools.content_transforms import transform_tool
+from .tools.definition_text import show_definition_tool
 from .tools.equipment_variant_tools import EquipmentVariantChecker, check_equipment_variant_tool
 from .tools.lint_fixers import fix_lint_tool
 from .tools.linting_tools import lint_tool, review_branch_tool
@@ -314,6 +315,13 @@ def build_server(settings: Settings):
         """Get an order-of-battle file by its filename stem."""
         return resolve_content_tool(oob_id, oob_index, label="OOB", expected_kind="oob")
 
+    @mcp.tool(
+        name="show_definition",
+        description="Source text of one indexed definition by kind and id (focus, event, decision, idea, character, trait, scripted_effect, scripted_trigger, on_action, technology, mio, sprite, ...), with file and line range. Saves a resolve_* plus a file read. Long text pages with offset=txt_next_offset.",
+    )
+    async def show_definition(kind: str, id: str, offset: int | float | str | None = None) -> dict:
+        return await blocking_tools.run(show_definition_tool, kind, id, settings, indexes, offset)
+
     # ---------- parsers ----------
 
     @mcp.tool()
@@ -397,8 +405,9 @@ def build_server(settings: Settings):
         offset: int = 0,
         snippet_chars: int = 120,
         files_only: bool = False,
+        action: Optional[str] = None,
     ) -> dict:
-        """Find refs to focuses/events/decisions/ideas, tags, characters, traits, AI strategies, scripted definitions and GUIs, loc/sprites, flags or variables. files_only groups by file."""
+        """Find refs to focuses/events/decisions/ideas, tags, characters, traits, AI strategies, scripted definitions and GUIs, loc/sprites, flags or variables. Counts by_action (adds, removes, swaps, changes, checks, fires, other, mention); action= filters. files_only groups by file."""
         return find_references(
             settings.mod_root,
             kind,
@@ -408,6 +417,7 @@ def build_server(settings: Settings):
             offset=offset,
             snippet_chars=snippet_chars,
             files_only=files_only,
+            action=action,
         )
 
     @mcp.tool(name="find_unreferenced")

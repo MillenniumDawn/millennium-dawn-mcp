@@ -104,6 +104,7 @@ TOOL_SIGNATURES = {
     "resolve_country_history": "tag",
     "resolve_division_template": "template_id",
     "resolve_oob": "oob_id",
+    "show_definition": "kind, id, offset=None",
     "parse_file": "path, max_bytes=500000, top_level_only=False",
     "parse_string": "text",
     "find_focuses": "tag=None, has_prereq=None, mutex_with=None, kind=None, limit=200, offset=0",
@@ -121,7 +122,9 @@ TOOL_SIGNATURES = {
     "find_division_templates": "query=None, limit=200, offset=0",
     "find_oobs": "query=None, limit=200, offset=0",
     "lookup_docs": "kind, key=None, limit=100, offset=0, content_offset=None, content_limit=None",
-    "find_references": "kind, target, limit=100, offset=0, snippet_chars=120, files_only=False",
+    "find_references": (
+        "kind, target, limit=100, offset=0, snippet_chars=120, files_only=False, action=None"
+    ),
     "find_unreferenced": "kind, file, limit=200, offset=0, include_hits=False",
     "list_country_content": "tag, include=None, limit_per_category=100",
     "check_equipment_variant": "text, limit=100, offset=0",
@@ -408,6 +411,10 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
         {"ok": False, "error": "Division template not found"},
     ),
     "resolve_oob": ({"oob_id": "missing"}, {"ok": False, "error": "OOB not found"}),
+    "show_definition": (
+        {"kind": "idea", "id": "TST_simple_idea"},
+        {"ok": True, "file": "common/ideas/test_ideas.txt", "txt_next_offset": None},
+    ),
     "parse_file": (
         {"path": "common/national_focus/test.txt", "top_level_only": True},
         {

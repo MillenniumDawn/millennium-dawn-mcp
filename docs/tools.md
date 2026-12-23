@@ -171,6 +171,27 @@ call syntax to audit; modifier-key validation remains the responsibility of
 `validate`'s `validate_modifiers` validator. Explicit `files=` scopes are capped
 at 200 files; results use the standard output budget and pagination.
 
+### `show_definition(kind: str, id: str, offset?: int) -> dict`
+
+Return the source text of one indexed definition, so an agent can read it
+without a `resolve_*` call and a file read. `kind` is one of `focus`, `event`,
+`decision_category`, `decision`, `idea`, `country_tag`, `character`, `trait`,
+`scripted_effect`, `scripted_trigger`, `on_action`, `technology`,
+`dynamic_modifier`, `modifier_definition`, `country_history`, `oob`,
+`division_template`, `mio`, `ai_strategy`, `scripted_gui` or `sprite`
+(localisation values come from `resolve_loc`).
+
+Returns `{ok, kind, id, file, line, end_line, txt, txt_bytes,
+txt_returned_bytes, txt_truncated, txt_total_chars, txt_offset,
+txt_next_offset}`. The text is sliced from the file as written, comments
+included, starting at the definition the index picked (the same one
+`resolve_*` reports for a duplicate id). `country_history` and `oob` return
+the whole file. Long text pages by character: call again with
+`offset=txt_next_offset` until it is null. If the id no longer starts on its
+indexed line, for example right after an edit, the call returns `ok: false` and
+says the index may be stale. A miss lists files the index could not read in
+`index_errors`.
+
 ### `list_country_content(tag: str, include?: list[str], limit_per_category?: int) -> dict`
 
 Per-country manifest. **Default returns counts + 5-item samples only.** Pass
@@ -692,7 +713,7 @@ Search scripted trigger definitions by an optional substring.
 Definition searches return `total`, `returned`, `truncated`, and a
 budget-guarded `matches` page.
 
-### `find_references(kind, target, limit?, offset?, snippet_chars?, files_only?) -> dict`
+### `find_references(kind, target, limit?, offset?, snippet_chars?, files_only?, action?) -> dict`
 
 Reverse-lookup: every place a focus / event / decision / idea / loc-key /
 sprite / flag / variable / country tag / character / trait / scripted effect /
@@ -704,8 +725,22 @@ scripted trigger / AI strategy / scripted GUI is referenced.
 - **`snippet_chars=120`** — per-match snippet length.
 - **`files_only=True`** — collapse to a unique file list with hit counts (much
   smaller for hot loc keys; default cap is 100 KB scan budget — see source).
+- **`action`** — keep only the matches with this label (see below). The counts
+  still cover every match.
 
-Returns `{ok, kind, target, total, returned, truncated, scan_truncated, matches}` or, with
+Each match carries an `action`, judged from the keyword in front of the target:
+`adds` (`add_ideas`, `set_country_flag`, `recruit_character`, `traits = { }`),
+`removes` (`remove_ideas`, `clr_*_flag`, `retire_character`), `swaps` (`swap_ideas`,
+including the `add_idea` and `remove_idea` inside it), `changes` (`modify_*_flag`,
+`add_to_variable`), `checks` (`has_*`, `is_*`, `check_variable`, `tag`,
+`original_tag`, a prerequisite's `focus`), `fires` (`*_event`), `other` (`var`,
+`trait`, `decision`, ...) and `mention` (the bare id: loc, sprites, scripted
+definitions and calls, and an event's own definition). Every answer has `by_action`
+and `by_keyword`, the counts over all scanned matches, largest first; `by_keyword`
+skips mentions. A filtered answer also echoes `action`.
+
+Returns `{ok, kind, target, total, returned, truncated, scan_truncated, by_action,
+by_keyword, matches}` or, with
 `files_only`, `{..., mode: "files_only", total_files, files_returned, files}`. A page over
 the response budget keeps the matches (or files) that fit. Advance `offset` by
 `returned` or, in `files_only` mode, `files_returned`. If a single snippet is too

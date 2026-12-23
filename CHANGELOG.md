@@ -4,6 +4,9 @@
 
 ### Added
 
+- `show_definition(kind, id)` returns the source text of any indexed definition, such as
+  a scripted effect, character, idea or MIO, with its file and line range. It replaces a
+  `resolve_*` call followed by a file read, and pages long definitions with `offset`.
 - `suggest_focus_position(parent)` suggests free x/y slots for a new focus under an existing
   one, nearest column first, clear of the collisions and spacing warnings `focus_layout`
   reports. It gives the `relative_position_id` offsets to write and lists the parent's current
@@ -15,6 +18,9 @@
 - `generate_focus`, `generate_decision` and `generate_event` write log lines that name the
   country with `GetTag` instead of `GetName`, matching Millennium Dawn's log convention.
   State events use `GetID`. Operative events keep `GetName`.
+- `find_references` labels each match with what it does to the target (adds, removes,
+  swaps, changes, checks, fires) and counts them in `by_action` and `by_keyword`.
+  `action="removes"` and the like keep only those matches.
 
 ### Fixed
 
@@ -67,6 +73,8 @@
 - `find_references` and `check_refs` recognize character recruitment, retirement,
   promotion, `is_character`, leader trait effects and trait lists. Idea searches
   find both sides of `swap_ideas`.
+- `find_references` finds `has_completed_focus = X` for a focus, and ideas named inside
+  `add_ideas = { A B }` or `remove_ideas = { A B }` lists. It missed both before.
 - `parse_file(top_level_only=True)` lists nodes even above the full AST size
   limit without retaining nested syntax trees. `list_country_content` rejects
   unknown `include` categories.

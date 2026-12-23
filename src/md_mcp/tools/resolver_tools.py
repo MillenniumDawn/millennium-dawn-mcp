@@ -36,7 +36,13 @@ from ..paradox.ast_cache import parse_cached
 from ..paradox.schema import extract_focus_records
 from ..util.index_anchor import IndexAnchorError, select_indexed_anchor
 from ..util.pathing import is_under_vanilla, resolve_scope_file
-from ..util.response import enforce_budget, fit_prefix, paginate, summarize_index_errors
+from ..util.response import (
+    coerce_int,
+    enforce_budget,
+    fit_prefix,
+    paginate,
+    summarize_index_errors,
+)
 
 
 def _miss(index: GenericTxtIndex, response: dict) -> dict:
@@ -123,28 +129,65 @@ def resolve_focus_tool(focus_id: str, settings: Settings, focus_index: FocusInde
 
 
 def resolve_loc_tool(
-    key: str,
+    key: Optional[str],
     settings: Settings,
     loc_index: LocalisationIndex,
     lang: Optional[str] = None,
+    keys: Optional[list[str]] = None,
+    offset: object = None,
 ) -> dict:
-    """Get loc string + file/line for a key.
+    """Get loc string + file/line for a key, or for each of `keys`.
 
     Falls back to English if the key is missing in the requested language (matches
     the VSCode extension behaviour).
     """
     chosen_lang = lang or settings.default_lang
-    rec = loc_index.resolve(key, chosen_lang)
-    if rec is None:
-        return {"ok": False, "key": key, "lang": chosen_lang, "error": "Loc key not found"}
-    return {
-        "ok": True,
-        "key": rec["key"],
-        "lang": rec["lang"],
-        "value": rec["value"],
-        "file": rec["file"],
-        "line": rec["line"],
-    }
+    if keys is None:
+        if not key:
+            return {"ok": False, "error": "Pass key or keys"}
+        rec = loc_index.resolve(key, chosen_lang)
+        if rec is None:
+            return {"ok": False, "key": key, "lang": chosen_lang, "error": "Loc key not found"}
+        return {"ok": True, **_loc_fields(rec)}
+    try:
+        start = coerce_int(offset, name="offset", default=0)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    wanted = list(dict.fromkeys(([key] if key else []) + [str(k) for k in keys]))
+    return _resolve_loc_batch(wanted, chosen_lang, loc_index, max(start, 0))
+
+
+def _loc_fields(rec: dict) -> dict:
+    return {field: rec[field] for field in ("key", "lang", "value", "file", "line")}
+
+
+def _resolve_loc_batch(
+    wanted: list[str], lang: str, loc_index: LocalisationIndex, start: int
+) -> dict:
+    """Resolve `wanted[start:]`, keeping as many results as fit the budget."""
+    window = wanted[start:]
+    records = [(name, loc_index.resolve(name, lang)) for name in window]
+
+    def build(count: int) -> dict:
+        shown = records[:count]
+        next_offset = start + count if start + count < len(wanted) else None
+        return {
+            "ok": True,
+            "lang": lang,
+            "total": len(wanted),
+            "offset": start,
+            "found": sum(rec is not None for _, rec in shown),
+            "missing": [name for name, rec in shown if rec is None],
+            "results": [_loc_fields(rec) for _, rec in shown if rec is not None],
+            "truncated": next_offset is not None,
+            "next_offset": next_offset,
+        }
+
+    page = fit_prefix(build(len(records)), len(records), build)
+    if records and page["next_offset"] == start:
+        # Following next_offset from an empty page would never end.
+        return {"ok": False, "error": f"keys entry {start} is too long to return"}
+    return enforce_budget(page, heavy_keys=("results", "missing"))
 
 
 def resolve_sprite_tool(

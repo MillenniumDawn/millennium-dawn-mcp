@@ -58,12 +58,19 @@ index picked (the last one), matched by its line. If no definition starts on
 the indexed line, or several do, the call returns `ok: false` with an `error`
 instead of guessing. A stale index is the usual cause; rebuild it.
 
-### `resolve_loc(key: str, lang?: str) -> dict`
+### `resolve_loc(key?: str, lang?: str, keys?: list[str], offset?: int) -> dict`
 
 Look up a localisation key. Falls back to English if missing in the requested
 language. Returns `{value, file, line, lang}`. Only the configured `loc_langs`
 (default: `default_lang` plus `en`) are indexed; any other language is answered by a
 slower on-demand scan of that language's files.
+
+Pass `keys` to look up many keys in one call (a `key` given too goes first;
+duplicates are dropped). The batch answer is `{ok, lang, total, offset, found,
+missing, results, truncated, next_offset}`: `results` holds the
+`{key, lang, value, file, line}` records in request order, `missing` the keys
+with no value. When the answer would pass the output budget it stops early;
+call again with `offset=next_offset` for the rest.
 
 ### `resolve_sprite(name: str) -> dict`
 

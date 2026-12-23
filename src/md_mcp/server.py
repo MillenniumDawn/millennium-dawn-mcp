@@ -199,9 +199,14 @@ def build_server(settings: Settings):
         return resolve_focus_tool(focus_id, settings, focus_index)
 
     @mcp.tool()
-    def resolve_loc(key: str, lang: Optional[str] = None) -> dict:
-        """Get a localisation key's value, file, and line. Falls back to English if missing in `lang`."""
-        return resolve_loc_tool(key, settings, loc_index, lang)
+    def resolve_loc(
+        key: Optional[str] = None,
+        lang: Optional[str] = None,
+        keys: Optional[list[str]] = None,
+        offset: int | float | str | None = None,
+    ) -> dict:
+        """Get a localisation key's value, file, and line. Falls back to English if missing in `lang`. Pass `keys` for many at once: results, missing and next_offset."""
+        return resolve_loc_tool(key, settings, loc_index, lang, keys, offset)
 
     @mcp.tool()
     def resolve_sprite(name: str) -> dict:

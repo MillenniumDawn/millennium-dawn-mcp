@@ -11,6 +11,8 @@
 ### Changed
 
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.
+- `resolve_loc` takes `keys`, a list, and answers them all in one call with their values,
+  files and lines, plus the keys it could not find. Large batches page with `offset`.
 - `generate_focus`, `generate_decision` and `generate_event` write log lines that name the
   country with `GetTag` instead of `GetName`, matching Millennium Dawn's log convention.
   State events use `GetID`. Operative events keep `GetName`.

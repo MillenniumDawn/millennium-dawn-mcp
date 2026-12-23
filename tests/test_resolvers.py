@@ -402,6 +402,16 @@ def test_resolve_loc_batch_pages_under_the_budget(fake_mod_root, cache_dir, monk
     assert seen == wanted
 
 
+def test_resolve_loc_batch_never_repeats_an_offset(fake_mod_root, cache_dir):
+    settings = mod_settings(fake_mod_root, cache_dir)
+    loc = LocalisationIndex(fake_mod_root, cache_dir, include_vanilla=False)
+
+    page = resolve_loc_tool(None, settings, loc, keys=["TST_root", "k" * 150_000])
+    assert page["next_offset"] == 1
+    stuck = resolve_loc_tool(None, settings, loc, keys=["TST_root", "k" * 150_000], offset=1)
+    assert stuck == {"ok": False, "error": "keys entry 1 is too long to return"}
+
+
 def test_resolve_loc_needs_a_key_and_a_whole_offset(fake_mod_root, cache_dir):
     settings = mod_settings(fake_mod_root, cache_dir)
     loc = LocalisationIndex(fake_mod_root, cache_dir, include_vanilla=False)

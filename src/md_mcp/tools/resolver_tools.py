@@ -183,7 +183,11 @@ def _resolve_loc_batch(
             "next_offset": next_offset,
         }
 
-    return fit_prefix(build(len(records)), len(records), build)
+    page = fit_prefix(build(len(records)), len(records), build)
+    if records and page["next_offset"] == start:
+        # Following next_offset from an empty page would never end.
+        return {"ok": False, "error": f"keys entry {start} is too long to return"}
+    return enforce_budget(page, heavy_keys=("results", "missing"))
 
 
 def resolve_sprite_tool(

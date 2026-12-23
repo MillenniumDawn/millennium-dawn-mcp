@@ -22,6 +22,15 @@ from ..util.pathing import PathAccessError, validate_user_path
 from ..util.response import enforce_budget, paginate
 
 IMAGE_EXTENSIONS = {".dds", ".png", ".tga"}
+# The sprite entry types in Millennium Dawn's interface files that take one
+# `texturefile`; progress bars and masked shields take two textures instead.
+ENTRY_KINDS = (
+    "spriteType",
+    "frameAnimatedSpriteType",
+    "corneredTileSpriteType",
+    "textSpriteType",
+)
+_ENTRY_KINDS = {kind.lower() for kind in ENTRY_KINDS}
 SPRITETYPES_HEADER = "spriteTypes = {\n"
 
 
@@ -87,6 +96,14 @@ def generate_gfx_entry(
 
     Returns: `{txt: str}` ready to slot inside an existing `spriteTypes = { }` block.
     """
+    if kind.lower() not in _ENTRY_KINDS:
+        raise ValueError(f"Unsupported kind: {kind}. Use one of: {', '.join(ENTRY_KINDS)}")
+    if frames is not None and frames < 1:
+        raise ValueError(f"frames must be 1 or more, got {frames}")
+    # Both are written in quotes, so spaces are fine: some leader portraits have them.
+    for label, value in (("name", name), ("texturefile", texturefile)):
+        if '"' in value or not value.strip() or len(value.splitlines()) > 1:
+            raise ValueError(f"{label} must be one line of text without quotes, got {value!r}")
     return enforce_budget(
         {
             "txt": _render_entry(

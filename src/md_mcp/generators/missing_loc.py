@@ -21,7 +21,7 @@ from ..util.index_anchor import select_indexed_anchor
 from ..util.line_numbers import line_starts
 from ..util.pathing import contained, is_under_vanilla, resolve_scope_file, roots_for
 from ..util.response import coerce_int, enforce_budget, paginate
-from .loc import generate_loc_stub
+from .loc import LOC_KEY, generate_loc_stub
 
 
 def generate_missing_loc_tool(
@@ -129,11 +129,11 @@ def generate_missing_loc_tool(
                 # surface the omission so the generated text cannot claim completeness.
                 failures.append(f"event:{ident}: option localisation key is non-scalar")
 
-    # `[GetSomething]` is a scripted-localisation call, not a YAML key.
+    # `[GetSomething]` calls and literal text are shown as they are; neither is a YAML key.
     missing = [
         {"key": key, "value": value}
         for key, value in sorted(candidates.items())
-        if not key.startswith("[") and loc_index.resolve(key, lang) is None
+        if LOC_KEY.fullmatch(key) and loc_index.resolve(key, lang) is None
     ]
     selected, page_truncated, total = paginate(missing, offset=offset, limit=limit)
     lang_suffix = LANG_ISO_TO_SUFFIX[lang]
@@ -308,7 +308,7 @@ def _generate_file_missing_loc(
     missing = [
         {"key": key, "value": value}
         for key, value in sorted(candidates.items())
-        if not key.startswith("[")
+        if LOC_KEY.fullmatch(key)
         and key not in target_keys
         and loc_index.resolve(key, "en") is None
     ]

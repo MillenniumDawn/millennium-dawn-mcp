@@ -749,6 +749,39 @@ def check_created_variants(variants, index):
     assert payload["issues"] == []
 
 
+@pytest.mark.parametrize(
+    ("name", "arguments", "error"),
+    [
+        (
+            "generate_event",
+            {"namespace": "tst", "number": 1, "kind": "bogus_event"},
+            "Unsupported event kind: bogus_event",
+        ),
+        ("generate_focus", {"id": "bad id", "tag": "TST"}, "id must be a plain identifier"),
+        ("generate_loc_stub", {"keys": [], "lang": "english"}, "lang must be a language header"),
+    ],
+)
+def test_generator_input_errors_reach_the_caller(server, name, arguments, error):
+    payload = _call(server, name, arguments)
+
+    assert payload["ok"] is False
+    assert error in payload["error"]
+
+
+def test_generator_errors_stay_short_when_they_quote_huge_input(server):
+    payload = _call(server, "generate_focus", {"id": "a b" * 60_000, "tag": "TST"})
+
+    assert payload["error"].startswith("id must be a plain identifier")
+    assert len(payload["error"]) <= 500
+
+
+def test_generator_success_reports_ok(server):
+    payload = _call(server, "generate_gfx_entry", {"name": "GFX_x", "texturefile": "gfx/x.dds"})
+
+    assert payload["ok"] is True
+    assert payload["txt"].startswith("\tspriteType = {")
+
+
 def test_generate_gfx_merge_reads_the_mod_textures_and_gfx_file(server, fake_mod_root):
     tex = fake_mod_root / "gfx" / "test"
     tex.mkdir(parents=True)

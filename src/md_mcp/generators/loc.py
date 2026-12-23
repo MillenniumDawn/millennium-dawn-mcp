@@ -15,10 +15,13 @@ BOM byte sequence at the very start (use `bom_prefix=True`).
 
 from __future__ import annotations
 
+import re
 from typing import Sequence
 
 from ..util.response import enforce_budget
 
+_LANG_HEADER = re.compile(r"l_[a-z_]+")
+LOC_KEY = re.compile(r"[A-Za-z0-9_.\-]+")
 _LOC_LINE_BREAKS = str.maketrans(
     {
         "\n": r"\n",
@@ -54,12 +57,18 @@ def generate_loc_stub(
     Returns:
       {txt: str}
     """
+    if not _LANG_HEADER.fullmatch(lang):
+        raise ValueError(f"lang must be a language header such as l_english, got {lang!r}")
     parts: list[str] = []
     if include_header:
         parts.append(f"{lang}:")
-    for entry in keys:
-        k = entry["key"]
-        v = entry["value"]
+    for i, entry in enumerate(keys):
+        k = entry.get("key")
+        v = entry.get("value")
+        if not isinstance(k, str) or not LOC_KEY.fullmatch(k):
+            raise ValueError(f"keys[{i}].key must be a localisation key, got {k!r}")
+        if not isinstance(v, str):
+            raise ValueError(f"keys[{i}].value must be a string, got {v!r}")
         parts.append(f' {k}: "{_escape(v)}"')
     body = "\n".join(parts) + "\n"
 

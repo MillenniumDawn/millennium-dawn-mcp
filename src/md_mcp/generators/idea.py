@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ..util.response import enforce_budget
-from ._blocks import block, indent
+from ._blocks import block, check_identifiers, check_scripts, indent
 
 
 def generate_idea(
@@ -49,6 +49,16 @@ def generate_idea(
       removal_cost         — `removal_cost = N` (default -1 = unremovable)
       title, description   — loc values for `ID` / `ID_desc`
     """
+    check_identifiers(id=id, tag=tag or None, picture=picture or None)
+    check_scripts(
+        modifier=modifier,
+        research_bonus=research_bonus,
+        equipment_bonus=equipment_bonus,
+        targeted_modifier=targeted_modifier,
+        allowed=allowed,
+        available=available,
+        cancel=cancel,
+    )
     parts: list[str] = [f"\t\t{id} = {{"]
     parts.append(f"\t\t\tpicture = {picture or 'generic_idea'}")
 

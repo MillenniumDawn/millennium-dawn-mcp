@@ -12,7 +12,7 @@ from typing import Optional
 
 from ..paradox.schema import EVENT_KINDS
 from ..util.response import enforce_budget
-from ._blocks import block, indent
+from ._blocks import block, check_identifiers, check_scripts, indent
 
 
 def generate_event(
@@ -47,7 +47,13 @@ def generate_event(
       title, description — loc values for `ID.t` / `ID.d`
     """
     if kind not in EVENT_KINDS:
-        raise ValueError(f"Unsupported event kind: {kind}")
+        raise ValueError(f"Unsupported event kind: {kind}. Use one of: {', '.join(EVENT_KINDS)}")
+    check_identifiers(namespace=namespace, picture=picture or None)
+    check_scripts(trigger=trigger, immediate=immediate)
+    for i, opt in enumerate(options or ()):
+        check_scripts(**{f"options[{i}].effects": opt.get("effects")})
+    if number < 1:
+        raise ValueError(f"number must be 1 or more, got {number}")
 
     eid = f"{namespace}.{number}"
     options = options or [{}]

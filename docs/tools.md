@@ -171,6 +171,27 @@ call syntax to audit; modifier-key validation remains the responsibility of
 `validate`'s `validate_modifiers` validator. Explicit `files=` scopes are capped
 at 200 files; results use the standard output budget and pagination.
 
+### `show_definition(kind: str, id: str, offset?: int) -> dict`
+
+Return the source text of one indexed definition, so an agent can read it
+without a `resolve_*` call and a file read. `kind` is one of `focus`, `event`,
+`decision_category`, `decision`, `idea`, `country_tag`, `character`, `trait`,
+`scripted_effect`, `scripted_trigger`, `on_action`, `technology`,
+`dynamic_modifier`, `modifier_definition`, `country_history`, `oob`,
+`division_template`, `mio`, `ai_strategy`, `scripted_gui` or `sprite`
+(localisation values come from `resolve_loc`).
+
+Returns `{ok, kind, id, file, line, end_line, txt, txt_bytes,
+txt_returned_bytes, txt_truncated, txt_total_chars, txt_offset,
+txt_next_offset}`. The text is sliced from the file as written, comments
+included, starting at the definition the index picked (the same one
+`resolve_*` reports for a duplicate id). `country_history` and `oob` return
+the whole file. Long text pages by character: call again with
+`offset=txt_next_offset` until it is null. If the id no longer starts on its
+indexed line, for example right after an edit, the call returns `ok: false` and
+says the index may be stale. A miss lists files the index could not read in
+`index_errors`.
+
 ### `list_country_content(tag: str, include?: list[str], limit_per_category?: int) -> dict`
 
 Per-country manifest. **Default returns counts + 5-item samples only.** Pass

@@ -23,6 +23,7 @@ from .analysis.encoding import check_encoding
 from .analysis.focus_graph import focus_graph
 from .analysis.focus_layout import focus_layout
 from .analysis.focus_render import render_focus_tree
+from .analysis.focus_slot import suggest_focus_position
 from .analysis.manifest import list_country_content
 from .analysis.ref_audit import check_refs
 from .analysis.refs import find_references
@@ -949,6 +950,25 @@ def build_server(settings: Settings):
             include_positions=include_positions,
             limit=limit,
             offset=offset,
+        )
+
+    @mcp.tool(name="suggest_focus_position")
+    def _suggest_focus_position(
+        parent: str,
+        file: Optional[str] = None,
+        count: int = 3,
+        below: int = 1,
+    ) -> dict:
+        """Free x/y slots for a new focus `below` rows under `parent`, nearest column first, clear of focus_layout collisions and spacing warnings. Gives relative_position_id offsets and the parent's current children."""
+        return suggest_focus_position(
+            settings.mod_root,
+            focus_index,
+            parent,
+            file=file,
+            count=count,
+            below=below,
+            vanilla_path=settings.vanilla_path,
+            submod_root=settings.submod_root,
         )
 
     @mcp.tool(name="render_focus_tree")

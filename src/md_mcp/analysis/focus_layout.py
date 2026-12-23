@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from decimal import Decimal
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 from ..util.response import coerce_int, enforce_budget, fit_prefix, paginate
 from .focus_tree import (
@@ -46,53 +46,11 @@ def focus_layout(
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
 
-    if file:
-        file = scope_relpath(file, mod_root, vanilla_path, submod_root)
-        candidate_files = [file]
-        scope_desc = {"file": file}
-        prefix = None
-    else:
-        assert tag is not None
-        if focus_index is None:
-            return {"ok": False, "error": "tag= scope requires the focus index."}
-        prefix = tag.upper() + "_"
-        candidate_files = focus_index.files_for_tag(tag)
-        scope_desc = {"tag": tag.upper()}
-
-    parse_files = list(dict.fromkeys(candidate_files))
-    parse_errors: list[dict] = []
-    files: list[dict] = []
-    for parsed in iter_scope_files(
-        parse_files, mod_root, vanilla_path, parse_errors, submod_root=submod_root
-    ):
-        files.append(layout_file(parsed.relpath, parsed.root, parsed.text))
-    if parse_files and not files:
-        return enforce_budget(
-            {
-                "ok": False,
-                "error": "None of the scope files could be read.",
-                "files_scanned": 0,
-                "parse_errors": parse_errors,
-            },
-            heavy_keys=("parse_errors",),
-        )
-
-    if any(tree["shared_refs"] for source in files for tree in source["trees"]):
-        shared_files = available_shared_files(mod_root, vanilla_path, submod_root, focus_index)
-        parsed_paths = set(parse_files)
-        additional_shared_files = [
-            relpath for relpath in shared_files if relpath not in parsed_paths
-        ]
-        for parsed in iter_scope_files(
-            additional_shared_files,
-            mod_root,
-            vanilla_path,
-            parse_errors,
-            submod_root=submod_root,
-        ):
-            files.append(layout_file(parsed.relpath, parsed.root, parsed.text))
-
-    instances = assemble_tree_instances(files)
+    loaded = load_tree_instances(mod_root, focus_index, tag, file, vanilla_path, submod_root)
+    if "error" in loaded:
+        return loaded
+    file, prefix, scope_desc = loaded["file"], loaded["prefix"], loaded["scope"]
+    files, parse_errors, instances = loaded["files"], loaded["parse_errors"], loaded["instances"]
 
     scope_instances = [
         instance
@@ -327,6 +285,78 @@ def focus_layout(
     # Positions take the room the other lists leave, and keep a prefix rather than none.
     fitted = fit_prefix(with_positions(len(positions_page)), len(positions_page), with_positions)
     return enforce_budget(fitted, heavy_keys=heavy_keys)
+
+
+def load_tree_instances(
+    mod_root: Path,
+    focus_index: Optional[SupportsFilesForTag],
+    tag: Optional[str],
+    file: Optional[str],
+    vanilla_path: Optional[Path],
+    submod_root: Optional[Path],
+    extra_files: Sequence[str] = (),
+) -> dict:
+    """Parse the files a tag or file scope needs, plus shared trees, and assemble the trees.
+
+    `extra_files` are parsed alongside the scope's own files.
+
+    Returns `{file, prefix, scope, files, parse_errors, instances}`, or an `ok: False`
+    answer when the scope cannot be read.
+    """
+    if file:
+        file = scope_relpath(file, mod_root, vanilla_path, submod_root)
+        candidate_files = [file]
+        scope_desc = {"file": file}
+        prefix = None
+    else:
+        assert tag is not None
+        if focus_index is None:
+            return {"ok": False, "error": "tag= scope requires the focus index."}
+        prefix = tag.upper() + "_"
+        candidate_files = focus_index.files_for_tag(tag)
+        scope_desc = {"tag": tag.upper()}
+
+    parse_files = list(dict.fromkeys([*candidate_files, *extra_files]))
+    parse_errors: list[dict] = []
+    files: list[dict] = []
+    for parsed in iter_scope_files(
+        parse_files, mod_root, vanilla_path, parse_errors, submod_root=submod_root
+    ):
+        files.append(layout_file(parsed.relpath, parsed.root, parsed.text))
+    if parse_files and not files:
+        return enforce_budget(
+            {
+                "ok": False,
+                "error": "None of the scope files could be read.",
+                "files_scanned": 0,
+                "parse_errors": parse_errors,
+            },
+            heavy_keys=("parse_errors",),
+        )
+
+    if any(tree["shared_refs"] for source in files for tree in source["trees"]):
+        shared_files = available_shared_files(mod_root, vanilla_path, submod_root, focus_index)
+        parsed_paths = set(parse_files)
+        additional_shared_files = [
+            relpath for relpath in shared_files if relpath not in parsed_paths
+        ]
+        for parsed in iter_scope_files(
+            additional_shared_files,
+            mod_root,
+            vanilla_path,
+            parse_errors,
+            submod_root=submod_root,
+        ):
+            files.append(layout_file(parsed.relpath, parsed.root, parsed.text))
+
+    return {
+        "file": file,
+        "prefix": prefix,
+        "scope": scope_desc,
+        "files": files,
+        "parse_errors": parse_errors,
+        "instances": assemble_tree_instances(files),
+    }
 
 
 def _relative_ancestors(focus_ids: set[str], by_id: dict[str, list[dict]]) -> set[str]:

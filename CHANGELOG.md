@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- `suggest_focus_position(parent)` suggests free x/y slots for a new focus under an existing
+  one, nearest column first, clear of the collisions and spacing warnings `focus_layout`
+  reports. It gives the `relative_position_id` offsets to write and lists the parent's current
+  children. Shared focuses are checked in every tree that imports them.
+
 ### Changed
 
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.

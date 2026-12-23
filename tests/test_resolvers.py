@@ -360,6 +360,56 @@ def test_resolve_loc_returns_the_value_and_where_it_is(fake_mod_root, cache_dir)
     }
 
 
+def test_resolve_loc_batch_lists_values_and_misses_in_order(fake_mod_root, cache_dir):
+    settings = mod_settings(fake_mod_root, cache_dir)
+    loc = LocalisationIndex(fake_mod_root, cache_dir, include_vanilla=False)
+
+    result = resolve_loc_tool(
+        "TST_root", settings, loc, keys=["TST_branch_a", "TST_absent", "TST_root", "TST_branch_b"]
+    )
+
+    assert [r["key"] for r in result["results"]] == ["TST_root", "TST_branch_a", "TST_branch_b"]
+    assert result["results"][1]["value"] == "Branch A"
+    assert {k: result[k] for k in ("ok", "total", "found", "missing", "truncated")} == {
+        "ok": True,
+        "total": 4,
+        "found": 3,
+        "missing": ["TST_absent"],
+        "truncated": False,
+    }
+    assert result["next_offset"] is None
+
+
+def test_resolve_loc_batch_pages_under_the_budget(fake_mod_root, cache_dir, monkeypatch):
+    from functools import partial
+
+    from md_mcp.tools import resolver_tools
+    from md_mcp.util.response import fit_prefix
+
+    monkeypatch.setattr(resolver_tools, "fit_prefix", partial(fit_prefix, budget=700))
+    settings = mod_settings(fake_mod_root, cache_dir)
+    loc = LocalisationIndex(fake_mod_root, cache_dir, include_vanilla=False)
+    wanted = ["TST_root", "TST_root_desc", "TST_branch_a", "TST_branch_a_desc", "TST_branch_b"]
+
+    seen, offset = [], 0
+    while offset is not None:
+        page = resolve_loc_tool(None, settings, loc, keys=wanted, offset=offset)
+        assert page["total"] == 5 and page["results"]
+        seen += [r["key"] for r in page["results"]]
+        offset = page["next_offset"]
+        assert page["truncated"] is (offset is not None)
+
+    assert seen == wanted
+
+
+def test_resolve_loc_needs_a_key_and_a_whole_offset(fake_mod_root, cache_dir):
+    settings = mod_settings(fake_mod_root, cache_dir)
+    loc = LocalisationIndex(fake_mod_root, cache_dir, include_vanilla=False)
+
+    assert resolve_loc_tool(None, settings, loc) == {"ok": False, "error": "Pass key or keys"}
+    assert resolve_loc_tool(None, settings, loc, keys=["TST_root"], offset="x")["ok"] is False
+
+
 # (index, resolver, an id in the fake mod, fields its record carries, the miss message)
 RESOLVERS = [
     (

@@ -83,7 +83,7 @@ def _overlay_settings(mod_root, cache_dir, submod_root) -> Settings:
 # indexes, the `kind` of a definition finder) must not appear.
 TOOL_SIGNATURES = {
     "resolve_focus": "focus_id",
-    "resolve_loc": "key, lang=None",
+    "resolve_loc": "key=None, lang=None, keys=None, offset=None",
     "resolve_sprite": "name",
     "resolve_event": "event_id",
     "resolve_decision": "decision_id",

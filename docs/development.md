@@ -42,7 +42,8 @@ CI has two coverage gates, both at 85%: total coverage of `src`, and coverage
 of the lines a PR changes. To check both for the current branch:
 
 ```bash
-coverage run --source=src -m pytest -q
+coverage run -m pytest -q -n auto
+coverage combine -q
 coverage report --fail-under=85
 coverage xml
 diff-cover coverage.xml --compare-branch=origin/main --fail-under=85
@@ -271,7 +272,8 @@ Two workflows under `.github/workflows/`:
   from [`docs/validators.md`](./validators.md). The read-only integration job
   does not persist checkout credentials. A dependent job with only
   `issues: write` opens or updates a `nightly-failure` issue after integration
-  failures or job timeouts.
+  failures or job timeouts. It also runs the parser comparison and the macOS
+  half of `portable-cache` on main.
 
 ### Required PR checks
 
@@ -283,6 +285,10 @@ file does not apply it to GitHub.
 The ruleset requires the GitHub Actions jobs listed in the JSON. The Ubuntu
 26.04 trial and nightly integration are not merge gates. If a required job is
 renamed, confirm the new check name on a PR before updating the live ruleset.
+
+`portable-cache (macos-latest)` runs only when a PR touches the code or tests it
+covers, and otherwise reports as skipped, which counts as passed. GitHub cancels
+it when no macOS runner is free; rerun it then.
 
 ### Parser comparison
 

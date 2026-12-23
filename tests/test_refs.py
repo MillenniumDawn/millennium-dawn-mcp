@@ -102,6 +102,20 @@ def test_idea_pattern_matches_both_sides_of_swap_ideas(reference):
     assert _idea_pattern("TST_idea").search(reference)
 
 
+@pytest.mark.parametrize("keyword", ["add_ideas", "remove_ideas"])
+def test_idea_pattern_matches_entries_of_idea_lists(keyword):
+    pattern = _idea_pattern("TST_idea")
+    assert pattern.search(f"{keyword} = {{ TST_other TST_idea }}")
+    assert pattern.search(f"{keyword} = {{\n\t# note\n\tTST_other\n\tTST_idea\n}}")
+    assert pattern.search(f"{keyword} = {{ TST_idea_two }}") is None
+    assert pattern.search(f"{keyword} = {{ TST_other }} x = {{ TST_idea }}") is None
+
+
+def test_focus_pattern_matches_completion_checks():
+    assert _focus_pattern("TST_root").search("has_completed_focus = TST_root")
+    assert _focus_pattern("TST_root").search("has_completed_focus = TST_root_two") is None
+
+
 @pytest.mark.parametrize(
     ("kind", "directory", "script"),
     [
@@ -576,6 +590,36 @@ def test_find_references_labels_and_counts_each_action(tmp_path):
         "has_idea": 1,
         "remove_ideas": 1,
     }
+
+
+def test_find_references_counts_idea_lists_and_completed_focus_checks(tmp_path):
+    path = tmp_path / "history" / "countries" / "TST.txt"
+    path.parent.mkdir(parents=True)
+    path.write_text("add_ideas = {\n\tTST_other\n\tTST_spirit\n}\n", encoding="utf-8")
+    path = tmp_path / "common" / "decisions" / "tst.txt"
+    path.parent.mkdir(parents=True)
+    path.write_text("a = { visible = { has_completed_focus = TST_root } }\n", encoding="utf-8")
+
+    ideas = find_references(tmp_path, "idea", "TST_spirit")
+    focuses = find_references(tmp_path, "focus", "TST_root")
+
+    assert [(m["line"], m["action"]) for m in ideas["matches"]] == [(3, "adds")]
+    assert focuses["by_action"] == {"checks": 1}
+
+
+def test_find_references_tells_an_event_definition_from_a_call(tmp_path):
+    path = tmp_path / "events" / "tst.txt"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "country_event = {\n\tid = TST.1\n\toption = {\n"
+        "\t\tcountry_event = { id = TST.1 days = 5 }\n\t}\n}\n",
+        encoding="utf-8",
+    )
+
+    r = find_references(tmp_path, "event", "TST.1")
+
+    assert [(m["line"], m["action"]) for m in r["matches"]] == [(1, "mention"), (4, "fires")]
+    assert r["by_keyword"] == {"country_event": 1}
 
 
 @pytest.mark.parametrize("files_only", [False, True])

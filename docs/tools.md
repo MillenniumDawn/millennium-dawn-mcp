@@ -714,8 +714,9 @@ including the `add_idea` and `remove_idea` inside it), `changes` (`modify_*_flag
 `add_to_variable`), `checks` (`has_*`, `is_*`, `check_variable`, `tag`,
 `original_tag`, a prerequisite's `focus`), `fires` (`*_event`), `other` (`var`,
 `trait`, `decision`, ...) and `mention` (the bare id: loc, sprites, scripted
-definitions and calls). Every answer has `by_action` and `by_keyword`, the counts
-over all scanned matches, largest first; a filtered answer also echoes `action`.
+definitions and calls, and an event's own definition). Every answer has `by_action`
+and `by_keyword`, the counts over all scanned matches, largest first; `by_keyword`
+skips mentions. A filtered answer also echoes `action`.
 
 Returns `{ok, kind, target, total, returned, truncated, scan_truncated, by_action,
 by_keyword, matches}` or, with

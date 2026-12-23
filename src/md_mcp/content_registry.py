@@ -332,11 +332,23 @@ def _target_group(body: str) -> str:
     return r'(?<![\w.])("' + body + r'"|' + body + r")(?![\w.])"
 
 
+def _list_entry(keywords: str, target: str) -> str:
+    """`keyword = { a b target }`: the target as a bare entry of a list."""
+    return (
+        rf"\b(?:{keywords})\s*=\s*\{{"
+        + r'(?:\s++|#[^\n]*+|"[^"\n]*"|[^\s{}#"=]++)*?'
+        + _identifier(target)
+        + r"(?!\s*=)"
+    )
+
+
 def _focus_pattern(target: str) -> re.Pattern:
     # `focus = X`, `prerequisite = { focus = X }`, `mutually_exclusive = { focus = X }`,
-    # `complete_national_focus = X`, `mark_focus_tree_layout_dirty` style false-positives skipped.
+    # `has_completed_focus = X`, `complete_national_focus = X`,
+    # `mark_focus_tree_layout_dirty` style false-positives skipped.
     return re.compile(
-        r"\b(?:focus|complete_national_focus|unlock_national_focus)\s*=\s*" + _identifier(target)
+        r"\b(?:focus|has_completed_focus|complete_national_focus|unlock_national_focus)\s*=\s*"
+        + _identifier(target)
     )
 
 
@@ -376,7 +388,8 @@ def _idea_pattern(target: str) -> re.Pattern:
         + _identifier(target)
         + r"|\{\s*(?:[^{}]*\s)?(?:idea|add)\s*=\s*"
         + _identifier(target)
-        + r")"
+        + r")|"
+        + _list_entry("add_ideas|remove_ideas", target)
     )
 
 
@@ -462,11 +475,9 @@ def _trait_pattern(target: str) -> re.Pattern:
         + _identifier(target)
         + r"|\{\s*trait\s*=\s*"
         + _identifier(target)
-        + r")"
+        + r")|"
         # Character roles and leader effects list traits as `traits = { a b }`.
-        + r'|\btraits\s*=\s*\{(?:\s++|#[^\n]*+|"[^"\n]*"|[^\s{}#"=]++)*?'
-        + _identifier(target)
-        + r"(?!\s*=)"
+        + _list_entry("traits", target)
     )
 
 

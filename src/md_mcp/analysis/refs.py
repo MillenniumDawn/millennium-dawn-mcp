@@ -80,7 +80,10 @@ def find_references(
         }
 
     if action is not None and action not in ACTIONS:
-        return {"ok": False, "error": f"Unknown action '{action}'. Use one of: {list(ACTIONS)}"}
+        return {
+            "ok": False,
+            "error": f"Unknown action {action!r:.100}. Use one of: {', '.join(ACTIONS)}",
+        }
 
     limit, offset = max(0, limit), max(0, offset)
     pattern = _PATTERNS[canonical](target)
@@ -137,6 +140,8 @@ def find_references(
                         allow_quoted_scopes=canonical == "variable",
                     ):
                         keyword = _keyword(m)
+                        if canonical == "event" and _defines_event(rel, text, m.start()):
+                            keyword = None
                         label = _action(keyword)
                         if canonical == "idea" and _inside_swap(text, m.start()):
                             label = "swaps"
@@ -281,6 +286,11 @@ def _keyword(match: re.Match) -> Optional[str]:
         return None
     found = _KEYWORD_RE.match(match.group(0))
     return found.group(0) if found else None
+
+
+def _defines_event(rel: str, text: str, pos: int) -> bool:
+    """True for an unindented event block in `events/`: the definition, not a call that fires it."""
+    return rel.startswith("events/") and text[pos - 1 : pos] in ("", "\n")
 
 
 _SWAP_OPEN_RE = re.compile(r"\bswap_ideas\s*=\s*\{[^{}]*\Z")

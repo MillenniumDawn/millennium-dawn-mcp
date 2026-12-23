@@ -2,18 +2,15 @@
 
 ## Unreleased
 
-### Added
-
-- `find_references` labels each match with what it does to the target (adds, removes,
-  swaps, changes, checks, fires) and counts them in `by_action` and `by_keyword`.
-  `action="removes"` and the like keep only those matches.
-
 ### Changed
 
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.
 - `generate_focus`, `generate_decision` and `generate_event` write log lines that name the
   country with `GetTag` instead of `GetName`, matching Millennium Dawn's log convention.
   State events use `GetID`. Operative events keep `GetName`.
+- `find_references` labels each match with what it does to the target (adds, removes,
+  swaps, changes, checks, fires) and counts them in `by_action` and `by_keyword`.
+  `action="removes"` and the like keep only those matches.
 
 ### Fixed
 
@@ -66,6 +63,8 @@
 - `find_references` and `check_refs` recognize character recruitment, retirement,
   promotion, `is_character`, leader trait effects and trait lists. Idea searches
   find both sides of `swap_ideas`.
+- `find_references` finds `has_completed_focus = X` for a focus, and ideas named inside
+  `add_ideas = { A B }` or `remove_ideas = { A B }` lists. It missed both before.
 - `parse_file(top_level_only=True)` lists nodes even above the full AST size
   limit without retaining nested syntax trees. `list_country_content` rejects
   unknown `include` categories.

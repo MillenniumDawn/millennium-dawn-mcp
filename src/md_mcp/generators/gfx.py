@@ -20,7 +20,6 @@ from typing import Callable, Iterator, NamedTuple, Optional, Sequence
 from ..util.encoding import read_text
 from ..util.pathing import PathAccessError, validate_user_path
 from ..util.response import enforce_budget, paginate
-from ._blocks import check_identifiers
 
 IMAGE_EXTENSIONS = {".dds", ".png", ".tga"}
 # The sprite entry types in Millennium Dawn's interface files that take one
@@ -101,11 +100,10 @@ def generate_gfx_entry(
         raise ValueError(f"Unsupported kind: {kind}. Use one of: {', '.join(ENTRY_KINDS)}")
     if frames is not None and frames < 1:
         raise ValueError(f"frames must be 1 or more, got {frames}")
-    check_identifiers(name=name)
-    if '"' in texturefile or not texturefile.strip() or len(texturefile.splitlines()) > 1:
-        raise ValueError(
-            f"texturefile must be a single-line path without quotes, got {texturefile!r}"
-        )
+    # Both are written in quotes, so spaces are fine: some leader portraits have them.
+    for label, value in (("name", name), ("texturefile", texturefile)):
+        if '"' in value or not value.strip() or len(value.splitlines()) > 1:
+            raise ValueError(f"{label} must be one line of text without quotes, got {value!r}")
     return enforce_budget(
         {
             "txt": _render_entry(

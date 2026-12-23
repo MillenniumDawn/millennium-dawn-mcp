@@ -95,6 +95,7 @@ from .tools.upstream_analysis import (
 from .tools.validation_tools import validate_list_tool, validate_tool
 from .util.index_anchor import IndexAnchorError
 from .util.offload import BoundedOffloader
+from .util.response import enforce_budget
 from .validators import ValidatorRunner
 
 logger = logging.getLogger("md_mcp")
@@ -120,9 +121,11 @@ def _generator(function: Callable[..., dict]) -> Callable[..., dict]:
     @wraps(function)
     def run(*args: object, **kwargs: object) -> dict:
         try:
-            return {"ok": True, **function(*args, **kwargs)}
+            result = {"ok": True, **function(*args, **kwargs)}
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            # The message quotes the caller's input, which can be any length.
+            result = {"ok": False, "error": str(exc)[:500]}
+        return enforce_budget(result, heavy_keys=("txt", "loc_yml_keys"))
 
     return run
 

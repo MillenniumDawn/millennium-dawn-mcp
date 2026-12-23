@@ -1287,7 +1287,8 @@ dropped keys instead of exceeding the MCP response cap.
 `generate_gfx_entry` and `generate_loc_stub` return `ok: true` with their
 text, or `{ok: false, error}` for input that would produce broken script:
 an id, tag, namespace, icon or picture that is not a plain identifier
-(letters, digits, `_ . -`), a raw script argument (`available`,
+(letters, digits, `_ . -`; a decision `icon` may also be a block), a sprite
+name or texture path with quotes or line breaks, a raw script argument (`available`,
 `completion_reward`, `modifier`, an option's `effects`, and the rest) that
 does not parse on its own, a negative focus cost, an event number below 1,
 a GFX kind other than `spriteType`, `frameAnimatedSpriteType`,

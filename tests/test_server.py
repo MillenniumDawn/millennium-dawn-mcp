@@ -761,6 +761,13 @@ def test_generator_input_errors_reach_the_caller(server, name, arguments, error)
     assert error in payload["error"]
 
 
+def test_generator_errors_stay_short_when_they_quote_huge_input(server):
+    payload = _call(server, "generate_focus", {"id": "a b" * 60_000, "tag": "TST"})
+
+    assert payload["error"].startswith("id must be a plain identifier")
+    assert len(payload["error"]) <= 500
+
+
 def test_generator_success_reports_ok(server):
     payload = _call(server, "generate_gfx_entry", {"name": "GFX_x", "texturefile": "gfx/x.dds"})
 

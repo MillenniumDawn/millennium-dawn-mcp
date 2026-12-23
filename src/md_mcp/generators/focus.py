@@ -69,7 +69,7 @@ def generate_focus(
         id=id,
         tag=tag,
         icon=icon or None,
-        relative_position_id=relative_position_id,
+        relative_position_id=relative_position_id or None,
         prerequisites=prerequisites,
         mutually_exclusive=mutually_exclusive,
         search_filters=search_filters,

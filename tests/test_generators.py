@@ -186,7 +186,15 @@ def test_event_invalid_ai_chance_rejected():
             {"namespace": "tst", "number": 1, "options": [{"effects": "a = { b"}]},
             "options[0].effects is not valid script",
         ),
+        (
+            generate_event,
+            {"namespace": "tst", "number": 1, "options": [{"effects": ["a = b"]}]},
+            "options[0].effects must be script text, got list",
+        ),
         (generate_decision, {"id": "TST dec"}, "id must be a plain identifier"),
+        (generate_decision, {"id": "TST_dec", "icon": "bad icon"}, "icon must be one name"),
+        (generate_decision, {"id": "TST_dec", "icon": "a cost = 5"}, "icon must be one name"),
+        (generate_decision, {"id": "TST_dec", "icon": "a }"}, "icon is not valid script"),
         (
             generate_decision,
             {"id": "TST_dec", "complete_effect": "a = b = c"},
@@ -208,7 +216,7 @@ def test_event_invalid_ai_chance_rejected():
             {"name": "GFX_x", "texturefile": "x.dds", "frames": 0},
             "frames must be 1 or more",
         ),
-        (generate_gfx_entry, {"name": "GFX x", "texturefile": "x.dds"}, "name must be a plain"),
+        (generate_gfx_entry, {"name": 'GFX"x', "texturefile": "x.dds"}, "name must be one line"),
         (generate_gfx_entry, {"name": "GFX_x", "texturefile": 'x".dds'}, "texturefile must be"),
         (generate_loc_stub, {"keys": [], "lang": "english"}, "lang must be a language header"),
         (generate_loc_stub, {"keys": [{"value": "x"}]}, "keys[0].key must be"),
@@ -227,6 +235,19 @@ def test_decision_icon_may_still_be_a_block():
     out = generate_decision(id="TST_dec", icon="{ key = GFX_a trigger = { always = yes } }")
 
     assert "icon = { key = GFX_a trigger = { always = yes } }" in out["txt"]
+
+
+def test_empty_optional_ids_count_as_omitted():
+    focus = generate_focus(id="TST_a", tag="TST", icon="", relative_position_id="")["txt"]
+    assert "relative_position_id" not in focus and "GFX_placeholder_focus" in focus
+    assert "allowed" not in generate_decision(id="TST_dec", tag="", icon="")["txt"]
+    assert "allowed" not in generate_idea(id="TST_idea", tag="", picture="")["txt"]
+
+
+def test_gfx_name_may_contain_spaces():
+    out = generate_gfx_entry(name="Alexander Zakharchenko", texturefile="gfx/leaders/a.dds")
+
+    assert 'name = "Alexander Zakharchenko"' in out["txt"]
 
 
 def test_gfx_kind_is_case_insensitive():

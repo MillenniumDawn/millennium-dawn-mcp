@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Optional, Union
 
-from ..paradox import ParseError, parse_string
+from ..paradox import Node, ParseError, parse_string
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_.\-]+")
 
@@ -44,9 +44,20 @@ def check_scripts(**bodies: Optional[str]) -> None:
     stray `}` would end the block early or leave it open.
     """
     for label, body in bodies.items():
-        if not body:
-            continue
-        try:
-            parse_string(body)
-        except ParseError as exc:
-            raise ValueError(f"{label} is not valid script: {exc}") from None
+        if body:
+            _parse(label, body)
+
+
+def check_value(label: str, value: Optional[str]) -> None:
+    """Raise ValueError unless `value` is one script value: a name, a string or a block."""
+    if value and len(_parse(label, f"{label} = {value}").children()) != 1:
+        raise ValueError(f"{label} must be one name or block, got {value!r}")
+
+
+def _parse(label: str, body: object) -> Node:
+    if not isinstance(body, str):
+        raise ValueError(f"{label} must be script text, got {type(body).__name__}")
+    try:
+        return parse_string(body)
+    except ParseError as exc:
+        raise ValueError(f"{label} is not valid script: {exc}") from None

@@ -49,7 +49,7 @@ def generate_idea(
       removal_cost         — `removal_cost = N` (default -1 = unremovable)
       title, description   — loc values for `ID` / `ID_desc`
     """
-    check_identifiers(id=id, tag=tag, picture=picture or None)
+    check_identifiers(id=id, tag=tag or None, picture=picture or None)
     check_scripts(
         modifier=modifier,
         research_bonus=research_bonus,
@@ -95,10 +95,9 @@ def generate_idea(
 
     parts.append("\t\t}")
 
-    txt = "\n".join(parts)
     return enforce_budget(
         {
-            "txt": txt,
+            "txt": "\n".join(parts),
             "loc_yml_keys": [
                 {"key": id, "value": title or id.replace("_", " ").title()},
                 {"key": f"{id}_desc", "value": description or "TODO: idea description."},

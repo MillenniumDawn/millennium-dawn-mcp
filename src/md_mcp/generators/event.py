@@ -114,10 +114,9 @@ def generate_event(
         parts.pop()
     parts.append("}")
 
-    txt = "\n".join(parts)
     return enforce_budget(
         {
-            "txt": txt,
+            "txt": "\n".join(parts),
             "namespace_directive": f"add_namespace = {namespace}",
             "loc_yml_keys": loc_keys,
         },

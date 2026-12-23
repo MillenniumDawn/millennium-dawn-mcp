@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ..util.response import enforce_budget
-from ._blocks import block, check_identifiers, check_scripts, indent
+from ._blocks import block, check_identifiers, check_scripts, check_value, indent
 
 
 def generate_decision(
@@ -58,9 +58,9 @@ def generate_decision(
       target_trigger      — `target_trigger = { FROM = { ... } }` (per-target filter)
       title, description  — loc values for `ID` / `ID_desc`
     """
-    check_identifiers(id=id, tag=tag)
+    check_identifiers(id=id, tag=tag or None)
+    check_value("icon", icon)
     check_scripts(
-        icon=f"icon = {icon}" if icon else None,
         allowed=allowed,
         visible=visible,
         available=available,
@@ -123,10 +123,9 @@ def generate_decision(
 
     parts.append("\t}")
 
-    txt = "\n".join(parts)
     return enforce_budget(
         {
-            "txt": txt,
+            "txt": "\n".join(parts),
             "loc_yml_keys": [
                 {"key": id, "value": title or id.replace("_", " ").title()},
                 {"key": f"{id}_desc", "value": description or "TODO: decision description."},

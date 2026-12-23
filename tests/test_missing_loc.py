@@ -304,6 +304,19 @@ def test_file_route_skips_scripted_localisation_calls(fake_mod_root, cache_dir):
     assert "TST.3.d" in result["txt"]
 
 
+def test_literal_text_is_not_a_missing_key(fake_mod_root, cache_dir):
+    (fake_mod_root / "events" / "literal.txt").write_text(
+        'country_event = { id = Testns.31 title = "5.5 Magnitude Earthquake!" '
+        "desc = Testns.31.d option = { name = Testns.31.a } }",
+        encoding="utf-8",
+    )
+    tool = _tool(fake_mod_root, cache_dir)
+
+    for result in (tool(file="events/literal.txt"), tool(event_ids=["Testns.31"])):
+        assert result["complete"] is True
+        assert [entry["key"] for entry in result["loc_yml_keys"]] == ["Testns.31.a", "Testns.31.d"]
+
+
 @pytest.mark.parametrize("drop_kind", ["size", "text", "keys"])
 def test_file_route_reconciles_final_budget_drops(fake_mod_root, cache_dir, monkeypatch, drop_kind):
     source = fake_mod_root / "common" / "national_focus" / f"budget_{drop_kind}.txt"

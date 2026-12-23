@@ -21,7 +21,7 @@ from typing import Sequence
 from ..util.response import enforce_budget
 
 _LANG_HEADER = re.compile(r"l_[a-z_]+")
-_LOC_KEY = re.compile(r"[A-Za-z0-9_.\-]+")
+LOC_KEY = re.compile(r"[A-Za-z0-9_.\-]+")
 _LOC_LINE_BREAKS = str.maketrans(
     {
         "\n": r"\n",
@@ -65,7 +65,7 @@ def generate_loc_stub(
     for i, entry in enumerate(keys):
         k = entry.get("key")
         v = entry.get("value")
-        if not isinstance(k, str) or not _LOC_KEY.fullmatch(k):
+        if not isinstance(k, str) or not LOC_KEY.fullmatch(k):
             raise ValueError(f"keys[{i}].key must be a localisation key, got {k!r}")
         if not isinstance(v, str):
             raise ValueError(f"keys[{i}].value must be a string, got {v!r}")

@@ -1481,7 +1481,8 @@ Generate an English YAML stub for missing localisation keys associated with
 selected focus and event ids. Existing keys are excluded. Event titles,
 descriptions, and option names are read from the indexed event source. Every
 `title`/`desc` counts, including triggered `{ trigger = { ... } text = KEY }`
-variants. Hidden events need neither. `[Scripted]` loc calls are skipped.
+variants. Hidden events need neither. `[Scripted]` loc calls and literal text,
+such as a quoted title, are skipped.
 Unsupported structured keys are reported as partial output. It returns text only and never writes
 mod files. `complete` is true only when every requested id resolved, all keys
 fit the requested page, and the text was not clipped; otherwise `partial` is

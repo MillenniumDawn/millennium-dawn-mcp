@@ -205,6 +205,7 @@ TOOL_SIGNATURES = {
     ),
     "check_refs": "tag=None, files=None, kinds=None, limit=200, offset=0, counts_only=False",
     "focus_layout": "tag=None, file=None, include_positions=False, limit=300, offset=0",
+    "suggest_focus_position": "parent, file=None, count=3, below=1",
     "render_focus_tree": (
         "tree=None, file=None, tag=None, country=None, completed=None, date=None, focus_ids=None, "
         "region=None, margin=2, hide_branches=None, highlight=None, labels='both', format='png', "
@@ -611,6 +612,7 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
     ),
     "check_refs": ({"tag": "TST"}, {"ok": True, "files_scanned": 1, "total_unresolved": 4}),
     "focus_layout": ({"tag": "TST"}, {"ok": True, "focus_count": 3}),
+    "suggest_focus_position": ({"parent": "TST_root"}, {"ok": True, "parent": "TST_root"}),
     "render_focus_tree": (
         {"tag": "TST", "format": "html"},
         {"ok": True, "country": "TST", "source": "working tree"},

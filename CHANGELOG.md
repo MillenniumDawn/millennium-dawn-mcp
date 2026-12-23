@@ -7,6 +7,10 @@
 - `show_definition(kind, id)` returns the source text of any indexed definition, such as
   a scripted effect, character, idea or MIO, with its file and line range. It replaces a
   `resolve_*` call followed by a file read, and pages long definitions with `offset`.
+- `suggest_focus_position(parent)` suggests free x/y slots for a new focus under an existing
+  one, nearest column first, clear of the collisions and spacing warnings `focus_layout`
+  reports. It gives the `relative_position_id` offsets to write and lists the parent's current
+  children. Shared focuses are checked in every tree that imports them.
 
 ### Changed
 

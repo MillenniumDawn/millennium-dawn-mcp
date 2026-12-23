@@ -969,6 +969,29 @@ Fractional coordinates are preserved. Positions influenced by `allow_branch` anc
 `offset` are marked `dynamic`; dynamic positions are excluded from static
 collision checks. Independent trees are resolved separately.
 
+### `suggest_focus_position(parent, file?, count?, below?) -> dict`
+
+Free grid slots for a new focus placed under `parent`. The row is `below` rows
+under the parent (default 1); columns are tried nearest first (0, +1, -1, +2,
+...), up to 60 on each side. A slot is free when no focus in that row is less than
+two columns away, so a new focus there adds no `focus_layout` collision or
+spacing warning. Each suggestion is kept clear of the ones before it.
+`count` (default 3, at most 20) is how many to return.
+
+Returns `{ok, parent, file, trees, parent_position, suggestions, children_total,
+children}`. Each suggestion gives the absolute `x`/`y` and what to write in the
+focus: `relative_position_id = parent`, `x = relative_x`, `y = relative_y`.
+`children` lists up to 50 focuses that already require the parent, with their
+positions. A `hint` appears when the row has fewer free slots than asked.
+
+The tree comes from the parent's indexed file, or from `file=`. A shared or
+joint focus is checked in every tree that imports it (or one of the shared
+focuses it requires) with `shared_focus = X`, and `trees` names them. That can
+take several seconds for a shared tree imported by dozens of countries (about
+7 s for the EU tree on Millennium Dawn); pass `file=` of one importing tree to
+check that tree only. A parent whose position does not resolve returns
+`ok: false`; `focus_layout` names the chain error.
+
 ### `render_focus_tree(tree?, file?, tag?, country?, completed?, date?, focus_ids?, region?, margin?, hide_branches?, highlight?, labels?, format?, scale?, ref?, limit?) -> dict`
 
 Draws one assembled focus tree the way the MD VSCode extension's focus preview

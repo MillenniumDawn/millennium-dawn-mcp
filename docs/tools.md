@@ -58,6 +58,25 @@ index picked (the last one), matched by its line. If no definition starts on
 the indexed line, or several do, the call returns `ok: false` with an `error`
 instead of guessing. A stale index is the usual cause; rebuild it.
 
+### `show_definition(kind: str, id: str, offset?: int) -> dict`
+
+Return the source text of one indexed definition, so an agent can read it
+without a `resolve_*` call and a file read. `kind` is one of `focus`, `event`,
+`decision_category`, `decision`, `idea`, `country_tag`, `character`, `trait`,
+`scripted_effect`, `scripted_trigger`, `on_action`, `technology`,
+`dynamic_modifier`, `modifier_definition`, `country_history`, `oob`,
+`division_template`, `mio`, `ai_strategy`, `scripted_gui` or `sprite`
+(localisation values come from `resolve_loc`).
+
+Returns `{ok, kind, id, file, line, end_line, txt, txt_bytes,
+txt_returned_bytes, txt_truncated, txt_total_chars, txt_offset,
+txt_next_offset}`. The text is sliced from the file as written, comments
+included, starting at the definition the index picked (the same one
+`resolve_*` reports for a duplicate id). `country_history` and `oob` return
+the whole file. Long text pages by character: call again with
+`offset=txt_next_offset` until it is null. A record whose line no longer starts
+a definition returns `ok: false` and says the index may be stale.
+
 ### `resolve_loc(key: str, lang?: str) -> dict`
 
 Look up a localisation key. Falls back to English if missing in the requested

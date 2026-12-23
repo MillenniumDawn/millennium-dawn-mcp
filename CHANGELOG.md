@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- `show_definition(kind, id)` returns the source text of any indexed definition, such as
+  a scripted effect, character, idea or MIO, with its file and line range. It replaces a
+  `resolve_*` call followed by a file read, and pages long definitions with `offset`.
+
 ### Changed
 
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.

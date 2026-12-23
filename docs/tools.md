@@ -1335,6 +1335,9 @@ to parse or a key count falls at a block path. `dropped_total` counts losses;
 `dropped_keys` lists up to 20 paths such as `focus_tree/focus/id`.
 This check ignores scalar values, order and `log` lines. It allows the
 formatter to combine certain focus and MIO blocks and consolidate `add_ideas`.
+It also allows the removals upstream makes on purpose: a focus reward, gate or
+`mutually_exclusive`, a decision effect, or an idea's `on_add`/`on_remove` that
+is empty or holds only `log` lines. Any other empty block still counts.
 It does not distinguish sibling blocks with the same path.
 
 Localisation results add `categories` and, for input with a BOM, `had_bom`.

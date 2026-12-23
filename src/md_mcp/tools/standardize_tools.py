@@ -330,6 +330,25 @@ _MERGED_FOCUS_BLOCKS = {
     "bypass_effect",
 }
 _MERGED_TRAIT_BLOCKS = {"equipment_bonus", "production_bonus", "organization_modifier"}
+# Blocks the formatters remove on purpose when they run nothing but `log` lines. An
+# empty block anywhere else can matter: `random_list = { 80 = { } ... }`, an empty idea.
+_DROPPED_FOCUS_BLOCKS = {
+    "available",
+    "bypass",
+    "cancel",
+    "mutually_exclusive",
+    "completion_reward",
+    "select_effect",
+    "bypass_effect",
+}
+_DROPPED_EFFECT_BLOCKS = {
+    "complete_effect",
+    "remove_effect",
+    "timeout_effect",
+    "cancel_effect",
+    "on_add",
+    "on_remove",
+}
 
 type _Key = tuple[tuple[str, ...], str]
 
@@ -355,8 +374,31 @@ def _idea_names(node: Node) -> list[str]:
     return names
 
 
-def _keys(text: str) -> Counter[_Key] | None:
-    """Count keys by path and shape without comparing scalar values or order."""
+def _droppable(parent: Node, block: Node) -> bool:
+    match (parent.name or "").lower():
+        case "focus" | "shared_focus" | "joint_focus":
+            names = _DROPPED_FOCUS_BLOCKS
+        case _:
+            names = _DROPPED_EFFECT_BLOCKS
+    return (block.name or "").lower() in names and _holds_only_logs(block)
+
+
+def _holds_only_logs(node: Node) -> bool:
+    """True for an empty block, or one with nothing in it but `log` lines."""
+    return all(
+        _holds_only_logs(child)
+        if isinstance(child.value, list)
+        else child.operator is not None and (child.name or "").lower() == "log"
+        for child in node.children()
+    )
+
+
+def _keys(text: str, *, skip_log_only: bool = False) -> Counter[_Key] | None:
+    """Count keys by path and shape without comparing scalar values or order.
+
+    `skip_log_only` leaves out the log-only blocks upstream removes on purpose;
+    it applies to the input side only.
+    """
     try:
         root = parse_string(text)
     except ParseError, RecursionError, ValueError:
@@ -372,6 +414,8 @@ def _keys(text: str) -> Counter[_Key] | None:
             if name == "add_ideas" and (names := _idea_names(child)):
                 ideas.update(names)
             elif isinstance(child.value, list):
+                if skip_log_only and _droppable(node, child):
+                    continue
                 if name not in merged:
                     keys[key, "block"] += 1
                 if _mergeable(node, name):
@@ -389,7 +433,7 @@ def _keys(text: str) -> Counter[_Key] | None:
 
 
 def _check_changes(kind: str, before: str, after: str) -> dict | None:
-    old = _keys(before)
+    old = _keys(before, skip_log_only=True)
     if old is None:
         return {
             "ok": False,

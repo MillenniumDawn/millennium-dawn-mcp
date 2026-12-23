@@ -899,6 +899,72 @@ def test_allows_merging_sibling_effects_without_losing_statements(fake_mod_root,
     assert result["ok"] is True
 
 
+@pytest.mark.parametrize(
+    ("kind", "head", "block"),
+    [
+        ("focus", "focus = { id = a", 'completion_reward = { log = "x" }'),
+        ("focus", "shared_focus = { id = a", "available = { }"),
+        ("decision", "tst_decision = { cost = 1", 'complete_effect = { log = "x" }'),
+        ("idea", "tst_idea = { cost = 1", 'on_add = { if = { limit = { } log = "x" } }'),
+    ],
+)
+def test_allows_dropping_blocks_that_hold_only_logs(fake_mod_root, monkeypatch, kind, head, block):
+    _stub_upstream(monkeypatch, f"{head} }}")
+    result = standardize_tool(fake_mod_root, content=f"{head} {block} }}", content_type=kind)
+
+    assert result["ok"] is True
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "missing"),
+    [
+        (
+            "random_list = { 80 = { } 20 = { add_stability = 0.1 } }",
+            "random_list = { 20 = { add_stability = 0.1 } }",
+            "random_list/80",
+        ),
+        (
+            "country = { tst_a = { } tst_b = { cost = 1 } }",
+            "country = { tst_b = { cost = 1 } }",
+            "country/tst_a",
+        ),
+        (
+            'country_event = { id = a.1 option = { log = "x" } }',
+            "country_event = { id = a.1 }",
+            "country_event/option",
+        ),
+        (
+            "tst_decision = { cost = 1 available = { } }",
+            "tst_decision = { cost = 1 }",
+            "tst_decision/available",
+        ),
+    ],
+)
+def test_refuses_dropping_empty_blocks_that_matter(
+    fake_mod_root, monkeypatch, before, after, missing
+):
+    _stub_upstream(monkeypatch, after)
+    result = standardize_tool(fake_mod_root, content=before, content_type="event")
+
+    assert result["ok"] is False
+    assert result["dropped_keys"] == [missing]
+
+
+def test_refuses_dropping_a_block_with_a_log_and_an_effect(fake_mod_root, monkeypatch):
+    _stub_upstream(monkeypatch, "focus = { id = a }")
+    result = standardize_tool(
+        fake_mod_root,
+        content='focus = { id = a completion_reward = { log = "x" add_stability = 0.1 } }',
+        content_type="focus",
+    )
+
+    assert result["ok"] is False
+    assert result["dropped_keys"] == [
+        "focus/completion_reward",
+        "focus/completion_reward/add_stability",
+    ]
+
+
 def test_allows_reordering_rewritten_logs_and_folded_lists(fake_mod_root: Path, monkeypatch):
     _stub_upstream(
         monkeypatch,

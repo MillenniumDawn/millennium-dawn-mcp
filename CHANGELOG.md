@@ -25,7 +25,9 @@
   config file, not as `--mod-root`. Issue #438.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
-  `country_event` block. Issue #426.
+  `country_event` block. Issue #426. It still allows the empty or log-only reward,
+  gate and effect blocks the formatter removes on purpose, such as the default
+  `completion_reward` that `generate_focus` writes.
 - `standardize` pages long output with `offset=`, so whole focus trees and event
   files can be read instead of stopping at the first clipped page. Issue #427.
 - Over-budget responses keep empty dict fields instead of dropping them and marking

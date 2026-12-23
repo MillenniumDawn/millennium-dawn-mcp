@@ -121,7 +121,9 @@ TOOL_SIGNATURES = {
     "find_division_templates": "query=None, limit=200, offset=0",
     "find_oobs": "query=None, limit=200, offset=0",
     "lookup_docs": "kind, key=None, limit=100, offset=0, content_offset=None, content_limit=None",
-    "find_references": "kind, target, limit=100, offset=0, snippet_chars=120, files_only=False",
+    "find_references": (
+        "kind, target, limit=100, offset=0, snippet_chars=120, files_only=False, action=None"
+    ),
     "find_unreferenced": "kind, file, limit=200, offset=0, include_hits=False",
     "list_country_content": "tag, include=None, limit_per_category=100",
     "check_equipment_variant": "text, limit=100, offset=0",

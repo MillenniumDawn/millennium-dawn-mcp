@@ -396,8 +396,9 @@ def build_server(settings: Settings):
         offset: int = 0,
         snippet_chars: int = 120,
         files_only: bool = False,
+        action: Optional[str] = None,
     ) -> dict:
-        """Find refs to focuses/events/decisions/ideas, tags, characters, traits, AI strategies, scripted definitions and GUIs, loc/sprites, flags or variables. files_only groups by file."""
+        """Find refs to focuses/events/decisions/ideas, tags, characters, traits, AI strategies, scripted definitions and GUIs, loc/sprites, flags or variables. Counts by_action (adds, removes, swaps, changes, checks, fires, other, mention); action= filters. files_only groups by file."""
         return find_references(
             settings.mod_root,
             kind,
@@ -407,6 +408,7 @@ def build_server(settings: Settings):
             offset=offset,
             snippet_chars=snippet_chars,
             files_only=files_only,
+            action=action,
         )
 
     @mcp.tool(name="find_unreferenced")

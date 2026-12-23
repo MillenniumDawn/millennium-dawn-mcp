@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from ..content_registry import (
     REFERENCE_EXTENSIONS,
@@ -47,6 +47,7 @@ def find_references(
     snippet_chars: int = 120,
     files_only: bool = False,
     prefilter: bool = True,
+    action: Optional[str] = None,
 ) -> dict:
     """Return every match of `target` in the files relevant to its reference kind.
 
@@ -63,6 +64,10 @@ def find_references(
     `re.escape(target)` as a mandatory literal (no IGNORECASE, and no optional
     or alternation branch that omits it), so a file lacking the raw target
     cannot match. `prefilter=False` disables the shortcut (equivalence tests).
+
+    Each match is labelled with what the referring line does to the target
+    (`ACTIONS`), counted in `by_action` and `by_keyword` over every scanned
+    match. `action` keeps only the matches with that label.
     """
     canonical = REFERENCE_KIND_ALIASES.get(kind, kind)
     if canonical not in _PATTERNS:
@@ -74,6 +79,12 @@ def find_references(
             ),
         }
 
+    if action is not None and action not in ACTIONS:
+        return {
+            "ok": False,
+            "error": f"Unknown action {action!r:.100}. Use one of: {', '.join(ACTIONS)}",
+        }
+
     limit, offset = max(0, limit), max(0, offset)
     pattern = _PATTERNS[canonical](target)
     exts = _EXTENSIONS.get(canonical, (".txt",))
@@ -83,6 +94,8 @@ def find_references(
 
     matches: list[dict] = []
     file_hits: dict[str, int] = {}
+    by_action: dict[str, int] = {}
+    by_keyword: dict[str, int] = {}
     # Hard scan cap — protects against pathological short loc-key matches that
     # have hundreds of thousands of hits across the whole mod.
     scan_cap = max(limit + offset, 100) * 50 if not files_only else 100_000
@@ -126,6 +139,17 @@ def find_references(
                         loc_yaml=loc_yaml,
                         allow_quoted_scopes=canonical == "variable",
                     ):
+                        keyword = _keyword(m)
+                        if canonical == "event" and _defines_event(rel, text, m.start()):
+                            keyword = None
+                        label = _action(keyword)
+                        if canonical == "idea" and _inside_swap(text, m.start()):
+                            label = "swaps"
+                        by_action[label] = by_action.get(label, 0) + 1
+                        if keyword is not None:
+                            by_keyword[keyword] = by_keyword.get(keyword, 0) + 1
+                        if action is not None and label != action:
+                            continue
                         if files_only:
                             file_hits[rel] = file_hits.get(rel, 0) + 1
                             continue
@@ -145,11 +169,19 @@ def find_references(
                                 "line": line,
                                 "col": col,
                                 "snippet": snippet,
+                                "action": label,
                             }
                         )
                         if len(matches) >= scan_cap:
                             scan_truncated = True
                             break
+
+    counts: dict[str, Any] = {
+        "by_action": dict(sorted(by_action.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "by_keyword": dict(sorted(by_keyword.items(), key=lambda kv: (-kv[1], kv[0]))),
+    }
+    if action is not None:
+        counts["action"] = action
 
     if files_only:
         files_list = [
@@ -169,6 +201,7 @@ def find_references(
                 "files_returned": n,
                 "truncated": offset + n < total,
                 "scan_truncated": scan_truncated,
+                **counts,
                 "files": files_page_items[:n],
             }
 
@@ -189,6 +222,7 @@ def find_references(
             "returned": n,
             "truncated": offset + n < total,
             "scan_truncated": scan_truncated,
+            **counts,
             "matches": sliced[:n],
         }
 
@@ -204,6 +238,84 @@ def find_references(
 
         fitted = fit_prefix(clipped(len(snippet)), len(snippet), clipped)
     return enforce_budget(fitted)
+
+
+# What a referring line does to its target, judged from the keyword before it.
+ACTIONS = ("adds", "removes", "swaps", "changes", "checks", "fires", "other", "mention")
+# `focus = X` sits in prerequisite and mutually_exclusive blocks;
+# `traits = { X }` lists a character's traits.
+_CHECK_KEYWORDS = frozenset(
+    {"tag", "original_tag", "original_tag_to_check", "tag_to_check", "focus"}
+)
+_ADD_KEYWORDS = frozenset({"traits"})
+_CHANGE_KEYWORDS = frozenset(
+    {
+        "add_to_variable",
+        "subtract_from_variable",
+        "multiply_variable",
+        "divide_variable",
+        "clamp_variable",
+        "modulo_variable",
+    }
+)
+_ACTION_PREFIXES = (
+    ("swap_", "swaps"),
+    ("remove_", "removes"),
+    ("clr_", "removes"),
+    ("retire_", "removes"),
+    ("has_", "checks"),
+    ("is_", "checks"),
+    ("check_", "checks"),
+    ("modify_", "changes"),
+    ("add_", "adds"),
+    ("set_", "adds"),
+    ("create_", "adds"),
+    ("activate_", "adds"),
+    ("unlock_", "adds"),
+    ("complete_", "adds"),
+    ("recruit_", "adds"),
+    ("promote_", "adds"),
+    ("change_", "adds"),
+)
+_KEYWORD_RE = re.compile(r"[A-Za-z_]\w*")
+
+
+def _keyword(match: re.Match) -> Optional[str]:
+    """The keyword that introduces the reference, or None when the match is the bare id."""
+    if match.lastindex and match.start(match.lastindex) == match.start():
+        return None
+    found = _KEYWORD_RE.match(match.group(0))
+    return found.group(0) if found else None
+
+
+def _defines_event(rel: str, text: str, pos: int) -> bool:
+    """True for an unindented event block in `events/`: the definition, not a call that fires it."""
+    return rel.startswith("events/") and text[pos - 1 : pos] in ("", "\n")
+
+
+_SWAP_OPEN_RE = re.compile(r"\bswap_ideas\s*=\s*\{[^{}]*\Z")
+
+
+def _inside_swap(text: str, pos: int) -> bool:
+    """True when `pos` sits directly inside a `swap_ideas = { ... }` block."""
+    return _SWAP_OPEN_RE.search(text, max(0, pos - 400), pos) is not None
+
+
+def _action(keyword: Optional[str]) -> str:
+    if keyword is None:
+        return "mention"
+    if keyword in _CHANGE_KEYWORDS:
+        return "changes"
+    if keyword in _CHECK_KEYWORDS:
+        return "checks"
+    if keyword in _ADD_KEYWORDS:
+        return "adds"
+    if keyword.endswith("_event"):
+        return "fires"
+    for prefix, label in _ACTION_PREFIXES:
+        if keyword.startswith(prefix):
+            return label
+    return "other"
 
 
 _SCRIPT_TOKEN_RE = re.compile(r'(?P<comment>\#.*)|(?P<string>"(?:\\.|[^"\\])*")')

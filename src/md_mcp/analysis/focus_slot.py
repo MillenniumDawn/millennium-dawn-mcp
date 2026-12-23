@@ -1,8 +1,8 @@
 """Suggest a free grid slot for a new focus placed under an existing one.
 
 Positions come from the same tree assembly and resolver as `focus_layout`, so a
-slot is free in exactly the geometry that tool checks: no focus on it and none
-one column to either side, which `focus_layout` reports as a spacing warning.
+slot is free in exactly the geometry that tool checks: no focus in its row less
+than two columns away, which `focus_layout` reports as a spacing warning.
 """
 
 from __future__ import annotations
@@ -50,18 +50,21 @@ def suggest_focus_position(
         return {"ok": False, "error": str(exc)}
     if below < 1:
         return {"ok": False, "error": f"below must be at least 1, got {below}"}
+    every_tree = not file
     if not file:
         record = focus_index.resolve(parent) if focus_index is not None else None
         if record is None:
-            return {"ok": False, "parent": parent, "error": "Focus not found"}
+            return enforce_budget({"ok": False, "parent": parent, "error": "Focus not found"})
         file = str(record["file"])
 
     loaded = load_tree_instances(mod_root, focus_index, None, file, vanilla_path, submod_root)
     if "error" in loaded:
         return loaded
     trees = _trees_with(parent, loaded["instances"])
-    if not trees and any(f["id"] == parent for source in loaded["files"] for f in source["shared"]):
-        # A shared or joint focus sits in the trees of the files that import it.
+    if (every_tree or not trees) and any(
+        f["id"] == parent for source in loaded["files"] for f in source["shared"]
+    ):
+        # A shared or joint focus also sits in the trees of the other files that import it.
         importers = _importing_files(
             roots_for(mod_root, vanilla_path, submod_root),
             focus_index,
@@ -73,9 +76,12 @@ def suggest_focus_position(
         )
         trees = _trees_with(parent, more.get("instances", []))
     if not trees:
-        return {"ok": False, "parent": parent, "file": loaded["file"], "error": "Focus not in file"}
+        return enforce_budget(
+            {"ok": False, "parent": parent, "file": loaded["file"], "error": "Focus not in file"}
+        )
 
-    occupied: set[tuple[Decimal, Decimal]] = set()
+    # Column offsets from the parent already used in the target row, in any of the trees.
+    taken: set[Decimal] = set()
     parent_xy: Optional[tuple[Decimal, Decimal]] = None
     children: dict[str, dict] = {}
     for instance in trees:
@@ -96,7 +102,8 @@ def suggest_focus_position(
             position = positions.get(focus["id"])
             if position is None:
                 continue
-            occupied.add((position[0], position[1]))
+            if position[1] - anchor[1] == below:
+                taken.add(position[0] - anchor[0])
             if any(parent in group for group in focus["prerequisites"]):
                 children[focus["id"]] = {
                     "id": focus["id"],
@@ -106,16 +113,15 @@ def suggest_focus_position(
     assert parent_xy is not None
 
     px, py = parent_xy
-    row = py + below
     suggestions = []
     for dx in _columns_outward(SEARCH_WIDTH):
-        x = px + dx
-        if all((x + step, row) not in occupied for step in (-1, 0, 1)):
-            occupied.add((x, row))
+        # x can be fractional, so compare distances as focus_layout does.
+        if all(abs(dx - other) >= 2 for other in taken):
+            taken.add(Decimal(dx))
             suggestions.append(
                 {
-                    "x": float(x),
-                    "y": float(row),
+                    "x": float(px + dx),
+                    "y": float(py + below),
                     "relative_position_id": parent,
                     "relative_x": dx,
                     "relative_y": below,
@@ -137,7 +143,9 @@ def suggest_focus_position(
         ],
     }
     if len(suggestions) < count:
-        result["hint"] = f"Row {float(row)} is full within {SEARCH_WIDTH} columns; try below=2."
+        result["hint"] = (
+            f"Row {float(py + below)} is full within {SEARCH_WIDTH} columns; try below={below + 1}."
+        )
     return enforce_budget(result, heavy_keys=("children",))
 
 

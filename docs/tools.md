@@ -931,8 +931,8 @@ collision checks. Independent trees are resolved separately.
 
 Free grid slots for a new focus placed under `parent`. The row is `below` rows
 under the parent (default 1); columns are tried nearest first (0, +1, -1, +2,
-...), up to 60 on each side. A slot is free when no focus sits on it or one
-column to either side, so a new focus there adds no `focus_layout` collision or
+...), up to 60 on each side. A slot is free when no focus in that row is less than
+two columns away, so a new focus there adds no `focus_layout` collision or
 spacing warning. Each suggestion is kept clear of the ones before it.
 `count` (default 3, at most 20) is how many to return.
 

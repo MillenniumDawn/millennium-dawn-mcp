@@ -13,7 +13,7 @@ from md_mcp.indexes import FocusIndex
 REL = "common/national_focus/tst.txt"
 
 
-def _focus(ident: str, x: int, y: int, *, relative: str = "", requires: str = "") -> str:
+def _focus(ident: str, x: float, y: int, *, relative: str = "", requires: str = "") -> str:
     lines = [f"\tfocus = {{\n\t\tid = {ident}\n\t\tx = {x}\n\t\ty = {y}\n"]
     if relative:
         lines.append(f"\t\trelative_position_id = {relative}\n")
@@ -57,11 +57,14 @@ def test_steps_around_children_and_keeps_suggestions_apart(tmp_path):
     assert [c["id"] for c in result["children"]] == ["TST_left", "TST_right"]
 
 
-def test_every_suggestion_is_clear_in_focus_layout(tmp_path):
-    focuses = [_focus("TST_root", 4, 2)]
-    focuses += [_focus(f"TST_c{n}", n * 2 - 5, 1, relative="TST_root") for n in range(6)]
+@pytest.mark.parametrize("root_x", [4, 4.5])
+def test_every_suggestion_is_clear_in_focus_layout(tmp_path, root_x):
+    focuses = [_focus("TST_root", root_x, 2), _focus("TST_near", 4, 3), _focus("TST_far", 19.5, 3)]
+    focuses += [_focus(f"TST_c{n}", 6 + n * 2, 3) for n in range(3)]
     root, index = _mod(tmp_path, *focuses)
-    suggestions = suggest_focus_position(root, index, "TST_root", count=4)["suggestions"]
+    before = focus_layout(root, file=REL)
+    assert before["collisions_total"] == 0 and before["spacing_warnings_total"] == 0
+    suggestions = suggest_focus_position(root, index, "TST_root", count=8)["suggestions"]
 
     added = [
         _focus(f"TST_new{n}", s["relative_x"], s["relative_y"], relative="TST_root")
@@ -72,8 +75,18 @@ def test_every_suggestion_is_clear_in_focus_layout(tmp_path):
     )
     layout = focus_layout(root, file=REL)
 
-    assert len(suggestions) == 4
+    assert len(suggestions) == 8
     assert layout["collisions_total"] == 0 and layout["spacing_warnings_total"] == 0
+
+
+def test_a_full_row_points_to_the_next_one(tmp_path):
+    row = [_focus(f"TST_f{n}", n, 2) for n in range(-60, 62, 2)]
+    root, index = _mod(tmp_path, _focus("TST_root", 0, 0), *row)
+
+    result = suggest_focus_position(root, index, "TST_root", below=2)
+
+    assert result["ok"] is True and result["suggestions"] == []
+    assert result["hint"].endswith("try below=3.")
 
 
 def test_below_picks_a_lower_row(tmp_path):
@@ -134,3 +147,22 @@ def test_a_shared_parent_is_checked_in_every_tree_that_imports_it(tmp_path):
     assert [s["x"] for s in result["suggestions"]] == [10.0, 14.0]
     one = suggest_focus_position(tmp_path, index, "SHR_next", file="common/national_focus/AAA.txt")
     assert one["trees"] == ["AAA_tree"]
+
+
+def test_a_shared_parent_beside_a_tree_is_still_checked_in_other_files(tmp_path):
+    root = tmp_path / "common/national_focus"
+    root.mkdir(parents=True)
+    importing = "focus_tree = {{\n\tid = {}_tree\n\tshared_focus = SHR_root\n{}}}\n"
+    (root / "AAA.txt").write_text(
+        "shared_focus = {\n\tid = SHR_root\n\tx = 10\n\ty = 0\n}\n" + importing.format("AAA", ""),
+        "utf-8",
+    )
+    (root / "BBB.txt").write_text(importing.format("BBB", _focus("BBB_taken", 10, 1)), "utf-8")
+    index = FocusIndex(tmp_path, tmp_path / ".cache", None)
+
+    result = suggest_focus_position(tmp_path, index, "SHR_root", count=1)
+    only = suggest_focus_position(tmp_path, index, "SHR_root", file="common/national_focus/AAA.txt")
+
+    assert result["trees"] == ["AAA_tree", "BBB_tree"]
+    assert result["suggestions"][0]["x"] == 12.0
+    assert only["trees"] == ["AAA_tree"]

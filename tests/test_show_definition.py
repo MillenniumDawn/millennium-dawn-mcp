@@ -95,7 +95,7 @@ def test_returns_the_whole_file_for_country_history(mod):
     result = _show(mod, "country_history", "TST")
 
     assert result["txt"] == FILES["history/countries/TST - Testland.txt"]
-    assert result["line"] == 1
+    assert (result["line"], result["end_line"]) == (1, 5)
 
 
 def test_pages_long_definitions(mod, monkeypatch):
@@ -131,16 +131,36 @@ def test_reports_unknown_kinds_and_missing_ids(mod, kind, ident, error):
     assert error in result["error"]
 
 
-def test_reports_a_stale_index_line(mod, monkeypatch):
+@pytest.mark.parametrize(
+    ("kind", "ident", "line"),
+    [
+        ("scripted_effect", "TST_effect", 1),
+        ("scripted_effect", "TST_effect", 6),
+        ("scripted_effect", "TST_effect", 99),
+        ("focus", "TST_first", 7),
+    ],
+    ids=["comment", "another effect", "past the end", "another focus"],
+)
+def test_a_stale_index_line_never_returns_other_text(mod, monkeypatch, kind, ident, line):
     _, indexes = mod
-    index = indexes["scripted_effect_index"]
-    record = index.resolve("TST_effect")
-    monkeypatch.setattr(index, "resolve", lambda _id: {**record, "line": 1})
+    index = indexes[DEFINITION_KINDS[kind]]
+    record = index.resolve(ident)
+    monkeypatch.setattr(index, "resolve", lambda _id: {**record, "line": line})
 
-    result = _show(mod, "scripted_effect", "TST_effect")
+    result = _show(mod, kind, ident)
 
-    assert result["ok"] is False
+    assert result["ok"] is False and "txt" not in result
     assert "index may be stale" in result["error"]
+
+
+def test_a_miss_names_the_files_the_index_could_not_read(mod):
+    settings, _ = mod
+    (settings.mod_root / "common/scripted_effects/broken.txt").write_text("TST_broken = {\n")
+
+    result = _show(mod, "scripted_effect", "TST_broken")
+
+    assert result["error"] == "Not found"
+    assert result["index_errors"]["sample"][0]["file"] == "common/scripted_effects/broken.txt"
 
 
 def test_rejects_a_non_integer_offset(mod):

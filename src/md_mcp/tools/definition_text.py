@@ -8,17 +8,19 @@ duplicate id shows the definition the index picked.
 
 from __future__ import annotations
 
+import sys
 from typing import Iterator, Optional
 
 from ..config import Settings
 from ..content_registry import CONTENT_TYPES
 from ..indexes import GenericTxtIndex
 from ..paradox.ast_cache import parse_cached
-from ..paradox.nodes import Node
+from ..paradox.nodes import Node, symbol_or_str
 from ..resources import _slice_node
 from ..util.line_numbers import line_starts, pos_to_line
 from ..util.pathing import is_under_vanilla, resolve_scope_file
 from ..util.response import bounded_text, coerce_int, enforce_budget
+from .resolver_tools import _miss
 
 # Kind name -> index attribute. Localisation values are not script blocks; use resolve_loc.
 DEFINITION_KINDS: dict[str, str] = {
@@ -29,10 +31,12 @@ DEFINITION_KINDS: dict[str, str] = {
     },
     "sprite": "gfx_index",
 }
-# Kinds that share an index with another kind, told apart by the record's kind.
-_RECORD_KINDS = {"oob": "oob", "division_template": "division_template"}
+# Kinds that share one index, told apart by the record's kind.
+_SHARED_INDEX_KINDS = {"oob", "division_template"}
 # Kinds whose definition is a whole file rather than one block in it.
 _WHOLE_FILE_KINDS = {"country_history", "oob"}
+# Kinds named by a field of the block; every other block is named by its own key.
+_ID_FIELDS = {"focus": "id", "event": "id", "sprite": "name", "division_template": "name"}
 
 
 def show_definition_tool(
@@ -57,9 +61,10 @@ def show_definition_tool(
         )
     index = indexes[attribute]
     record = index.resolve(id)
-    wanted = _RECORD_KINDS.get(kind)
-    if record is None or (wanted and record.get("kind") != wanted):
-        return enforce_budget({"ok": False, "kind": kind, "id": id, "error": "Not found"})
+    if record is None or (kind in _SHARED_INDEX_KINDS and record["kind"] != kind):
+        return enforce_budget(
+            _miss(index, {"ok": False, "kind": kind, "id": id, "error": "Not found"})
+        )
 
     located = {"ok": True, "kind": kind, "id": id, "file": record["file"]}
     path = resolve_scope_file(
@@ -77,43 +82,40 @@ def show_definition_tool(
         return enforce_budget({**located, "ok": False, "error": f"Could not parse file: {exc}"})
 
     if kind in _WHOLE_FILE_KINDS:
-        body, first, last = text, 1, text.count("\n") + 1
+        body, first, last = text, 1, max(1, text.count("\n") + (not text.endswith("\n")))
     else:
-        node = _node_on_line(root, text, record.get("line"), id)
+        starts = line_starts(text)
+        line = record.get("line")
+        node = _node_on_line(root, starts, line, record.get("name", id), _ID_FIELDS.get(kind))
         if node is None:
             return enforce_budget(
                 {
                     **located,
                     "ok": False,
-                    "line": record.get("line"),
-                    "error": "No definition starts on the indexed line; the index may be stale",
+                    "line": line,
+                    "error": "This id does not start on the indexed line; the index may be stale",
                 }
             )
         body = _slice_node(text, node)
-        starts = line_starts(text)
         assert node.name_token is not None and node.value_end_token is not None
         first = pos_to_line(node.name_token.start, starts)
         last = pos_to_line(node.value_end_token.end - 1, starts)
     return bounded_text({**located, "line": first, "end_line": last}, body, offset=start)
 
 
-def _node_on_line(root: Node, text: str, line: Optional[int], ident: str) -> Optional[Node]:
-    """The definition node that starts on `line`: named `ident` first, then a block, then any."""
-    if not line:
+def _node_on_line(
+    root: Node, starts: list[int], line: Optional[int], ident: str, field: Optional[str]
+) -> Optional[Node]:
+    """The one node on `line` whose name, or `field` value, is `ident`; None if none or several."""
+    if not line or line > len(starts):
         return None
-    starts = line_starts(text)
-    if line > len(starts):
-        return None
-    begin = starts[line - 1]
-    end = starts[line] if line < len(starts) else len(text)
-    on_line = list(_nodes_starting_between(root, begin, end))
-    target = ident.lower()
-    for node in on_line:
-        if (node.name or "").lower() == target:
-            return node
-    blocks = [node for node in on_line if isinstance(node.value, list)]
-    candidates = blocks or on_line
-    return candidates[0] if candidates else None
+    end = starts[line] if line < len(starts) else sys.maxsize
+    found = [
+        node
+        for node in _nodes_starting_between(root, starts[line - 1], end)
+        if (symbol_or_str(node.get(field)) if field else node.name) == ident
+    ]
+    return found[0] if len(found) == 1 else None
 
 
 def _nodes_starting_between(node: Node, begin: int, end: int) -> Iterator[Node]:

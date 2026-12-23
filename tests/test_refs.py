@@ -352,7 +352,7 @@ def test_find_references_respects_limit(fake_mod_root):
 def test_find_references_keeps_a_prefix_over_budget(
     fake_mod_root, monkeypatch, files_only, list_key, count_key, total_key
 ):
-    budget = 600
+    budget = 700
     monkeypatch.setattr(refs_module, "fit_prefix", partial(fit_prefix, budget=budget))
     monkeypatch.setattr(refs_module, "enforce_budget", partial(enforce_budget, budget=budget))
 
@@ -541,3 +541,79 @@ def test_find_references_skips_a_directory_named_like_a_script(fake_mod_root):
 
     # The match is on a final line with no newline after it.
     assert [m["snippet"] for m in result["matches"]] == ["focus = TST_last_line"]
+
+
+def _idea_mod(tmp_path: Path) -> Path:
+    path = tmp_path / "common" / "national_focus" / "tst.txt"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "a = {\n"
+        "\tadd_ideas = TST_spirit\n"
+        "\tif = { limit = { has_idea = TST_spirit } remove_ideas = TST_spirit }\n"
+        "\tswap_ideas = { remove_idea = TST_old add_idea = TST_spirit }\n"
+        "\tadd_timed_idea = { idea = TST_spirit days = 30 }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_find_references_labels_and_counts_each_action(tmp_path):
+    r = find_references(_idea_mod(tmp_path), "idea", "TST_spirit")
+
+    assert [(m["line"], m["action"]) for m in r["matches"]] == [
+        (2, "adds"),
+        (3, "checks"),
+        (3, "removes"),
+        (4, "swaps"),
+        (5, "adds"),
+    ]
+    assert r["by_action"] == {"adds": 2, "checks": 1, "removes": 1, "swaps": 1}
+    assert r["by_keyword"] == {
+        "add_idea": 1,
+        "add_ideas": 1,
+        "add_timed_idea": 1,
+        "has_idea": 1,
+        "remove_ideas": 1,
+    }
+
+
+@pytest.mark.parametrize("files_only", [False, True])
+def test_find_references_filters_by_action_and_keeps_every_count(tmp_path, files_only):
+    r = find_references(
+        _idea_mod(tmp_path), "idea", "TST_spirit", action="adds", files_only=files_only
+    )
+
+    assert r["action"] == "adds"
+    assert r["by_action"]["checks"] == 1
+    if files_only:
+        assert r["files"] == [{"file": "common/national_focus/tst.txt", "hits": 2}]
+    else:
+        assert r["total"] == 2 and {m["action"] for m in r["matches"]} == {"adds"}
+
+
+def test_find_references_rejects_an_unknown_action(tmp_path):
+    r = find_references(_idea_mod(tmp_path), "idea", "TST_spirit", action="deletes")
+
+    assert r["ok"] is False and "adds" in r["error"]
+
+
+@pytest.mark.parametrize(
+    ("keyword", "label"),
+    [
+        (None, "mention"),
+        ("set_country_flag", "adds"),
+        ("clr_global_flag", "removes"),
+        ("modify_country_flag", "changes"),
+        ("add_to_variable", "changes"),
+        ("check_variable", "checks"),
+        ("original_tag", "checks"),
+        ("target_tag", "other"),
+        ("country_event", "fires"),
+        ("focus", "checks"),
+        ("traits", "adds"),
+        ("trait", "other"),
+    ],
+)
+def test_action_labels(keyword, label):
+    assert refs_module._action(keyword) == label

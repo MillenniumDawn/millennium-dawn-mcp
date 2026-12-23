@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- `find_references` labels each match with what it does to the target (adds, removes,
+  swaps, changes, checks, fires) and counts them in `by_action` and `by_keyword`.
+  `action="removes"` and the like keep only those matches.
+
 ### Changed
 
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.

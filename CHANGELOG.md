@@ -39,6 +39,9 @@
 - `fix_lint` pages long results with `offset`, so the fixed text of a large file, such as a
   focus tree, can be read whole. Before, anything over about 38 KB came back clipped, with no
   way to get the rest. Issue #477.
+- `transform_content` and `rename_focus_ids` with `path=` page long text with `offset`, so a
+  whole country event or focus file can be read back. Before, anything over about 38 KB came
+  back clipped, with no way to get the rest. Issue #479.
 - The generators explain bad input with `ok: false` and an error instead of failing
   with an unexplained tool error, and report `ok: true` on success. Issue #462.
 - The generators refuse input that would produce script the game cannot load: an id

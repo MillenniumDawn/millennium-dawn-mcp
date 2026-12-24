@@ -1437,9 +1437,12 @@ txt_truncated}`. Script text keeps the file's own bytes (any UTF-8 BOM
 character and CRLF endings survive); localisation text is returned BOM-free,
 `had_bom` reports the input's BOM, and every changed localisation notes that
 upstream writes the file back with a UTF-8 BOM; add one if the input lacked
-it. `txt_truncated=true` means the returned text must not be written back.
+it. Here `offset` pages the text instead: each page reports `txt_total_chars`,
+`txt_offset` and `txt_next_offset`, and the pages from `offset=0` up to a null
+`txt_next_offset` join to the whole file. A single page with
+`txt_truncated=true` must not be written back.
 
-### `transform_content(content, transform, mapping?, tag?, action?, content_type?) -> dict`
+### `transform_content(content, transform, mapping?, tag?, action?, content_type?, offset?) -> dict`
 
 Run one of the upstream maintenance transforms against supplied text and
 return `{ok, txt, changed, summary}` without writing files. `transform` may be
@@ -1447,7 +1450,9 @@ return `{ok, txt, changed, summary}` without writing files. `transform` may be
 Completed upstream sweeps (`strip_idea_allowed_gates`, `strip_dynmod_tag_gates`,
 `add_idea_equipment_bonus_instant`) are no longer shipped. For `logging_tool`, use
 `action=add|remove` and `content_type=focus|event|idea|decision|technology`.
-Text output can be clipped; never write it back when `txt_truncated` is true.
+Text output over the budget is clipped; never write one clipped page back. To get
+it whole, pass `offset=0` and call again with `offset=txt_next_offset` until it
+is null, then join the pages.
 
 ### `generate_focus(id, tag, x?, y?, ...) -> dict`
 

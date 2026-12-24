@@ -7,6 +7,10 @@ All tools return either `{"ok": True, ...}` or `{"ok": False, "error": "..."}`.
 Single-record resolvers add the target id/key to the error response so the
 agent can correlate without remembering its own arguments.
 
+An argument a tool does not take is refused before the tool runs, with an error
+that names the tool's parameters. A misspelt name such as `paths=` for `files=`
+used to be dropped silently, so the call ran with its defaults.
+
 Every list-returning tool is **output-budget aware**: see
 [`output-budgets.md`](./output-budgets.md). The defaults below are designed
 to fit in <5 KB; you opt into bigger responses explicitly.

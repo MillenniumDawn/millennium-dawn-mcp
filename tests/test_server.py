@@ -14,7 +14,7 @@ import time
 from typing import Any, cast
 
 import pytest
-from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError
+from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError, ToolError
 
 from md_mcp import server as server_module
 from md_mcp.config import Settings
@@ -997,11 +997,31 @@ def test_registry_content_tools_share_their_indexes(server, fake_mod_root):
         assert [match["file"] for match in refs["matches"]] == [path]
 
 
-def test_definition_finder_ignores_client_kind_override(server):
-    payload = _call(server, "find_characters", {"kind": "trait", "query": "test"})
+def test_definition_finder_refuses_a_client_kind_override(server):
+    with pytest.raises(ToolError, match="find_characters does not take 'kind'"):
+        _call(server, "find_characters", {"kind": "trait", "query": "test"})
 
+    payload = _call(server, "find_characters", {"query": "test"})
     assert payload["total"] == 1
     assert payload["matches"][0]["kind"] == "character"
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "unknown"),
+    [
+        ("check_encoding", {"paths": ["x.txt"]}, "'paths'"),
+        (
+            "calculate_days",
+            {"year": 2001, "month": 1, "day": 1, "days": 3, "dat": 1},
+            "'dat', 'days'",
+        ),
+    ],
+)
+def test_unknown_arguments_are_refused_with_the_tool_parameters(server, name, arguments, unknown):
+    with pytest.raises(ToolError) as raised:
+        _call(server, name, arguments)
+
+    assert f"{name} does not take {unknown}. Its parameters: " in str(raised.value)
 
 
 def test_resolve_sprite_falls_back_to_the_committed_manifest(

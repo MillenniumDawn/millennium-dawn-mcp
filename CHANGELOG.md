@@ -44,6 +44,9 @@
 - `transform_content` and `rename_focus_ids` with `path=` page long text with `offset`, so a
   whole country event or focus file can be read back. Before, anything over about 38 KB came
   back clipped, with no way to get the rest. Issue #479.
+- `diff_summary` takes `offset`, so a branch with more than 200 changed files can be listed
+  in full, and it reads and parses only the page it returns. Before, the files past `limit`
+  were out of reach, and every call parsed the whole diff first. Issue #481.
 - The generators explain bad input with `ok: false` and an error instead of failing
   with an unexplained tool error, and report `ok: true` on success. Issue #462.
 - The generators refuse input that would produce script the game cannot load: an id

@@ -36,7 +36,7 @@ from ..paradox.schema import (
     extract_idea_records,
 )
 from ..util.git import GitError, run_git
-from ..util.response import enforce_budget
+from ..util.response import coerce_int, enforce_budget
 
 # 30s for `git diff` (commits, rename detection, multi-file scans).
 # 15s for `git show` (single-object reads).
@@ -111,7 +111,8 @@ def diff_summary(
     *,
     kinds: Optional[list[str]] = None,
     with_ids: bool = True,
-    limit: int = 200,
+    limit: int | float | str | None = 200,
+    offset: int | float | str | None = 0,
     submod_root: Optional[Path] = None,
 ) -> dict:
     """Structured branch diff vs `base`.
@@ -119,11 +120,17 @@ def diff_summary(
     Args:
       kinds    — restrict to these kinds (focus/event/decision/idea/loc/gfx/mio/history/...).
                  None means no filter; an empty list matches no kinds.
-      with_ids — diff added/removed IDs per file (slow on big branches; parses both revs).
+      with_ids — diff added/removed IDs per returned file (parses both revs).
                  Set False for a fast file-only listing.
-      limit    — cap returned `files`; values below zero are treated as zero.
-                 `total_files` + `counts_by_kind` stay accurate.
+      limit, offset — page `files`; negative values clamp to zero.
+                 `total_files` + `counts_by_kind` stay accurate, and only the
+                 returned page is parsed.
     """
+    try:
+        limit = max(0, coerce_int(limit, name="limit", default=200))
+        offset = max(0, coerce_int(offset, name="offset", default=0))
+    except ValueError as exc:
+        return enforce_budget({"ok": False, "error": str(exc)})
     git_root = submod_root or mod_root
     diff_records = branch_changes(git_root, base)
     if isinstance(diff_records, dict):
@@ -133,88 +140,93 @@ def diff_summary(
     # "match nothing" (drop every file). Both are intentional — leave them
     # distinguishable.
     kinds_set = set(kinds) if kinds is not None else None
-    limit = max(0, limit)
     counts: dict[str, int] = {}
-    file_records: list[dict] = []
+    matched: list[tuple[dict[str, str], str]] = []
 
     for rec in diff_records:
-        status = rec["status"]
-        old_path = rec.get("old_path", "")
-        new_path = rec["new_path"]
         # For classification, the new path is the more useful of the two
         # (that's where the file lives now). Fall back to old_path for pure
         # deletions.
-        classify_path = new_path or old_path or ""
-        kind = classify_content_path(classify_path)
+        kind = classify_content_path(rec["new_path"] or rec.get("old_path", "") or "")
         if kinds_set is not None and kind not in kinds_set:
             continue
-        record: dict[str, Any] = {
-            "path": new_path,
-            "status": status,
-            "kind": kind,
-        }
-        if old_path and old_path != new_path:
-            record["old_path"] = old_path
-
-        if with_ids and (content := CONTENT_BY_NAME.get(kind)) and content.diff_extractor:
-            id_block: dict[str, Any] = {}
-            base_err: Optional[str] = None
-            head_err: Optional[str] = None
-            head_text: str = ""
-            base_text: str = ""
-
-            # A deleted file is gone at HEAD; treat it as empty so every base ID is removed.
-            head_text_r = "" if status == "D" else _read_at(git_root, "HEAD", new_path)
-            if isinstance(head_text_r, _GitReadError):
-                head_err = head_text_r.error
-            else:
-                head_text = head_text_r
-
-            if head_err is None and status != "A":
-                # For renames/copies, compare against the OLD path at base.
-                compare_path = old_path if status in ("R", "C") else new_path
-                base_text_r = _read_at(git_root, base, compare_path)
-                if isinstance(base_text_r, _GitReadError):
-                    base_err = base_text_r.error
-                else:
-                    base_text = base_text_r
-
-            if base_err is None and head_err is None:
-                try:
-                    added, removed = _diff_ids(base_text, head_text, kind)
-                except (RuntimeError, ValueError, TypeError, KeyError) as exc:
-                    id_block["error"] = f"parser failure: {exc.__class__.__name__}: {exc}"
-                else:
-                    if added:
-                        record["added_ids"] = added
-                    if removed:
-                        record["removed_ids"] = removed
-            else:
-                if base_err:
-                    id_block["base_error"] = base_err
-                if head_err:
-                    id_block["head_error"] = head_err
-
-            if id_block:
-                record["id_diff"] = id_block
-
-        file_records.append(record)
+        matched.append((rec, kind))
         counts[kind] = counts.get(kind, 0) + 1
 
-    truncated = len(file_records) > limit
-    return enforce_budget(
+    page = matched[offset : offset + limit]
+    files = [_file_record(git_root, base, rec, kind, with_ids) for rec, kind in page]
+    result = enforce_budget(
         {
             "ok": True,
             "base": base,
-            "total_files": len(file_records),
-            "files_returned": min(limit, len(file_records)),
+            "total_files": len(matched),
+            "files_returned": len(files),
+            "offset": offset,
             "counts_by_kind": counts,
-            "truncated": truncated,
+            "truncated": offset + len(files) < len(matched),
             "with_ids": with_ids,
-            "files": file_records[:limit],
+            "files": files,
         },
         heavy_keys=("files",),
     )
+    if "files_dropped" in result:
+        result["truncated"] = True
+    return result
+
+
+def _file_record(git_root: Path, base: str, rec: dict[str, str], kind: str, with_ids: bool) -> dict:
+    """One returned file, with its added/removed IDs when the kind has an extractor."""
+    status = rec["status"]
+    old_path = rec.get("old_path", "")
+    new_path = rec["new_path"]
+    record: dict[str, Any] = {"path": new_path, "status": status, "kind": kind}
+    if old_path and old_path != new_path:
+        record["old_path"] = old_path
+    content = CONTENT_BY_NAME.get(kind)
+    if not (with_ids and content and content.diff_extractor):
+        return record
+
+    id_block: dict[str, Any] = {}
+    base_err: Optional[str] = None
+    head_err: Optional[str] = None
+    head_text: str = ""
+    base_text: str = ""
+
+    # A deleted file is gone at HEAD; treat it as empty so every base ID is removed.
+    head_text_r = "" if status == "D" else _read_at(git_root, "HEAD", new_path)
+    if isinstance(head_text_r, _GitReadError):
+        head_err = head_text_r.error
+    else:
+        head_text = head_text_r
+
+    if head_err is None and status != "A":
+        # For renames/copies, compare against the OLD path at base.
+        compare_path = old_path if status in ("R", "C") else new_path
+        base_text_r = _read_at(git_root, base, compare_path)
+        if isinstance(base_text_r, _GitReadError):
+            base_err = base_text_r.error
+        else:
+            base_text = base_text_r
+
+    if base_err is None and head_err is None:
+        try:
+            added, removed = _diff_ids(base_text, head_text, kind)
+        except (RuntimeError, ValueError, TypeError, KeyError) as exc:
+            id_block["error"] = f"parser failure: {exc.__class__.__name__}: {exc}"
+        else:
+            if added:
+                record["added_ids"] = added
+            if removed:
+                record["removed_ids"] = removed
+    else:
+        if base_err:
+            id_block["base_error"] = base_err
+        if head_err:
+            id_block["head_error"] = head_err
+
+    if id_block:
+        record["id_diff"] = id_block
+    return record
 
 
 def branch_changes(root: Path, base: str) -> list[dict[str, str]] | dict:

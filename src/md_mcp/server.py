@@ -1072,19 +1072,22 @@ def build_server(settings: Settings):
         )
 
     @mcp.tool(name="diff_summary")
-    def _diff_summary(
+    async def _diff_summary(
         base: str = "main",
         kinds: Optional[list] = None,
         with_ids: bool = True,
         limit: int = 200,
+        offset: int = 0,
     ) -> dict:
-        """Structured branch diff vs `base`. kinds filters by HOI4 kind; with_ids=False skips the per-file ID diff for speed."""
-        return diff_summary(
+        """Structured branch diff vs `base`. kinds filters by HOI4 kind; limit/offset page files (IDs are diffed for the page only); with_ids=False skips the ID diff."""
+        return await blocking_tools.run(
+            diff_summary,
             settings.mod_root,
             base=base,
             kinds=kinds,
             with_ids=with_ids,
             limit=limit,
+            offset=offset,
             submod_root=settings.submod_root,
         )
 

@@ -471,6 +471,51 @@ def test_limit_paginates_without_dropping_total_count(git_repo: Path):
     assert out["counts_by_kind"] == {"event": 3}
 
 
+def test_offset_pages_files_and_reads_only_the_page(git_repo: Path, monkeypatch):
+    files = [f"events/{name}_events.txt" for name in "ABCDE"]
+    for f in files:
+        _write(git_repo, f, f"country_event = {{ id = TST_{f[7]}.evt }}")
+    _add_and_commit(git_repo, *files, message="five events")
+    reads: list[str] = []
+    real_read = diff_summary_mod._read_at
+
+    def recording_read(root: Path, rev: str, path: str):
+        reads.append(path)
+        return real_read(root, rev, path)
+
+    monkeypatch.setattr(diff_summary_mod, "_read_at", recording_read)
+
+    pages = [diff_summary(git_repo, base="HEAD~1", limit=2, offset=n) for n in (0, 2, 4)]
+
+    assert [p["offset"] for p in pages] == [0, 2, 4]
+    assert [p["truncated"] for p in pages] == [True, True, False]
+    assert [rec["path"] for p in pages for rec in p["files"]] == files
+    assert [rec["added_ids"] for p in pages for rec in p["files"]] == [
+        [f"TST_{name}.evt"] for name in "ABCDE"
+    ]
+    assert all(p["total_files"] == 5 and p["counts_by_kind"] == {"event": 5} for p in pages)
+    assert sorted(reads) == files
+
+
+def test_page_dropped_for_budget_is_reported_truncated(git_repo: Path):
+    files = ["events/A.txt", "events/B.txt"]
+    body = "\n".join(f"country_event = {{ id = TST_a.{i} }}" for i in range(4_000))
+    for path in files:
+        _write(git_repo, path, body)
+    _add_and_commit(git_repo, *files, message="many events")
+
+    out = diff_summary(git_repo, base="HEAD~1", offset=1)
+
+    assert "files" not in out and out["files_dropped"] == 1
+    assert out["files_returned"] == 0
+    assert out["truncated"] is True
+
+
+def test_bad_paging_bound_is_an_error(git_repo: Path):
+    out = diff_summary(git_repo, base="HEAD", offset="next")
+    assert out == {"ok": False, "error": "offset must be an integer, got 'next'"}
+
+
 def test_nonpositive_limit_returns_no_files(git_repo: Path):
     """Zero and negative limits must clamp to zero rather than using Python's
     negative-slice semantics to return an accidental tail of the list."""

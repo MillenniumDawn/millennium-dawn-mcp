@@ -8,8 +8,9 @@ import json
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import Any, cast
+from typing import Any, Optional, cast
 
+from ..util.pathing import PathAccessError, roots_for, validate_user_path
 from ..util.process import package_env, run_in_group
 from ..util.response import bounded_text, coerce_int, enforce_budget
 from ..util.upstream_modules import UpstreamModules
@@ -31,20 +32,37 @@ def _load(mod_root: Path, module: str) -> ModuleType:
 
 def transform_tool(
     mod_root: Path,
+    submod_root: Optional[Path] = None,
     *,
-    content: str,
     transform: str,
+    content: Optional[str] = None,
+    path: Optional[str] = None,
     mapping: str = "",
     tag: str = "",
     action: str = "add",
     content_type: str = "focus",
     offset: int | float | str | None = None,
 ) -> dict:
-    """Apply one upstream transformation to text, without writing a file."""
+    """Apply one upstream transformation to `content` or the file at `path`; never writes."""
     try:
         start = None if offset is None else coerce_int(offset, name="offset", default=0)
     except ValueError as exc:
         return enforce_budget({"ok": False, "error": str(exc)})
+    if (content is None) == (path is None):
+        return {"ok": False, "error": "Provide exactly one of content= or path=."}
+    if content is None:
+        assert path is not None
+        try:
+            source = validate_user_path(
+                path, roots_for(mod_root, None, submod_root), extensions={".txt"}, require_file=True
+            )
+            # Bytes, so a BOM and CRLF endings reach the transform as they are on disk.
+            content = source.read_bytes().decode("utf-8")
+        except UnicodeDecodeError as exc:
+            error = f"Invalid UTF-8 at byte {exc.start} ({exc.reason}) in {path}."
+            return enforce_budget({"ok": False, "error": error})
+        except (PathAccessError, OSError, RuntimeError, ValueError) as exc:
+            return enforce_budget({"ok": False, "error": str(exc)})
     summary: dict = {}
     try:
         if transform == "apply_ai_path_weights":

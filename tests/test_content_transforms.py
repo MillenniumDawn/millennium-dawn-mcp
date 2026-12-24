@@ -316,6 +316,40 @@ def test_transform_offset_pages_the_whole_output(tmp_path: Path, monkeypatch):
     assert "".join(pages) == output
 
 
+def test_transform_path_reads_the_file_as_it_is_on_disk(tmp_path: Path, monkeypatch):
+    mod, submod = tmp_path / "mod", tmp_path / "submod"
+    for root, name in ((mod, "base"), (submod, "overlay")):
+        (root / "events").mkdir(parents=True)
+        (root / "events" / "a.txt").write_bytes(f"\ufeff# {name}\r\n".encode())
+    monkeypatch.setattr(
+        transforms, "_logging_transform", lambda _root, content, *_args: (content + "x", 1)
+    )
+
+    base = transforms.transform_tool(mod, transform="logging_tool", path="events/a.txt")
+    overlay = transforms.transform_tool(mod, submod, transform="logging_tool", path="events/a.txt")
+
+    assert base["txt"] == "\ufeff# base\r\nx" and base["changed"] is True
+    assert overlay["txt"] == "\ufeff# overlay\r\nx"
+
+
+def test_transform_path_errors_are_reported(tmp_path: Path):
+    (tmp_path / "events").mkdir()
+    (tmp_path / "events" / "latin.txt").write_bytes(b"# caf\xe9\n")
+    (tmp_path / "events" / "loc.yml").write_text("l_english:\n", encoding="utf-8")
+
+    def error(**kwargs) -> str:
+        result = transforms.transform_tool(tmp_path, transform="logging_tool", **kwargs)
+        assert result["ok"] is False
+        return result["error"]
+
+    assert error() == error(content="x", path="events/latin.txt")
+    assert error() == "Provide exactly one of content= or path=."
+    assert "Invalid UTF-8 at byte 5" in error(path="events/latin.txt")
+    assert "unsupported extension" in error(path="events/loc.yml")
+    assert "outside the allowed content roots" in error(path="../secret.txt")
+    assert "not a regular file" in error(path="events/missing.txt")
+
+
 def test_transform_offset_must_be_a_whole_number(tmp_path: Path):
     result = transforms.transform_tool(
         tmp_path, content="x", transform="logging_tool", offset="next"

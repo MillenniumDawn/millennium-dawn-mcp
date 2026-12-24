@@ -1324,8 +1324,10 @@ count of `ideas_not_found` cover the whole report. `total`, `returned` and
 Run upstream `tools/analysis/ai_path_report.py` for one country. `section` may
 select a report section (`rule`, `wiring`, `owners`, `matrix`, `graph`, `plans`,
 `rewards`, `mechanics`, or `government`); omit it for all sections. `limit` and
-`offset` page every list independently, and `pagination` reports each list's
-total and truncation. Output is budgeted; subprocess errors and invalid country
+`offset` page every list independently. `pagination` gives `lists`, how many
+lists the report holds, and `partial`, the total, returned count and truncation of
+each list that did not come back whole, keyed by its path such as `matrix.rows`.
+A list missing from `partial` is complete. Output is budgeted; subprocess errors and invalid country
 tags return `{ok: false, error}`.
 
 ### `validation_timing_summary(content, limit?, offset?, include_steps?) -> dict`

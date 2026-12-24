@@ -284,7 +284,7 @@ def ai_path_report_tool(
         timeout=_AI_PATH_TIMEOUT,
     )
     return enforce_budget(
-        result, heavy_keys=("pagination", "matrix", "graph", "plans", "mechanics")
+        result, heavy_keys=("matrix", "graph", "plans", "mechanics", "pagination")
     )
 
 

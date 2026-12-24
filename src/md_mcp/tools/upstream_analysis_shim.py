@@ -617,11 +617,14 @@ def _paginate_tree(value: Any, prefix: str, limit: int, offset: int, metadata: d
         total = len(value)
         nested = any(_contains_list(item) for item in value)
         page = value if nested else value[offset : offset + limit]
-        metadata[prefix] = {
-            "total": total,
-            "returned": len(page),
-            "truncated": not nested and offset + limit < total,
-        }
+        metadata["lists"] += 1
+        # Only a partial page needs an entry: a whole list's length is its total.
+        if len(page) < total:
+            metadata["partial"][prefix] = {
+                "total": total,
+                "returned": len(page),
+                "truncated": offset + limit < total,
+            }
         return [
             _paginate_tree(
                 item,
@@ -691,7 +694,7 @@ def _ai_path_report(mod_root: Path, payload: dict) -> dict:
         for name in module.SECTIONS:
             if name not in selected:
                 report.pop(name, None)
-    metadata: dict = {}
+    metadata: dict = {"lists": 0, "partial": {}}
     result = _paginate_tree(report, "", limit, offset, metadata)
     result.update({"ok": True, "sections": sections, "pagination": metadata})
     return result

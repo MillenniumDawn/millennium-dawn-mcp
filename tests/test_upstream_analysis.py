@@ -1651,13 +1651,26 @@ def build_report(root, tag, limit):
     )
     assert result["ok"] is True
     assert result["matrix"]["rows"] == [2]
-    assert result["pagination"]["matrix.rows"] == {"total": 3, "returned": 1, "truncated": True}
+    assert result["pagination"] == {
+        "lists": 1,
+        "partial": {"matrix.rows": {"total": 3, "returned": 1, "truncated": True}},
+    }
     assert "plans" not in result
     nested = _ai_path_report(
         tmp_path, {"tag": "USA", "section": "mechanics", "limit": 10, "offset": 15}
     )
     assert len(nested["mechanics"]["burdens"]) == 20
     assert nested["mechanics"]["burdens"][2]["focus_cures"] == list(range(15, 25))
+    # 20 cure lists of 40 are partial pages; the whole burdens list needs no entry.
+    assert nested["pagination"]["lists"] == 21
+    assert "mechanics.burdens" not in nested["pagination"]["partial"]
+    assert nested["pagination"]["partial"]["mechanics.burdens[2].focus_cures"] == {
+        "total": 40,
+        "returned": 10,
+        "truncated": True,
+    }
+    whole = _ai_path_report(tmp_path, {"tag": "USA", "section": "plans", "limit": 5})
+    assert whole["pagination"] == {"lists": 1, "partial": {}}
     assert _ai_path_report(tmp_path, {"tag": "bad!"})["ok"] is False
     assert _ai_path_report(tmp_path, {"tag": "USA", "limit": "bad"})["ok"] is False
     assert _ai_path_report(tmp_path, {"tag": "USA", "section": 3})["ok"] is False
@@ -1686,6 +1699,25 @@ def test_ai_path_report_tool_validates_offset_and_budget(monkeypatch, tmp_path):
     assert invalid["ok"] is False
 
 
+def test_ai_path_report_over_budget_drops_sections_before_pagination(monkeypatch, tmp_path):
+    from functools import partial
+
+    from md_mcp.util.response import enforce_budget
+
+    pagination = {"lists": 2, "partial": {"matrix.rows": {"total": 900, "returned": 900}}}
+
+    def fake_run(root, operation, payload, *, timeout):
+        return {"ok": True, "matrix": {"rows": ["x" * 40] * 900}, "pagination": pagination}
+
+    monkeypatch.setattr(upstream_analysis, "_run_shim", fake_run)
+    monkeypatch.setattr(upstream_analysis, "enforce_budget", partial(enforce_budget, budget=2000))
+
+    result = upstream_analysis.ai_path_report_tool(tmp_path, "USA", limit=900)
+
+    assert "matrix" not in result and result["matrix_dropped"] == 1
+    assert result["pagination"] == pagination
+
+
 @pytest.mark.integration
 def test_ai_path_report_real_checkout(real_mod_root):
     result = upstream_analysis.ai_path_report_tool(real_mod_root, "USA", "matrix", limit=2)
@@ -1696,6 +1728,7 @@ def test_ai_path_report_real_checkout(real_mod_root):
         real_mod_root, "USA", "mechanics", limit=15, offset=15
     )
     assert mechanics["ok"] is True
+    # The burdens list holds lists, so it comes back whole and needs no partial entry.
+    assert "mechanics.burdens" not in mechanics["pagination"]["partial"]
     burdens = mechanics["mechanics"]["burdens"]
-    assert len(burdens) == mechanics["pagination"]["mechanics.burdens"]["total"]
     assert burdens[2]["focus_cures"]

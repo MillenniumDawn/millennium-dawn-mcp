@@ -137,7 +137,7 @@ TOOL_SIGNATURES = {
         "mode='changed', files=None, checks=None, validators=None, severity_min='info', "
         "limit=500, counts_only=False"
     ),
-    "review_branch": "base='main'",
+    "review_branch": "base='main', offset=None",
     "fix_lint": "fixer, path=None, content=None, offset=None",
     "generate_focus": (
         "id, tag, x=0, y=1, cost=10, icon=None, relative_position_id=None, "

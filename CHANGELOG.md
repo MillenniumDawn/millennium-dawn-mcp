@@ -47,6 +47,9 @@
 - `diff_summary` takes `offset`, so a branch with more than 200 changed files can be listed
   in full, and it reads and parses only the page it returns. Before, the files past `limit`
   were out of reach, and every call parsed the whole diff first. Issue #481.
+- `review_branch` returns `ok: false` with the script's error when it fails, such as on an
+  unknown base, instead of `ok: true` with an empty report. A long report now pages with
+  `offset`. Issue #483.
 - The generators explain bad input with `ok: false` and an error instead of failing
   with an unexplained tool error, and report `ok: true` on success. Issue #462.
 - The generators refuse input that would produce script the game cannot load: an id

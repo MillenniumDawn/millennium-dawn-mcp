@@ -148,9 +148,9 @@ class MdMcpServer(MCPServer):
     """
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
-        schema = self._tool_input_schema(name)
-        if schema is not None:
-            known = schema.get("properties", {})
+        tool = next((tool for tool in await self.list_tools() if tool.name == name), None)
+        if tool is not None:
+            known = tool.input_schema.get("properties", {})
             unknown = sorted(set(arguments) - set(known))
             if unknown:
                 names = ", ".join(repr(key) for key in unknown)

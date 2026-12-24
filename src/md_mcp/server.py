@@ -16,7 +16,7 @@ from functools import partial, wraps
 from typing import Any, Callable, Optional, TypeVar, cast
 
 from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ResourceError
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
 from .analysis.diff_summary import diff_summary
 from .analysis.encoding import check_encoding
@@ -140,12 +140,32 @@ def _make_index(cls: type[_IndexT], settings: Settings) -> _IndexT:
     return cls(settings.mod_root, settings.cache_dir, settings.vanilla_path, **kwargs)
 
 
+class MdMcpServer(MCPServer):
+    """MCPServer that refuses arguments a tool does not take.
+
+    The SDK drops unknown keys, so a misspelt `paths=` for `files=` silently ran
+    the tool over the whole mod instead of failing.
+    """
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        schema = self._tool_input_schema(name)
+        if schema is not None:
+            known = schema.get("properties", {})
+            unknown = sorted(set(arguments) - set(known))
+            if unknown:
+                names = ", ".join(repr(key) for key in unknown)
+                raise ToolError(
+                    f"{name} does not take {names}. Its parameters: {', '.join(known) or 'none'}."
+                )
+        return await super().call_tool(name, arguments, context)
+
+
 def build_server(settings: Settings):
     """Construct the MCP server with all tools and resources registered.
 
     Returns the MCPServer instance.
     """
-    mcp = MCPServer("md-mcp")
+    mcp = MdMcpServer("md-mcp")
     blocking_tools = BoundedOffloader()
     # Embedders and tests close this pool before any subsequent fork.
     cast(Any, mcp)._md_blocking_tools = blocking_tools

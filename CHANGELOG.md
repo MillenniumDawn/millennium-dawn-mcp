@@ -26,6 +26,9 @@
 
 ### Fixed
 
+- Every tool refuses an argument it does not take and lists the ones it does. A misspelt
+  argument was dropped without a word before, so `check_encoding(paths=[...])` checked the
+  whole mod and `validate(name=...)` ran every validator for five minutes. Issue #471.
 - The generators explain bad input with `ok: false` and an error instead of failing
   with an unexplained tool error, and report `ok: true` on success. Issue #462.
 - The generators refuse input that would produce script the game cannot load: an id

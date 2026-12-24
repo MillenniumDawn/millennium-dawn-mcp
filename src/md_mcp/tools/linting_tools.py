@@ -77,11 +77,11 @@ def _review_payload(
             proc.stderr or ""
         ).strip() or f"review_branch.py exited with status {proc.returncode}"
     if proc is None or proc.returncode != 0:
-        bounded_error, _, _, _ = clip_utf8(str(error or ""), 2_000)
         result = {
             "ok": False,
             "base": base,
-            "error": bounded_error,
+            # The tail: a traceback names its exception on the last line.
+            "error": str(error or "")[-2_000:],
             "report": "",
             "report_bytes": 0,
             "report_returned_bytes": 0,
@@ -92,23 +92,34 @@ def _review_payload(
         return enforce_budget(result, heavy_keys=("report", "stderr", "error"))
     raw_report = proc.stdout or ""
     start = max(0, offset or 0)
-    report, chunk_bytes, returned_bytes, clipped = clip_utf8(raw_report[start:], MAX_TEXT_BYTES)
-    end = start + len(report)
-    result = {
-        "ok": True,
-        "base": base,
-        "report": report,
-        "report_bytes": chunk_bytes + len(raw_report[:start].encode("utf-8")),
-        "report_returned_bytes": returned_bytes,
-        "report_truncated": start > 0 or clipped,
-        "exit_code": proc.returncode,
-        "stderr": proc.stderr[-2000:] if proc.stderr else "",
-    }
-    if offset is not None:
-        result["report_total_chars"] = len(raw_report)
-        result["report_offset"] = start
-        result["report_next_offset"] = end if end < len(raw_report) else None
-    return enforce_budget(result, heavy_keys=("report", "stderr", "error"))
+    chunk, chunk_bytes, _, _ = clip_utf8(raw_report[start:], MAX_TEXT_BYTES)
+    report_bytes = chunk_bytes + len(raw_report[:start].encode("utf-8"))
+
+    def page(chars: int) -> dict:
+        report = chunk[:chars]
+        end = start + chars
+        more = end < len(raw_report)
+        result = {
+            "ok": True,
+            "base": base,
+            "report": report,
+            "report_bytes": report_bytes,
+            "report_returned_bytes": len(report.encode("utf-8")),
+            "report_truncated": start > 0 or more,
+            "exit_code": proc.returncode,
+            "stderr": proc.stderr[-2000:] if proc.stderr else "",
+        }
+        if offset is not None:
+            result["report_total_chars"] = len(raw_report)
+            result["report_offset"] = start
+            result["report_next_offset"] = end if more else None
+        return result
+
+    # A diff full of tabs grows when JSON-escaped; shorten the page rather than drop it.
+    size = len(chunk)
+    return enforce_budget(
+        fit_prefix(page(size), size, page), heavy_keys=("report", "stderr", "error")
+    )
 
 
 def _failure_payload(proc: subprocess.CompletedProcess, error: str) -> dict:

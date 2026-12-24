@@ -36,6 +36,9 @@
 - `event_load` no longer sends each flagged year's events twice. `flagged_years` now lists
   each flagged year and its busiest window; the events stay in that year's `years` entry.
   USA's default answer drops from 21.7 to 14.0 KB. Issue #475.
+- `fix_lint` pages long results with `offset`, so the fixed text of a large file, such as a
+  focus tree, can be read whole. Before, anything over about 95 KB came back clipped, with no
+  way to get the rest. Issue #477.
 - The generators explain bad input with `ok: false` and an error instead of failing
   with an unexplained tool error, and report `ok: true` on success. Issue #462.
 - The generators refuse input that would produce script the game cannot load: an id

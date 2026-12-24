@@ -508,6 +508,42 @@ def test_truncation_clips_txt_and_warns(tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("fixer", "content", "fixed"),
+    [
+        pytest.param(
+            "styling", "XX " + "a" * 250_000 + "\n", "YY " + "a" * 250_000 + "\n", id="styling"
+        ),
+        pytest.param("line_endings", "é" * 90_000 + "\r\n", "é" * 90_000 + "\n", id="line_endings"),
+        pytest.param("cleanup_or", "OR1\n" + "a" * 250_000 + "\n", None, id="cleanup_or"),
+    ],
+)
+def test_offset_pages_the_whole_fixed_text(tmp_path, fixer, content, fixed):
+    _plant_upstream(tmp_path)
+    whole = fix_lint_tool(tmp_path, fixer=fixer, content=content)
+    assert whole["txt_truncated"] is True and "txt_next_offset" not in whole
+
+    pages, offset = [], 0
+    while offset is not None:
+        page = fix_lint_tool(tmp_path, fixer=fixer, content=content, offset=offset)
+        assert page["ok"] is True and page["txt_offset"] == offset
+        assert len(json.dumps(page, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
+        pages.append(page["txt"])
+        offset = page["txt_next_offset"]
+
+    joined = "".join(pages)
+    assert len(pages) > 1 and len(joined) == page["txt_total_chars"]
+    assert joined.startswith(whole["txt"])
+    if fixed is not None:
+        assert joined == fixed
+
+
+def test_offset_must_be_a_whole_number(tmp_path):
+    _plant_upstream(tmp_path)
+    out = fix_lint_tool(tmp_path, fixer="styling", content="XX\n", offset="next")
+    assert out == {"ok": False, "error": "offset must be an integer, got 'next'"}
+
+
+@pytest.mark.parametrize(
     "body",
     [
         pytest.param("\t" * 60_000, id="tabs"),

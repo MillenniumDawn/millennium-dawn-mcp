@@ -31,7 +31,7 @@ from typing import Optional
 
 from ..util.encoding import UTF8_BOM
 from ..util.pathing import PathAccessError, roots_for, validate_user_path
-from ..util.response import bounded_text, enforce_budget
+from ..util.response import bounded_text, coerce_int, enforce_budget
 from ..util.upstream_modules import UpstreamModules
 from ..validators.attribution import normalize_path
 
@@ -91,6 +91,7 @@ def fix_lint_tool(
     path: Optional[str] = None,
     content: Optional[str] = None,
     submod_root: Optional[Path] = None,
+    offset: int | float | str | None = None,
 ) -> dict:
     """Apply one upstream lint fixer in-memory and return the fixed text.
 
@@ -106,9 +107,14 @@ def fix_lint_tool(
                   supplied, except that `cleanup_or` refuses paths under
                   upstream's excluded directories.
         content — text to fix; no file access at all when given.
+        offset  — character offset into the fixed text, to page a long result.
     """
     if fixer not in FIXERS:
         return {"ok": False, "error": f"Unknown fixer '{fixer}'. Valid: {list(FIXERS)}"}
+    try:
+        start = None if offset is None else coerce_int(offset, name="offset", default=0)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
 
     norm_path = normalize_path(path) if path else None
     if content is None and norm_path is None:
@@ -183,7 +189,7 @@ def fix_lint_tool(
         }
 
     if fixer == "line_endings":
-        return _finish_line_endings(result, raw)
+        return _finish_line_endings(result, raw, start)
 
     try:
         text = raw.decode("utf-8")
@@ -192,7 +198,7 @@ def fix_lint_tool(
 
     if fixer == "log_ids":
         assert norm_path is not None
-        return _fix_log_ids(result, modules, text, norm_path)
+        return _fix_log_ids(result, modules, text, norm_path, start)
     if fixer == "event_option_logs":
         assert norm_path is not None
         try:
@@ -220,17 +226,18 @@ def fix_lint_tool(
                     ),
                 }
         fixed = "".join(line for number, line in enumerate(lines, 1) if number not in remove)
-        return _finish(result, text, fixed, len(remove), {"removed_log_lines": len(remove)}, [])
+        summary = {"removed_log_lines": len(remove)}
+        return _finish(result, text, fixed, len(remove), summary, [], start)
     if fixer == "cleanup_or":
-        return _fix_cleanup_or(result, modules["cleanup_or"], text, norm_path, mod_root)
+        return _fix_cleanup_or(result, modules["cleanup_or"], text, norm_path, mod_root, start)
     if fixer == "changelog":
         fixed = "".join(modules["check_changelog"].order_lines(text.splitlines(keepends=True)))
-        return _finish(result, text, fixed, int(fixed != text), {}, [])
+        return _finish(result, text, fixed, int(fixed != text), {}, [], start)
     if fixer == "styling":
         fixed, fixes, summary, warnings = _fix_styling(modules, text)
     else:
         fixed, fixes, summary, warnings = _fix_loc_yaml(modules, text)
-    return _finish(result, text, fixed, fixes, summary, warnings)
+    return _finish(result, text, fixed, fixes, summary, warnings, start)
 
 
 def _decode_error(file: Optional[str], e: UnicodeDecodeError) -> dict:
@@ -308,6 +315,7 @@ def _fix_cleanup_or(
     text: str,
     norm_path: Optional[str],
     mod_root: Path,
+    offset: Optional[int] = None,
 ) -> dict:
     """Upstream `cleanup_or.process_file` in memory: OR pass, then AND pass."""
     # Absolute, because upstream's abspath would resolve a relative path against the cwd.
@@ -337,7 +345,7 @@ def _fix_cleanup_or(
         }
     if new_lines == lines:
         # Upstream writes nothing when the normalized lists match, whatever the endings.
-        return _finish(result, text, text, 0, {"or_blocks": 0, "and_blocks": 0}, [])
+        return _finish(result, text, text, 0, {"or_blocks": 0, "and_blocks": 0}, [], offset)
 
     fixed = "".join(new_lines)
     if "\r\n" in text:
@@ -348,7 +356,7 @@ def _fix_cleanup_or(
         "or_blocks": len(core.find_single_condition_or_blocks(lines)),
         "and_blocks": len(core.find_redundant_and_blocks(or_lines)),
     }
-    return _finish(result, text, fixed, sum(summary.values()), summary, [])
+    return _finish(result, text, fixed, sum(summary.values()), summary, [], offset)
 
 
 def _finish(
@@ -358,6 +366,7 @@ def _finish(
     fixes: int,
     summary: dict,
     warnings: list[str],
+    offset: Optional[int] = None,
 ) -> dict:
     """Shape a styling/loc_yaml result. Fixers may detect problems they cannot
     rewrite (e.g. loc_yaml's missing_close_quote), so `changed` comes from a
@@ -369,10 +378,10 @@ def _finish(
     result["changed"] = fixed != original
     if not result["changed"]:
         return enforce_budget(result, heavy_keys=("txt", "warnings"))
-    return bounded_text(result, fixed, heavy_keys=("txt", "warnings"))
+    return bounded_text(result, fixed, heavy_keys=("txt", "warnings"), offset=offset)
 
 
-def _finish_line_endings(result: dict, raw: bytes) -> dict:
+def _finish_line_endings(result: dict, raw: bytes, offset: Optional[int] = None) -> dict:
     """CRLF→LF at byte level (upstream parity), then decode for the response."""
     count = raw.count(b"\r\n")
     result["changed"] = count > 0
@@ -395,7 +404,7 @@ def _finish_line_endings(result: dict, raw: bytes) -> dict:
                 f"tools/linting/fix_line_endings.py manually."
             ),
         }
-    return bounded_text(result, text, heavy_keys=("txt", "warnings"))
+    return bounded_text(result, text, heavy_keys=("txt", "warnings"), offset=offset)
 
 
 def _fix_log_ids(
@@ -403,6 +412,7 @@ def _fix_log_ids(
     modules: dict[str, ModuleType],
     text: str,
     norm_path: str,
+    offset: Optional[int] = None,
 ) -> dict:
     """Rewrite mismatched focus/decision log ids via upstream detection."""
     if "common/national_focus" in norm_path:
@@ -440,4 +450,4 @@ def _fix_log_ids(
 
     count = len(mismatches)
     result.update({"changed": True, "fixes": count, "summary": {f"{kind}_log_ids": count}})
-    return bounded_text(result, "".join(lines), heavy_keys=("txt", "warnings"))
+    return bounded_text(result, "".join(lines), heavy_keys=("txt", "warnings"), offset=offset)

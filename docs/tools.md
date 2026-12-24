@@ -637,7 +637,7 @@ can be read, the call returns `ok: false`. An empty `files=[]` checks nothing.
 `limit` (default 200) and `offset` (default 0) paginate violations while
 `checked` and `counts.violations` remain full-scan totals.
 
-### `fix_lint(fixer, path?, content?) -> dict`
+### `fix_lint(fixer, path?, content?, offset?) -> dict`
 
 Apply an upstream lint fixer **in-memory** and return the fixed text. The
 `Millennium-Dawn/tools/linting/fix_*.py` scripts only run in pre-commit, so
@@ -668,8 +668,10 @@ read-only rule — the caller writes the returned `txt` back via Edit/Write.
 Returns `{ok, fixer, file, source, changed, fixes, summary, warnings, txt,
 txt_bytes, txt_returned_bytes, txt_truncated}` plus `had_bom` when the source
 had a UTF-8 BOM (preserve it when writing `.yml`). `txt` is omitted when
-nothing changed, and clipped like `review_branch` when oversized — never write
-clipped content back; edit the file directly instead. `summary` holds per-type
+nothing changed, and clipped when oversized; never write clipped content back.
+To get a long result whole, pass `offset=0` and call again with
+`offset=txt_next_offset` until it is null; each page also reports
+`txt_total_chars` and `txt_offset`, and the pages joined are the fixed file. `summary` holds per-type
 counts from upstream's own detectors (`loc_yaml`'s `missing_close_quote`, for
 example, is detected but not auto-rewritten, so `fixes` can exceed actual
 changes). Invalid UTF-8 input is rejected with a byte offset rather than fixed

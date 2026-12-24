@@ -32,7 +32,7 @@ from ..analysis.suppressions import SUPPRESSION_SOURCE, suppressed_count
 from ..util.git import GitError, run_git
 from ..util.pathing import contained, roots_for
 from ..util.process import run_in_group
-from ..util.response import MAX_TEXT_BYTES, clip_utf8, enforce_budget, fit_prefix
+from ..util.response import MAX_TEXT_BYTES, clip_utf8, coerce_int, enforce_budget, fit_prefix
 from ..validators import (
     IMPLICIT_RUN_ALL_EXCLUDED,
     SEVERITY_RANK,
@@ -69,9 +69,14 @@ def _review_payload(
     *,
     proc: Optional[subprocess.CompletedProcess] = None,
     error: Optional[str] = None,
+    offset: Optional[int] = None,
 ) -> dict:
     """Shape and guard a review report on both subprocess paths."""
-    if proc is None:
+    if proc is not None and proc.returncode != 0:
+        error = (
+            proc.stderr or ""
+        ).strip() or f"review_branch.py exited with status {proc.returncode}"
+    if proc is None or proc.returncode != 0:
         bounded_error, _, _, _ = clip_utf8(str(error or ""), 2_000)
         result = {
             "ok": False,
@@ -81,24 +86,28 @@ def _review_payload(
             "report_bytes": 0,
             "report_returned_bytes": 0,
             "report_truncated": False,
-            "exit_code": None,
+            "exit_code": None if proc is None else proc.returncode,
             "stderr": "",
         }
-    else:
-        raw_report = proc.stdout or ""
-        report, report_bytes, returned_bytes, report_truncated = clip_utf8(
-            raw_report, MAX_TEXT_BYTES
-        )
-        result = {
-            "ok": True,
-            "base": base,
-            "report": report,
-            "report_bytes": report_bytes,
-            "report_returned_bytes": returned_bytes,
-            "report_truncated": report_truncated,
-            "exit_code": proc.returncode,
-            "stderr": proc.stderr[-2000:] if proc.stderr else "",
-        }
+        return enforce_budget(result, heavy_keys=("report", "stderr", "error"))
+    raw_report = proc.stdout or ""
+    start = max(0, offset or 0)
+    report, chunk_bytes, returned_bytes, clipped = clip_utf8(raw_report[start:], MAX_TEXT_BYTES)
+    end = start + len(report)
+    result = {
+        "ok": True,
+        "base": base,
+        "report": report,
+        "report_bytes": chunk_bytes + len(raw_report[:start].encode("utf-8")),
+        "report_returned_bytes": returned_bytes,
+        "report_truncated": start > 0 or clipped,
+        "exit_code": proc.returncode,
+        "stderr": proc.stderr[-2000:] if proc.stderr else "",
+    }
+    if offset is not None:
+        result["report_total_chars"] = len(raw_report)
+        result["report_offset"] = start
+        result["report_next_offset"] = end if end < len(raw_report) else None
     return enforce_budget(result, heavy_keys=("report", "stderr", "error"))
 
 
@@ -224,19 +233,27 @@ def lint_changelog_tool(
 
 
 def review_branch_tool(
-    mod_root: Path, base: str = "main", *, submod_root: Optional[Path] = None
+    mod_root: Path,
+    base: str = "main",
+    *,
+    offset: int | float | str | None = None,
+    submod_root: Optional[Path] = None,
 ) -> dict:
     """Run `tools/analysis/review_branch.py` and return a bounded text summary.
 
     The script produces a human-readable digest (commits, file diffs, content
-    summary). The report is clipped by UTF-8 bytes, with its original and returned
-    sizes exposed so callers can request a narrower review when needed.
+    summary). The report is clipped by UTF-8 bytes; `offset` pages it by
+    characters. A nonzero exit, such as an unknown base, is `ok: false`.
     """
+    try:
+        start = None if offset is None else coerce_int(offset, name="offset", default=0)
+    except ValueError as exc:
+        return _review_payload(base, error=str(exc))
     script = mod_root / "tools" / "analysis" / "review_branch.py"
     proc, err = _run_script(script, mod_root, [base], cwd=submod_root)
     if proc is None:
         return _review_payload(base, error=err)
-    return _review_payload(base, proc=proc)
+    return _review_payload(base, proc=proc, offset=start)
 
 
 def _run_script(

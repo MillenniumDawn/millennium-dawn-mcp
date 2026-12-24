@@ -97,6 +97,48 @@ def test_review_branch_failure_path_is_budget_guarded(tmp_path, monkeypatch):
     assert len(json.dumps(out, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
 
 
+def test_review_branch_unknown_base_is_not_ok(tmp_path):
+    make_script(
+        tmp_path,
+        "tools/analysis/review_branch.py",
+        "import sys\nprint(\"error: unknown base ref 'nope'\", file=sys.stderr)\nsys.exit(1)\n",
+    )
+
+    out = review_branch_tool(tmp_path, base="nope")
+
+    assert out["ok"] is False
+    assert out["error"] == "error: unknown base ref 'nope'"
+    assert out["exit_code"] == 1
+    assert out["report"] == ""
+
+
+def test_review_branch_offset_pages_the_whole_report(tmp_path):
+    make_script(
+        tmp_path,
+        "tools/analysis/review_branch.py",
+        'print("".join(f"line {i} €\\n" for i in range(30_000)), end="")\n',
+    )
+    expected = "".join(f"line {i} €\n" for i in range(30_000))
+
+    pages, offset = [], 0
+    while offset is not None:
+        page = review_branch_tool(tmp_path, offset=offset)
+        assert page["ok"] is True and page["report_offset"] == offset
+        assert len(json.dumps(page, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
+        pages.append(page["report"])
+        offset = page["report_next_offset"]
+
+    assert len(pages) > 1
+    assert "".join(pages) == expected
+    assert page["report_total_chars"] == len(expected)
+
+
+def test_review_branch_bad_offset_is_an_error(tmp_path):
+    out = review_branch_tool(tmp_path, offset="next")
+    assert out["ok"] is False
+    assert out["error"] == "offset must be an integer, got 'next'"
+
+
 # ---------------------------------------------------------------------------
 # lint_mod_encoding
 # ---------------------------------------------------------------------------

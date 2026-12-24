@@ -611,14 +611,19 @@ applies to `mode="all"` when nothing matches at all. `mod_encoding` with no
 **Tip:** start with `lint(counts_only=True)` to see which checks fired, then
 re-call with `checks=["<one>"]` to get the full issue list for just that check.
 
-### `review_branch(base?: str) -> dict`
+### `review_branch(base?: str, offset?: int) -> dict`
 
 Run `tools/analysis/review_branch.py` against `base` (default `main`). The
 human-readable `report` is clipped at a UTF-8 byte boundary below the response
 budget. `report_bytes` is the original size, `report_returned_bytes` is the
-emitted size, and `report_truncated` reports whether clipping occurred. The
-response preserves `ok`, `base`, `exit_code`, and `stderr` on both subprocess
-success and failure paths.
+emitted size, and `report_truncated` reports whether clipping occurred. To read
+a long report whole, pass `offset=0`, then `offset=report_next_offset` until it
+is null; each page also reports `report_total_chars` and `report_offset`. Each
+page reruns the script, so read only as far as you need: the summary sections
+come before the full diff.
+
+A nonzero exit from the script, such as an unknown `base`, returns `ok: false`
+with the script's stderr as `error` and its `exit_code`.
 
 ### `check_encoding(files?, limit?, offset?) -> dict`
 

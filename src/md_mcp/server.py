@@ -581,10 +581,14 @@ def build_server(settings: Settings):
         )
 
     @mcp.tool()
-    async def review_branch(base: str = "main") -> dict:
-        """Run review_branch.py: UTF-8-byte-bounded diff summary of the current branch vs `base`."""
+    async def review_branch(base: str = "main", offset: int | float | str | None = None) -> dict:
+        """Run review_branch.py: UTF-8-byte-bounded diff summary of the current branch vs `base`. A long report pages: offset=0, then report_next_offset."""
         return await blocking_tools.run(
-            review_branch_tool, settings.mod_root, base=base, submod_root=settings.submod_root
+            review_branch_tool,
+            settings.mod_root,
+            base=base,
+            offset=offset,
+            submod_root=settings.submod_root,
         )
 
     @mcp.tool()

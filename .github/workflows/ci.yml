@@ -16,19 +16,19 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10
         with:
+          version: '0.13.9'
           python-version: '3.14'
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install -e '.[dev]'
-      - run: ruff check .
-      - run: ruff format --check .
-      - run: mypy
+      - run: uv sync --locked --extra dev
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync mypy
       - name: Lint workflow files
         uses: rhysd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca # v1
 
@@ -37,6 +37,7 @@ jobs:
       matrix:
         python-version: ['3.14', '3.15']
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,28 +49,29 @@ jobs:
       - run: uv sync --locked --extra dev
       - run: uv run --no-sync pytest -q -n auto
 
-  # Early warning for the ubuntu-latest migration; keep existing checks unchanged.
+  # Early warning for the ubuntu-latest migration. Not a merge gate, so main only.
   ubuntu-2604-compatibility:
+    if: github.event_name == 'push'
+    timeout-minutes: 10
     runs-on: ubuntu-26.04
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10
         with:
+          version: '0.13.9'
           python-version: '3.14'
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install -e '.[dev]'
-      - run: pytest -q -n auto
+      - run: uv sync --locked --extra dev
+      - run: uv run --no-sync pytest -q -n auto
 
   portable-cache:
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,7 +79,7 @@ jobs:
           # A PR's HEAD is the merge commit, so HEAD^1 is the base it diffs against.
           fetch-depth: 2
           persist-credentials: false
-      # Keep both required checks. Skip the work only for documentation PRs.
+      # A required check, so skip the work, not the job, for documentation PRs.
       - name: Check for changes outside documentation
         id: scope
         shell: bash
@@ -92,22 +94,76 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - if: steps.scope.outputs.run == 'true'
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10
         with:
+          version: '0.13.9'
           python-version: '3.14'
-          cache: pip
-          cache-dependency-path: pyproject.toml
       - if: steps.scope.outputs.run == 'true'
-        run: pip install -e '.[dev]'
+        run: uv sync --locked --extra dev
       - if: steps.scope.outputs.run == 'true'
         run: >-
-          pytest -q tests/test_index_reload.py tests/test_ast_cache.py
+          uv run --no-sync pytest -q tests/test_index_reload.py tests/test_ast_cache.py
           tests/test_process.py tests/test_refs.py tests/test_manifest.py
       - if: steps.scope.outputs.run == 'true'
-        run: pytest -q tests/test_find_unreferenced.py -k "windows_index_paths or native_index_paths_work_after_cache_reload or scripted_effect_counts_calls_only or scripted_trigger_uses_its_own_index"
+        run: uv run --no-sync pytest -q tests/test_find_unreferenced.py -k "windows_index_paths or native_index_paths_work_after_cache_reload or scripted_effect_counts_calls_only or scripted_trigger_uses_its_own_index"
+
+  # GitHub cancels a macOS job that finds no free runner, and this check is
+  # required, so it runs only for a PR that touches the code it covers. A job
+  # skipped by `if` counts as passed. nightly.yml runs the same tests on main.
+  macos-scope:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A PR's HEAD is the merge commit, so HEAD^1 is the base it diffs against.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        run: |
+          run=true
+          if git diff --quiet --no-renames HEAD^1 HEAD -- \
+               src/md_mcp/indexes src/md_mcp/paradox src/md_mcp/util \
+               src/md_mcp/config.py src/md_mcp/content_registry.py \
+               src/md_mcp/analysis/manifest.py src/md_mcp/analysis/refs.py \
+               src/md_mcp/analysis/text_cache.py src/md_mcp/analysis/unreferenced.py \
+               tests/conftest.py tests/support tests/test_index_reload.py \
+               tests/test_ast_cache.py tests/test_process.py tests/test_refs.py \
+               tests/test_manifest.py tests/test_find_unreferenced.py \
+               pyproject.toml uv.lock .github/workflows/ci.yml; then
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  portable-cache-macos:
+    name: portable-cache (macos-latest)
+    needs: macos-scope
+    # A failed scope job must not read as "skip".
+    if: >-
+      !cancelled() && github.event_name == 'pull_request'
+      && needs.macos-scope.outputs.run != 'false'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10
+        with:
+          version: '0.13.9'
+          python-version: '3.14'
+      - run: uv sync --locked --extra dev
+      - run: >-
+          uv run --no-sync pytest -q tests/test_index_reload.py tests/test_ast_cache.py
+          tests/test_process.py tests/test_refs.py tests/test_manifest.py
+      - run: uv run --no-sync pytest -q tests/test_find_unreferenced.py -k "windows_index_paths or native_index_paths_work_after_cache_reload or scripted_effect_counts_calls_only or scripted_trigger_uses_its_own_index"
 
   runtime-install:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,21 +180,22 @@ jobs:
   coverage:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10
         with:
+          version: '0.13.9'
           python-version: '3.14'
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install -e '.[dev]'
-      - run: coverage run --source=src -m pytest -q
+      - run: uv sync --locked --extra dev
+      - run: uv run --no-sync coverage run -m pytest -q -n auto
+      - run: uv run --no-sync coverage combine -q
       # diff-cover below only sees changed src lines, so a test-only change
       # could drop the total unnoticed without this floor.
-      - run: coverage report --fail-under=85
-      - run: coverage xml
+      - run: uv run --no-sync coverage report --fail-under=85
+      - run: uv run --no-sync coverage xml
       - run: >-
-          diff-cover coverage.xml --compare-branch=origin/main --fail-under=85
+          uv run --no-sync diff-cover coverage.xml --compare-branch=origin/main --fail-under=85

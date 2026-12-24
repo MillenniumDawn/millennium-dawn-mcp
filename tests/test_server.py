@@ -175,7 +175,8 @@ TOOL_SIGNATURES = {
     "standardize": "content=None, path=None, content_type=None, offset=None",
     "rename_focus_ids": "focus_file, tag, loc_file=None, path=None, limit=50, offset=0",
     "transform_content": (
-        "content, transform, mapping='', tag='', action='add', content_type='focus', offset=None"
+        "transform, content=None, path=None, mapping='', tag='', action='add', "
+        "content_type='focus', offset=None"
     ),
     "tick_audit": (
         "tag=None, list=None, cadence=None, tree=False, node_limit=100, limit=20, offset=0, "

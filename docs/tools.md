@@ -1442,10 +1442,12 @@ it. Here `offset` pages the text instead: each page reports `txt_total_chars`,
 `txt_next_offset` join to the whole file. A single page with
 `txt_truncated=true` must not be written back.
 
-### `transform_content(content, transform, mapping?, tag?, action?, content_type?, offset?) -> dict`
+### `transform_content(transform, content?, path?, mapping?, tag?, action?, content_type?, offset?) -> dict`
 
-Run one of the upstream maintenance transforms against supplied text and
-return `{ok, txt, changed, summary}` without writing files. `transform` may be
+Run one of the upstream maintenance transforms against `content` or the mod
+`.txt` file at `path` (give exactly one) and return `{ok, txt, changed, summary}`
+without writing files. With `path`, a BOM and CRLF endings survive, and paging a
+long file does not resend its text with each call. `transform` may be
 `apply_ai_path_weights` (also supply `mapping` and `tag`) or `logging_tool`.
 Completed upstream sweeps (`strip_idea_allowed_gates`, `strip_dynmod_tag_gates`,
 `add_idea_equipment_bonus_instant`) are no longer shipped. For `logging_tool`, use

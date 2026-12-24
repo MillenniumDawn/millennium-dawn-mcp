@@ -652,7 +652,7 @@ def build_server(settings: Settings):
     )(_bind_tool(standardize_tool, settings.mod_root, settings.submod_root))
     mcp.tool(
         name="transform_content",
-        description="Apply an upstream content transform in memory; returns {txt, changed, summary}. Transforms: apply_ai_path_weights (mapping, tag), logging_tool (action, content_type). Never writes files.",
+        description="Apply an upstream content transform in memory; returns {txt, changed, summary}. Transforms: apply_ai_path_weights (mapping, tag), logging_tool (action, content_type). Long txt pages: offset=0, then txt_next_offset. Never writes files.",
     )(_bind_tool(transform_tool, settings.mod_root))
 
     # ---------- M3 analysis ----------
@@ -886,7 +886,7 @@ def build_server(settings: Settings):
         limit: int = 50,
         offset: int = 0,
     ) -> dict:
-        """Plan a read-only focus-ID rename. limit/offset page changed IDs and files together; path= returns one file's new text."""
+        """Plan a read-only focus-ID rename. limit/offset page changed IDs and files together; path= returns one file's new text, paged by offset (continue at txt_next_offset)."""
         return await blocking_tools.run(
             rename_focus_ids_tool,
             settings.mod_root,

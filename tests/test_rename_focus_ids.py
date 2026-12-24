@@ -1156,3 +1156,21 @@ def test_rename_focus_ids_over_real_stdio(real_mod_root: Path, tmp_path: Path) -
     assert len(json.dumps(preview, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
     assert focus_path.read_bytes() == before
     assert _tree_signatures(real_mod_root, watched) == before_signatures
+
+
+def test_text_mode_pages_a_long_file_with_offset(unit_mod: Path, inproc_shim: None) -> None:
+    big = "complete_national_focus = OLD_a\n" + "# " + "x" * 250_000 + "\n"
+    (unit_mod / "events" / "big.txt").write_text(big, encoding="utf-8")
+
+    pages, offset = [], 0
+    while offset is not None:
+        page = rename_focus_ids_tool(
+            unit_mod, FOCUS_REL, "TST", path="events/big.txt", offset=offset
+        )
+        assert page["ok"] is True and page["txt_offset"] == offset
+        assert len(json.dumps(page, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
+        pages.append(page["txt"])
+        offset = page["txt_next_offset"]
+
+    assert len(pages) > 1
+    assert "".join(pages) == big.replace("OLD_a", "TST_OLD_a")

@@ -11,7 +11,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 from ..util.process import package_env, run_in_group
-from ..util.response import bounded_text, enforce_budget
+from ..util.response import bounded_text, coerce_int, enforce_budget
 from ..util.upstream_modules import UpstreamModules
 
 _MODULES = (
@@ -38,8 +38,13 @@ def transform_tool(
     tag: str = "",
     action: str = "add",
     content_type: str = "focus",
+    offset: int | float | str | None = None,
 ) -> dict:
     """Apply one upstream transformation to text, without writing a file."""
+    try:
+        start = None if offset is None else coerce_int(offset, name="offset", default=0)
+    except ValueError as exc:
+        return enforce_budget({"ok": False, "error": str(exc)})
     summary: dict = {}
     try:
         if transform == "apply_ai_path_weights":
@@ -71,6 +76,7 @@ def transform_tool(
             "summary": summary,
         },
         output,
+        offset=start,
     )
 
 

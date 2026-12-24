@@ -462,7 +462,7 @@ def rename_focus_ids_tool(
     if not result.get("ok"):
         return enforce_budget(result, heavy_keys=("mapping", "files"))
     if "text" in result:
-        return bounded_text(result, result.pop("text"))
+        return bounded_text(result, result.pop("text"), offset=offset)
     bounded = enforce_budget(result, heavy_keys=("mapping", "files"))
     if bounded.get("files_dropped") is not None:
         bounded["returned"] = 0

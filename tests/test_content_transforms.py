@@ -289,6 +289,40 @@ def test_transform_output_budget_clips_large_upstream_text(tmp_path: Path, monke
     assert len(clipped["txt"]) < 120_000
 
 
+def test_transform_offset_pages_the_whole_output(tmp_path: Path, monkeypatch):
+    output = "".join(f"line {i}\n" for i in range(40_000))
+    monkeypatch.setattr(
+        transforms,
+        "_load",
+        lambda _root, _name: SimpleNamespace(
+            parse_mapping=lambda _value: SimpleNamespace(assignments={}),
+            apply=lambda lines, _parsed, _tag: ([output], []),
+        ),
+    )
+    pages, offset = [], 0
+    while offset is not None:
+        page = transforms.transform_tool(
+            tmp_path,
+            content="x",
+            transform="apply_ai_path_weights",
+            mapping="unused",
+            tag="TST",
+            offset=offset,
+        )
+        assert page["ok"] is True and page["txt_offset"] == offset
+        pages.append(page["txt"])
+        offset = page["txt_next_offset"]
+    assert len(pages) > 1
+    assert "".join(pages) == output
+
+
+def test_transform_offset_must_be_a_whole_number(tmp_path: Path):
+    result = transforms.transform_tool(
+        tmp_path, content="x", transform="logging_tool", offset="next"
+    )
+    assert result == {"ok": False, "error": "offset must be an integer, got 'next'"}
+
+
 def test_ai_path_transform_calls_upstream_helpers(tmp_path: Path, monkeypatch):
     upstream = SimpleNamespace(
         parse_mapping=lambda value: SimpleNamespace(assignments={"TST_a": "-", "TST_b": "-"}),

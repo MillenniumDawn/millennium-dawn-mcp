@@ -535,15 +535,8 @@ def _event_load(mod_root: Path, payload: dict) -> dict:
         }
         years.append(entry)
         if peak >= threshold:
-            flagged.append(
-                {
-                    "year": year,
-                    "busiest_window": peak,
-                    "threshold": threshold,
-                    "events": entry["events"],
-                    "events_truncated": entry["events_truncated"],
-                }
-            )
+            # The year's events are in `years`; repeating them here doubled the answer.
+            flagged.append({"year": year, "busiest_window": peak})
     return {
         "ok": True,
         "tag": tag,

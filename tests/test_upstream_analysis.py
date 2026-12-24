@@ -1072,7 +1072,7 @@ def test_shim_load_module_raises_for_directory(tmp_path):
         shim._load_module(tmp_path, "nope")
 
 
-def test_event_load_paginates_years_and_returns_flagged_details(tmp_path):
+def test_event_load_paginates_years_and_lists_flagged_years_once(tmp_path):
     script = tmp_path / "tools" / "analysis" / "event_load.py"
     script.parent.mkdir(parents=True)
     script.write_text(
@@ -1089,8 +1089,8 @@ def busiest(days, window):
     assert result["total"] == 2
     assert result["years"][0]["events"][0] == {"id": "b.1", "day_offset": 2}
     assert result["years"][0]["events_truncated"] is True
-    assert result["flagged_years"][0]["year"] == "2000"
-    assert result["flagged_years"][0]["events"][0] == {"id": "b.1", "day_offset": 2}
+    assert result["flagged_years"] == [{"year": "2000", "busiest_window": 3}]
+    assert result["years"][0]["flagged"] is True and result["years"][1]["flagged"] is False
 
 
 @pytest.mark.integration

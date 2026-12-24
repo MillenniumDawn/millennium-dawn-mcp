@@ -33,6 +33,9 @@
   came back partial, under `partial`, with `lists` counting all of them. Before, it gave page
   counts for every list, including the many returned whole, and dropped them first when an answer
   went over budget. Issue #473.
+- `event_load` no longer sends each flagged year's events twice. `flagged_years` now lists
+  each flagged year and its busiest window; the events stay in that year's `years` entry.
+  USA's default answer drops from 21.7 to 14.0 KB. Issue #475.
 - The generators explain bad input with `ok: false` and an error instead of failing
   with an unexplained tool error, and report `ok: true` on success. Issue #462.
 - The generators refuse input that would produce script the game cannot load: an id

@@ -1222,9 +1222,11 @@ enforce the normal output budget.
 
 Run upstream `tools/analysis/event_load.py` in an isolated process. Returns
 per-year scheduled delivery totals and busiest-window counts, with event
-details paginated by `limit`/`offset` independently within each year;
-`flagged_years` includes flagged event details. `years` retains all annual
-summaries so later event pages remain reachable. Defaults are USA, a 45-day
+details paginated by `limit`/`offset` independently within each year.
+`flagged_years` lists the `{year, busiest_window}` of each year at or over the
+threshold; that year's events are in its `years` entry, which is marked
+`flagged`. `years` retains all annual summaries so later event pages remain
+reachable. Defaults are USA, a 45-day
 window, threshold 3, limit 20, and offset 0.
 
 ### `summarize_game_log(path, top?, limit?, offset?, countries?, since?, until?) -> dict`

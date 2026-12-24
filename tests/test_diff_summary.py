@@ -497,6 +497,20 @@ def test_offset_pages_files_and_reads_only_the_page(git_repo: Path, monkeypatch)
     assert sorted(reads) == files
 
 
+def test_page_dropped_for_budget_is_reported_truncated(git_repo: Path):
+    files = ["events/A.txt", "events/B.txt"]
+    body = "\n".join(f"country_event = {{ id = TST_a.{i} }}" for i in range(4_000))
+    for path in files:
+        _write(git_repo, path, body)
+    _add_and_commit(git_repo, *files, message="many events")
+
+    out = diff_summary(git_repo, base="HEAD~1", offset=1)
+
+    assert "files" not in out and out["files_dropped"] == 1
+    assert out["files_returned"] == 0
+    assert out["truncated"] is True
+
+
 def test_bad_paging_bound_is_an_error(git_repo: Path):
     out = diff_summary(git_repo, base="HEAD", offset="next")
     assert out == {"ok": False, "error": "offset must be an integer, got 'next'"}

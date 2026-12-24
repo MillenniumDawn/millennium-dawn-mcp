@@ -1129,7 +1129,9 @@ Structured branch diff vs `base` (default `main`).
 - **`limit=200`, `offset=0`** — page `files`. Only the returned page is read and
   parsed for IDs, so later pages cost only their own files. `total_files` +
   `counts_by_kind` stay accurate regardless. Values below zero are treated as
-  zero; keep paging while `truncated` is true.
+  zero; keep paging from `offset + files_returned` while `truncated` is true. A
+  page over the response budget comes back without `files` and with
+  `files_dropped`; retry it with a smaller `limit` or `with_ids=False`.
 
 Returns `{ok, base, total_files, files_returned, offset, counts_by_kind, truncated, files}`.
 Each file record is `{path, status, kind, added_ids?, removed_ids?, old_path?, id_diff?}`.

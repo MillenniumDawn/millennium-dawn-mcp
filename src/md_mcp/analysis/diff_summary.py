@@ -155,7 +155,7 @@ def diff_summary(
 
     page = matched[offset : offset + limit]
     files = [_file_record(git_root, base, rec, kind, with_ids) for rec, kind in page]
-    return enforce_budget(
+    result = enforce_budget(
         {
             "ok": True,
             "base": base,
@@ -169,6 +169,9 @@ def diff_summary(
         },
         heavy_keys=("files",),
     )
+    if "files_dropped" in result:
+        result["truncated"] = True
+    return result
 
 
 def _file_record(git_root: Path, base: str, rec: dict[str, str], kind: str, with_ids: bool) -> dict:

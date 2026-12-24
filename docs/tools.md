@@ -1118,7 +1118,7 @@ reported as empty results. Dates must be valid calendar dates; quoted focus ids
 are refused because the upstream helper strips their quotes. Oversized optional
 lists are dropped with explicit truncation metadata.
 
-### `diff_summary(base?, kinds?, with_ids?, limit?) -> dict`
+### `diff_summary(base?, kinds?, with_ids?, limit?, offset?) -> dict`
 
 Structured branch diff vs `base` (default `main`).
 
@@ -1126,10 +1126,12 @@ Structured branch diff vs `base` (default `main`).
   `kinds=[]` matches no kinds; omit it for an unfiltered diff.
 - **`with_ids=False`** — skip per-file ID diff (much faster; doesn't re-parse
   both revisions).
-- **`limit=200`** — cap returned `files`. `total_files` + `counts_by_kind` stay
-  accurate regardless. Values below zero are treated as zero.
+- **`limit=200`, `offset=0`** — page `files`. Only the returned page is read and
+  parsed for IDs, so later pages cost only their own files. `total_files` +
+  `counts_by_kind` stay accurate regardless. Values below zero are treated as
+  zero; keep paging while `truncated` is true.
 
-Returns `{ok, base, total_files, files_returned, counts_by_kind, truncated, files}`.
+Returns `{ok, base, total_files, files_returned, offset, counts_by_kind, truncated, files}`.
 Each file record is `{path, status, kind, added_ids?, removed_ids?, old_path?, id_diff?}`.
 For renames, `path` is the new path and `old_path` is the base path. If a Git read
 or parser fails, `id_diff` contains `base_error`, `head_error`, or `error`, and no

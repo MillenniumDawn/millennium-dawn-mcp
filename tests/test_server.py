@@ -216,7 +216,7 @@ TOOL_SIGNATURES = {
         "file, tag, completed=None, date=None, include_positions=False, region=None, "
         "adjacent=False, limit=50, offset=0"
     ),
-    "diff_summary": "base='main', kinds=None, with_ids=True, limit=200",
+    "diff_summary": "base='main', kinds=None, with_ids=True, limit=200, offset=0",
     "changelog_preflight": "base='main', limit=20, offset=0",
     "check_encoding": "files=None, limit=200, offset=0",
     "check_attribution_labels": "content, limit=50, offset=0",

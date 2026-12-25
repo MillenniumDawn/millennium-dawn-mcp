@@ -20,6 +20,12 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      report: ${{ steps.report.outputs.report }}
+    defaults:
+      run:
+        # The default shell has no pipefail, and the suites pipe into tee.
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,15 +45,17 @@ jobs:
             .github/workflows .claude
       - name: Verify the clone still looks like a mod root
         # conftest skips every integration test when this check fails, which
-        # would turn the drift check green while testing nothing.
+        # would turn the drift check green while testing nothing. The tests pick
+        # their own files, so check only what the server itself relies on.
         run: |
           test -f "$RUNNER_TEMP/Millennium-Dawn/descriptor.mod"
           test -d "$RUNNER_TEMP/Millennium-Dawn/tools/validation"
-          test -f "$RUNNER_TEMP/Millennium-Dawn/.claude/docs/validation-pipeline.md"
+          test -d "$RUNNER_TEMP/Millennium-Dawn/.claude/docs"
       - name: Integration suite
         run: |
           MD_MOD_ROOT="$RUNNER_TEMP/Millennium-Dawn" MD_PERF_BUDGET_SCALE=3 \
-            uv run --no-sync pytest -q -m integration
+            uv run --no-sync pytest -q -m integration -rfEs \
+            | tee integration.log
       # The parser is a port of the extension's. Compare the two on its main.
       - name: Check out MD-VSCode-Utility-Tool
         if: ${{ !cancelled() }}
@@ -65,9 +73,36 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix _ts-parser
           npm --prefix _ts-parser run compile-test
-          uv run --no-sync pytest -q -m differential tests \
+          uv run --no-sync pytest -q -m differential tests -rfEs \
             --ts-parser-root "$PWD/_ts-parser" \
-            --md-mod-root "$RUNNER_TEMP/Millennium-Dawn"
+            --md-mod-root "$RUNNER_TEMP/Millennium-Dawn" \
+            | tee differential.log
+      - name: Report what failed or drifted
+        id: report
+        if: ${{ !cancelled() }}
+        run: |
+          md_commit=$(git -C "$RUNNER_TEMP/Millennium-Dawn" rev-parse HEAD || true)
+          {
+            echo "Millennium-Dawn commit: ${md_commit:-not cloned}"
+            for log in integration.log differential.log; do
+              test -f "$log" || continue
+              # Failures, then checks with nothing left to compare, then stale lists.
+              grep -E '^(FAILED|ERROR) ' "$log" | cut -c1-300 | head -40 || true
+              grep -E '^SKIPPED .*upstream changed' "$log" | cut -c1-300 | head -20 || true
+              grep -oE 'UpstreamDriftWarning: .*' "$log" | cut -c1-300 | sort -u | head -20 || true
+            done
+          } > report.txt
+          {
+            echo '```text'
+            cat report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          delimiter="report-$(openssl rand -hex 16)"
+          {
+            echo "report<<$delimiter"
+            cat report.txt
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
 
   # The macOS half of ci.yml's portable-cache, which skips it on main.
   portable-cache-macos:
@@ -100,6 +135,7 @@ jobs:
       - name: Open or update failure issue
         env:
           GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ needs.integration.outputs.report }}
         run: |
           gh label create nightly-failure --repo "$GITHUB_REPOSITORY" \
             --color B60205 --force
@@ -114,6 +150,9 @@ jobs:
           body="$body Integration job result: ${{ needs.integration.result }}."
           body="$body macOS job result: ${{ needs.portable-cache-macos.result }}."
           body="$body Run: $run_url"
+          if [ -n "$REPORT" ]; then
+            body=$(printf '%s\n\n```text\n%s\n```' "$body" "$REPORT")
+          fi
           if [ -n "$n" ]; then
             gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "$body"
           else

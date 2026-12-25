@@ -9,6 +9,7 @@ import pytest
 
 from md_mcp.paradox import ParseError, parse_string
 from md_mcp.util.encoding import read_text
+from tests.support.real_mod import script_file
 
 pytestmark = pytest.mark.differential
 HERE = Path(__file__).parent
@@ -53,9 +54,9 @@ def test_fixture_tree_and_tokens(ts_parser, filename):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("filename", ["events/Algeria.txt", "common/ideas/00_eu_ideas.txt"])
-def test_mod_tree_and_tokens(ts_parser, real_mod_root, filename):
-    source = read_text(real_mod_root / filename)
+@pytest.mark.parametrize("preferred", ["events/Algeria.txt", "common/ideas/00_eu_ideas.txt"])
+def test_mod_tree_and_tokens(ts_parser, real_mod_root, preferred):
+    source = read_text(real_mod_root / script_file(real_mod_root, preferred))
     assert asdict(parse_string(source)) == ts_parser(source)
 
 

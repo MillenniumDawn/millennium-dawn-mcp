@@ -1731,4 +1731,4 @@ def test_ai_path_report_real_checkout(real_mod_root):
     # The burdens list holds lists, so it comes back whole and needs no partial entry.
     assert "mechanics.burdens" not in mechanics["pagination"]["partial"]
     burdens = mechanics["mechanics"]["burdens"]
-    assert burdens[2]["focus_cures"]
+    assert any(burden["focus_cures"] for burden in burdens)

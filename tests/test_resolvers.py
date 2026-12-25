@@ -649,7 +649,8 @@ def test_manifest_fallback_against_real_mod(real_mod_root, tmp_path) -> None:
     idx = GfxIndex(real_mod_root, cache, None)
     manifest = load_sprite_manifest(real_mod_root)
     assert manifest is not None
-    out = resolve_sprite_tool("GFX_3d_model_bg_air", idx, manifest)
+    vanilla_only = min(manifest - set(idx.list_keys()))
+    out = resolve_sprite_tool(vanilla_only, idx, manifest)
     assert out["ok"] is True
     assert out["source"] == "vanilla_manifest"
 

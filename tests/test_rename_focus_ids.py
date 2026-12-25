@@ -30,6 +30,7 @@ from md_mcp.tools.upstream_analysis import rename_focus_ids_tool
 from md_mcp.tools.upstream_analysis_shim import _CountingMapping
 from md_mcp.util.response import BUDGET_BYTES, MAX_TEXT_BYTES
 from tests.support.mod import make_mod_root
+from tests.support.real_mod import copy_tools, focus_file, focus_tag
 
 STANDIN_SCRIPT = '''\
 """Test stand-in for the upstream rename_focus_ids pure helpers."""
@@ -954,12 +955,7 @@ def test_plan_matches_upstream_mutating_script_on_fixture_copy(
     """The plan bytes must equal what upstream's renamer writes to a tmp copy."""
     fixture = make_mod_root(tmp_path / "fixture")
     _build_fixture(fixture, crlf=True, bom=True)
-    fixture_upstream = fixture / "tools" / "standardization"
-    fixture_upstream.mkdir(parents=True)
-    shutil.copyfile(
-        real_mod_root / "tools" / "standardization" / "rename_focus_ids.py",
-        fixture_upstream / "rename_focus_ids.py",
-    )
+    copy_tools(real_mod_root, fixture)
     snapshot = {
         str(path): path.read_bytes() for path in sorted(fixture.rglob("*")) if path.is_file()
     }
@@ -1075,17 +1071,18 @@ def _tree_signatures(mod_root: Path, names: tuple[str, ...]) -> dict[str, tuple[
 def test_real_mod_rename_plan_and_preview_are_read_only(
     real_mod_root: Path, tmp_path: Path
 ) -> None:
-    focus_rel = "common/national_focus/05_usa.txt"
+    focus_rel = focus_file(real_mod_root, "05_usa.txt")
+    tag = focus_tag(real_mod_root, focus_rel)
     focus_path = real_mod_root / focus_rel
     before = focus_path.read_bytes()
     # Everything the tool can touch: the four scan trees plus the helper dirs.
     watched = ("common", "events", "history", "interface", "tools")
     before_signatures = _tree_signatures(real_mod_root, watched)
 
-    plan = rename_focus_ids_tool(real_mod_root, focus_rel, "USA", limit=10)
+    plan = rename_focus_ids_tool(real_mod_root, focus_rel, tag, limit=10)
 
     assert plan["ok"] is True
-    assert plan["tag"] == "USA"
+    assert plan["tag"] == tag
     assert plan["focus_file"] == focus_rel
     assert plan["mapping_count"] > 0
     assert plan["returned"] == min(10, plan["total"])
@@ -1094,7 +1091,7 @@ def test_real_mod_rename_plan_and_preview_are_read_only(
         assert entry["root"] == "mod"
         assert entry["replacements"] > 0
 
-    preview = rename_focus_ids_tool(real_mod_root, focus_rel, "USA", path=focus_rel)
+    preview = rename_focus_ids_tool(real_mod_root, focus_rel, tag, path=focus_rel)
     assert preview["ok"] is True
     assert preview["path"] == focus_rel
     assert preview["txt_bytes"] == len(before)
@@ -1114,7 +1111,8 @@ def test_rename_focus_ids_over_real_stdio(real_mod_root: Path, tmp_path: Path) -
 
     from tests.support.stdio import server_parameters
 
-    focus_rel = "common/national_focus/05_usa.txt"
+    focus_rel = focus_file(real_mod_root, "05_usa.txt")
+    tag = focus_tag(real_mod_root, focus_rel)
     focus_path = real_mod_root / focus_rel
     before = focus_path.read_bytes()
     watched = ("common", "events", "history", "interface", "tools")
@@ -1127,11 +1125,11 @@ def test_rename_focus_ids_over_real_stdio(real_mod_root: Path, tmp_path: Path) -
         ):
             await session.initialize()
             plan = await session.call_tool(
-                "rename_focus_ids", {"focus_file": focus_rel, "tag": "USA", "limit": 5}
+                "rename_focus_ids", {"focus_file": focus_rel, "tag": tag, "limit": 5}
             )
             preview = await session.call_tool(
                 "rename_focus_ids",
-                {"focus_file": focus_rel, "tag": "USA", "path": focus_rel},
+                {"focus_file": focus_rel, "tag": tag, "path": focus_rel},
             )
             return (
                 json.loads(cast(Any, plan).content[0].text),
@@ -1141,7 +1139,7 @@ def test_rename_focus_ids_over_real_stdio(real_mod_root: Path, tmp_path: Path) -
     plan, preview = asyncio.run(go())
 
     assert plan["ok"] is True
-    assert plan["tag"] == "USA"
+    assert plan["tag"] == tag
     assert plan["mapping_count"] > 0
     assert len(plan["mapping"]) == min(5, plan["mapping_total"])
     assert plan["mapping_truncated"] is (plan["mapping_total"] > 5)

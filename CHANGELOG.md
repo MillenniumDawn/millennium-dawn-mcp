@@ -14,6 +14,8 @@
 
 ### Changed
 
+- Parsing scripts is about twice as fast, and parsed files take about a fifth less memory,
+  so index builds, focus tools and `diff_summary` answer sooner.
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.
 - `resolve_loc` takes `keys`, a list, and answers them all in one call with their values,
   files and lines, plus the keys it could not find. Large batches page with `offset`.

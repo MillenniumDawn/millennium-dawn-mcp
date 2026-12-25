@@ -38,7 +38,8 @@ class Node:
 
 `hoiparser.ts` also keeps the operator, value-start, and value-attachment tokens.
 Nothing here reads them, and each one is held for every node, so the port leaves
-them out. That cut the trees for 8 MB of focus source from 246 MB to 184 MB.
+them out. That cut the trees for 8 MB of focus source from 246 MB to 184 MB. `slots=True` on
+the node classes later brought it to about 145 MB.
 
 `NodeValue` is the tagged union of:
 

@@ -86,21 +86,26 @@ class Tokenizer:
             if match is None:
                 self.throw("Invalid token")
 
-            self._pos = match.end()
             name = match.lastgroup
             if name is None:  # pragma: no cover — every alternative is a named group
                 self.throw("Invalid token")
-            value = match.group(name)
+            start, end = match.span(name)
+            self._pos = end
             if name != "comment":
-                return Token(value=value, start=self._pos - len(value), end=self._pos, type=name)
+                return Token(self._input[start:end], start, end, name)
 
     def peek(self) -> Token:
-        if self._pending is None:
-            self._pending = self._advance()
-        return self._pending
+        """Return the next token without consuming it."""
+        token = self._pending
+        if token is None:
+            token = self._pending = self._advance()
+        return token
 
     def next(self) -> Token:
-        token = self.peek()
+        """Consume and return the next token."""
+        token = self._pending
+        if token is None:
+            return self._advance()
         self._pending = None
         return token
 

@@ -230,6 +230,7 @@ class LocalisationIndex(GenericTxtIndex):
         return None
 
     def key_count(self) -> int:
+        """Entries over every indexed language, so a key translated twice counts twice."""
         self.ensure_fresh()
         return sum(language in self._indexed_suffixes for language, _ in self._by_key)
 

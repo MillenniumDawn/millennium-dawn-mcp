@@ -58,6 +58,7 @@ class TextCache:
 
     @property
     def total_bytes(self) -> int:
+        """Memory the cached texts take, as `sys.getsizeof` counts it."""
         return self._total
 
     def __len__(self) -> int:
@@ -67,6 +68,7 @@ class TextCache:
         return str(path) in self._entries
 
     def clear(self) -> None:
+        """Forget every cached file and reset the counters."""
         with self._lock:
             self._entries.clear()
             self._sizes.clear()

@@ -167,6 +167,8 @@ def _parse_gfx_file(abs_path: str, relpath: str, close_blocks_at_eof: bool = Fal
 
 
 class GfxIndex(ParsedTxtIndex):
+    """Sprites by name, from the `.gfx` files under `interface`."""
+
     # v6: the fast scanner accepts the same symbol values as the parser.
     cache_version = 6
     cache_name = "gfx"

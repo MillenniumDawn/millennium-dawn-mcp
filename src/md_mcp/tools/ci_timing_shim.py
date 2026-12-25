@@ -369,6 +369,7 @@ def analyze(root: Path, payload: Any) -> dict:
 
 
 def main() -> int:
+    """Read the payload from stdin and print one JSON result. The argument is the mod root."""
     try:
         root = Path(sys.argv[1])
         raw = sys.stdin.buffer.read(MAX_INPUT_BYTES * 8 + 100_000)

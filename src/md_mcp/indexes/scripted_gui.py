@@ -35,6 +35,8 @@ def _gui_fields(node: Node, text: str) -> dict:
 
 
 class ScriptedGuiIndex(ParsedTxtIndex):
+    """Scripted GUIs by name, with their context, window and the script they may call."""
+
     cache_name = "scripted_gui"
     subdir = "common/scripted_guis"
     parser_fn = staticmethod(

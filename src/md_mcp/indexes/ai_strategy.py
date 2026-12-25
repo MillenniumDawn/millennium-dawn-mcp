@@ -15,6 +15,8 @@ def _strategy_fields(node: Node, text: str) -> dict:
 
 
 class AiStrategyIndex(ParsedTxtIndex):
+    """Named strategies in `common/ai_strategy`, with the country `allowed` limits them to."""
+
     cache_name = "ai_strategy"
     subdir = "common/ai_strategy"
     parser_fn = staticmethod(

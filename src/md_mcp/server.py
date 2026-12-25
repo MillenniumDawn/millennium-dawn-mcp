@@ -148,6 +148,7 @@ class MdMcpServer(MCPServer):
     """
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        """Run a tool, or raise ToolError naming the arguments it does not take."""
         tool = next((tool for tool in await self.list_tools() if tool.name == name), None)
         if tool is not None:
             known = tool.input_schema.get("properties", {})
@@ -1179,6 +1180,7 @@ def build_server(settings: Settings):
 
 
 def main() -> None:  # pragma: no cover — entry point
+    """The `md-mcp` command: `serve`, `doctor` or `build-index`."""
     parser = argparse.ArgumentParser(prog="md-mcp", description="MCP server for Millennium Dawn")
     sub = parser.add_subparsers(dest="cmd", required=True)
 

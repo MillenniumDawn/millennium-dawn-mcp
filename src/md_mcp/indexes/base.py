@@ -46,10 +46,12 @@ class FileSig:
     size: int
 
     def to_json(self) -> list:
+        """The `[mtime_ns, size]` pair stored in a manifest."""
         return [self.mtime_ns, self.size]
 
     @classmethod
     def from_json(cls, data: list) -> "FileSig":
+        """Read a stored pair. Raises ValueError for any other shape."""
         try:
             mtime_ns, size = data[0], data[1]
         except (TypeError, IndexError, KeyError) as e:
@@ -69,6 +71,7 @@ class ParseResult:
 
     @classmethod
     def failed(cls, stage: str, exc: Exception) -> "ParseResult":
+        """A failure in `stage` (`read` or `parse`), with the message cut to 200 characters."""
         return cls(None, f"{stage} failed: {exc}"[:200])
 
 
@@ -183,6 +186,7 @@ class IndexCache:
             return None
 
     def save_manifest(self, sigs: dict[str, FileSig]) -> None:
+        """Store the signatures the cached data was built from."""
         self.dir.mkdir(parents=True, exist_ok=True)
         payload = {path: sig.to_json() for path, sig in sigs.items()}
         _atomic_write_text(self.manifest_path, json.dumps(payload))
@@ -202,12 +206,14 @@ class IndexCache:
             return None
 
     def save_data(self, payload: dict) -> None:
+        """Store the single-file payload."""
         self.dir.mkdir(parents=True, exist_ok=True)
         _atomic_write_text(self.data_path, json.dumps(payload))
 
     # ----- data (sharded, one shard per contributing file) -------------------
 
     def shard_path(self, relpath: str) -> Path:
+        """Where the shard of one content file is stored."""
         return self.shard_dir / shard_filename(relpath)
 
     def load_shard(self, relpath: str) -> tuple[list[dict] | None, str | None] | None:
@@ -245,6 +251,7 @@ class IndexCache:
         _atomic_write_text(self.shard_path(relpath), json.dumps(payload))
 
     def delete_shard(self, relpath: str) -> None:
+        """Remove one file's shard, if it exists."""
         with contextlib.suppress(OSError):
             self.shard_path(relpath).unlink()
 
@@ -518,14 +525,17 @@ class GenericTxtIndex:
         return self._by_key.get(key)
 
     def key_count(self) -> int:
+        """How many distinct keys the index holds. Refreshes it first."""
         self.ensure_fresh()
         return len(self._by_key)
 
     def list_keys(self) -> list[Any]:
+        """Every key, sorted. Refreshes the index first."""
         self.ensure_fresh()
         return sorted(self._by_key.keys())
 
     def list_files(self) -> list[str]:
+        """Every mod-relative file that parsed, sorted. Refreshes the index first."""
         self.ensure_fresh()
         return sorted(self._by_file.keys())
 

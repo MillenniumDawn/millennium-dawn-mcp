@@ -14,6 +14,9 @@
 
 ### Changed
 
+- `suggest_focus_position` and `focus_layout` no longer parse unchanged focus files again on every
+  call. On Millennium Dawn's shared EU tree, every suggestion after the first takes 0.3 seconds
+  instead of 7.
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.
 - `resolve_loc` takes `keys`, a list, and answers them all in one call with their values,
   files and lines, plus the keys it could not find. Large batches page with `offset`.

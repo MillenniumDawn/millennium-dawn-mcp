@@ -130,6 +130,10 @@ a dict lookup.
   the cache checks its file signature again under the lock. A parse of an old
   version cannot evict a newer version that finished first.
 - Tests call `ast_cache.clear()` (an autouse fixture in `tests/conftest.py`).
+- `focus_layout` and `suggest_focus_position` also keep each focus file's layout
+  records (`_layouts` in `analysis/focus_layout.py`), checked by the same stat.
+  The files behind one shared tree overflow this cache, while the records of every
+  Millennium Dawn focus file together take about 27 MB.
 
 This is separate from the persistent per-index caches below: those store
 extracted records on disk across processes, the AST cache holds full trees in

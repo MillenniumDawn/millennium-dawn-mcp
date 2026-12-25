@@ -377,6 +377,41 @@ def test_index_metadata_limits_import_parsing_to_shared_files(tmp_path, monkeypa
     assert next(p for p in out["positions"] if p["id"] == "TST_child")["x"] == 3
 
 
+def test_layouts_are_reused_until_their_file_changes(tmp_path, monkeypatch):
+    module = importlib.import_module("md_mcp.analysis.focus_layout")
+    tree = """focus_tree = {
+    id = TST_consumer
+    shared_focus = TST_shared
+    focus = { id = TST_child x = 1 y = 0 relative_position_id = TST_shared }
+}
+"""
+    requested = _write_tree(tmp_path, tree, name="TST_consumer.txt")
+    shared = _write_tree(tmp_path, "shared_focus = { id = TST_shared x = 2 y = 0 }\n", name="s.txt")
+    parsed_files = []
+    parse_layout = module.layout_file
+
+    def count_layout_files(relpath, root, source):
+        parsed_files.append(relpath)
+        return parse_layout(relpath, root, source)
+
+    monkeypatch.setattr(module, "layout_file", count_layout_files)
+
+    def child_x():
+        out = focus_layout(tmp_path, None, file=requested, include_positions=True)
+        return next(p["x"] for p in out["positions"] if p["id"] == "TST_child")
+
+    assert [child_x(), child_x()] == [3, 3]
+    assert parsed_files == [requested, shared]
+
+    _write_tree(tmp_path, "shared_focus = { id = TST_shared x = 10 y = 0 }\n", name="s.txt")
+    assert child_x() == 11
+    assert parsed_files == [requested, shared, shared]
+
+    (tmp_path / shared).unlink()
+    out = focus_layout(tmp_path, None, file=requested)
+    assert [e["error"] for e in out["chain_errors"]] == ["missing_shared", "missing_relative"]
+
+
 def test_missing_file_reported(tmp_path):
     out = focus_layout(tmp_path, None, file="common/national_focus/nope.txt")
     assert out["ok"] is False

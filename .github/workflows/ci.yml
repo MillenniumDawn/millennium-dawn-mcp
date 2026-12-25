@@ -34,7 +34,8 @@ jobs:
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync mypy
       - name: Lint workflow files
-        uses: rhysd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca # v1
+        # The published image. The action form builds it again on every run.
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
       # Install without the lockfile or the dev extras, as a user would.
       - name: Install and start the server as a user would
         run: |

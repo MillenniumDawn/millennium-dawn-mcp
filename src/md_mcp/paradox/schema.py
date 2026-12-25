@@ -227,7 +227,7 @@ EVENT_KINDS = (
 )
 
 
-def _iter_event_definitions(root: Node) -> Iterator[tuple[Node, str]]:
+def iter_event_definitions(root: Node) -> Iterator[tuple[Node, str]]:
     """Yield `(node, id_str)` for every node satisfying the event hierarchy."""
     for top in root.children():
         if top.name in EVENT_KINDS:
@@ -264,7 +264,7 @@ def extract_event_records(root: Node, source: str | None = None) -> list[dict]:
             "line": node_line(node, starts),
             "file_namespaces": list(namespaces),
         }
-        for node, id_str in _iter_event_definitions(root)
+        for node, id_str in iter_event_definitions(root)
     ]
 
 
@@ -274,7 +274,7 @@ def find_event_nodes(root: Node, event_id: str) -> list[Node]:
     Mirrors `extract_event_records`'s walk so resource handlers can anchor to the
     same nodes the index was built from, instead of matching on name alone.
     """
-    return [node for node, id_str in _iter_event_definitions(root) if id_str == event_id]
+    return [node for node, id_str in iter_event_definitions(root) if id_str == event_id]
 
 
 # Common keywords that appear inside a decision category but are NOT decisions
@@ -299,7 +299,7 @@ _DECISION_CATEGORY_KEYWORDS = frozenset(
 )
 
 
-def _iter_decision_definitions(root: Node) -> Iterator[tuple[Node, str]]:
+def iter_decision_definitions(root: Node) -> Iterator[tuple[Node, str]]:
     """Yield `(node, category)` for every node satisfying the decision hierarchy.
 
     HOI4 decision files have the structure:
@@ -366,7 +366,7 @@ def extract_decision_records(root: Node, source: str | None = None) -> list[dict
                 "ai_will_do": node.get("ai_will_do") is not None,
             },
         }
-        for node, category in _iter_decision_definitions(root)
+        for node, category in iter_decision_definitions(root)
     ]
 
 
@@ -376,9 +376,7 @@ def find_decision_nodes(root: Node, decision_id: str) -> list[Node]:
     Mirrors `extract_decision_records`'s walk so resource handlers can anchor to the
     same nodes the index was built from, instead of matching on name alone.
     """
-    return [
-        node for node, _category in _iter_decision_definitions(root) if node.name == decision_id
-    ]
+    return [node for node, _category in iter_decision_definitions(root) if node.name == decision_id]
 
 
 # Idea slots are declared inside categories with these keywords as immediate children;
@@ -392,7 +390,7 @@ _IDEA_SLOT_KEYWORDS = frozenset(
 )
 
 
-def _iter_idea_definitions(root: Node) -> Iterator[tuple[Node, str, Optional[str]]]:
+def iter_idea_definitions(root: Node) -> Iterator[tuple[Node, str, Optional[str]]]:
     """Yield `(node, category, slot)` for every node satisfying the idea hierarchy.
 
     Walks `ideas = { category = { idea_id = { ... } } }` structures. Skips
@@ -442,7 +440,7 @@ def extract_idea_records(root: Node, source: str | None = None) -> list[dict]:
             "slot": slot,
             "line": node_line(node, starts),
         }
-        for node, category, slot in _iter_idea_definitions(root)
+        for node, category, slot in iter_idea_definitions(root)
     ]
 
 
@@ -452,7 +450,7 @@ def find_idea_nodes(root: Node, idea_id: str) -> list[Node]:
     Mirrors `extract_idea_records`'s walk so resource handlers can anchor to the
     same nodes the index was built from, instead of matching on name alone.
     """
-    return [node for node, _category, _slot in _iter_idea_definitions(root) if node.name == idea_id]
+    return [node for node, _category, _slot in iter_idea_definitions(root) if node.name == idea_id]
 
 
 # Properties that, when present as a direct child, identify a block as an idea

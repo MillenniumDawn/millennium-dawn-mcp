@@ -1595,6 +1595,8 @@ file; keys already present there are skipped, existing targets produce an
 append-ready body without a header or BOM, and a missing/new target produces a
 new-file header and BOM. Paths are resolved inside configured mod roots. This
 route is read-only and returns bounded text for explicit review and writing.
+Ideas and decisions with `name = X` need `X` and `X_desc` rather than keys of their
+own, and `desc = X` on a decision names its description key. `hidden_ideas` need none.
 
 ### `generate_loc_stub(keys: [{key, value}], lang?, include_header?, bom_prefix?) -> dict`
 

@@ -259,6 +259,71 @@ def test_file_route_supports_idea_decision_and_category_keys(
     assert expected in result["txt"]
 
 
+@pytest.mark.parametrize(
+    ("relative", "text", "expected"),
+    [
+        (
+            "common/ideas/tiers.txt",
+            "ideas = { country = {"
+            " TST_a_1 = { name = TST_a picture = x } TST_a_2 = { name = TST_a picture = x } } }",
+            ["TST_a", "TST_a_desc"],
+        ),
+        (
+            "common/decisions/tiers.txt",
+            "TST_cat = { TST_b_1 = { name = TST_b cost = 1 } TST_c = { desc = TST_shared } }",
+            ["TST_b", "TST_b_desc", "TST_c", "TST_cat", "TST_cat_desc", "TST_shared"],
+        ),
+    ],
+)
+def test_file_route_uses_the_keys_a_definition_names(
+    fake_mod_root, cache_dir, relative, text, expected
+):
+    source = fake_mod_root / relative
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text(text, encoding="utf-8")
+    result = _tool(fake_mod_root, cache_dir)(file=relative)
+    assert [entry["key"] for entry in result["loc_yml_keys"]] == expected
+
+
+@pytest.mark.parametrize(
+    ("relative", "text"),
+    [
+        ("events/hidden_only.txt", "country_event = { id = TST.9 hidden = yes }"),
+        (
+            "common/ideas/hidden_only.txt",
+            "ideas = { hidden_ideas = { TST_flag = { picture = x } } }",
+        ),
+    ],
+)
+def test_a_file_the_player_never_sees_needs_no_keys(fake_mod_root, cache_dir, relative, text):
+    source = fake_mod_root / relative
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text(text, encoding="utf-8")
+    result = _tool(fake_mod_root, cache_dir)(file=relative)
+    assert (result["ok"], result["total"], result["complete"]) == (True, 0, True)
+
+
+def test_an_event_without_any_key_reports_what_is_missing(fake_mod_root, cache_dir):
+    (fake_mod_root / "events" / "bare.txt").write_text(
+        "country_event = { id = TST.10 }", encoding="utf-8"
+    )
+    result = _tool(fake_mod_root, cache_dir)(file="events/bare.txt")
+    assert (result["ok"], result["complete"]) == (True, False)
+    assert result["failures"] == [
+        "event:TST.10: title localisation key is missing",
+        "event:TST.10: desc localisation key is missing",
+    ]
+
+
+def test_file_kind_ignores_folders_above_the_mod(tmp_path, cache_dir):
+    mod = tmp_path / "events" / "mod"
+    source = mod / "common" / "decisions" / "d.txt"
+    source.parent.mkdir(parents=True)
+    source.write_text("TST_cat = { TST_d = { cost = 1 } }", encoding="utf-8")
+    result = _tool(mod, cache_dir)(file="common/decisions/d.txt")
+    assert "TST_d" in result["txt"]
+
+
 def test_file_route_rejects_invalid_target_path(fake_mod_root, cache_dir):
     source = fake_mod_root / "events" / "route_event.txt"
     source.write_text(
@@ -414,7 +479,7 @@ def test_generate_missing_loc_uses_event_referenced_keys_and_marks_missing_field
     ]
     assert result["complete"] is False
     assert result["partial"] is True
-    assert result["failures"] == ["event:Testns.8: description localisation key is missing"]
+    assert result["failures"] == ["event:Testns.8: desc localisation key is missing"]
 
 
 def test_generate_missing_loc_collects_every_triggered_title_and_desc(fake_mod_root, cache_dir):

@@ -1,3 +1,9 @@
+"""Tools that wrap the mod's own `tools/` analysis scripts.
+
+Each call runs `upstream_analysis_shim.py` in a child process with a timeout, so
+an upstream import or crash cannot affect the server.
+"""
+
 from __future__ import annotations
 
 import json

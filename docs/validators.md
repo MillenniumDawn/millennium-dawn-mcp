@@ -47,7 +47,7 @@ callback) or a direct `Pool` constructor. Most use `_pool_map` in the shared
 helpers run serially for a single worker or batches under 10 items. Forking
 from inside the server's stdio event
 loop hangs the server outright: `validate(name="events")` never returns, where
-the same call takes 3 seconds outside the loop. Same failure as CLAUDE.md
+the same call takes 3 seconds outside the loop. Same failure as AGENTS.md
 rule 6, one layer out, and it isn't ours to fix upstream. Running the validator
 in a child sidesteps it and lets the suite keep its parallelism.
 

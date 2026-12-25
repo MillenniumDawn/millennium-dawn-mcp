@@ -24,7 +24,6 @@ from .nodes import Token
 #
 # Deliberate divergences from `hoiparser.ts`: leading-`+` decimals, acute-initial
 # symbols, unsigned hex. Details and vanilla examples in docs/parser.md.
-#
 SYMBOL_PATTERN = (
     r"-\[\??[\w:\._@\-\^\/\u00A0-\u024F|][\w:\._@\-\?\^\/\u00A0-\u024F|]*\]"
     r"|(?:(?!0x[0-9a-fA-F])\d+|(?:\d+\.)?)"
@@ -53,6 +52,8 @@ _TOKEN_REGEX = re.compile(
 
 
 class LexError(Exception):
+    """Text the tokenizer or parser cannot accept, with its 1-based line and column."""
+
     def __init__(self, message: str, line: int, column: int, snippet: str):
         super().__init__(f"{message} at ({line}, {column}): {snippet}")
         self.line = line
@@ -105,6 +106,7 @@ class Tokenizer:
         return token
 
     def throw(self, message: str, prev: bool = False) -> NoReturn:
+        """Raise `LexError` at the current position, or at the start of the last token read."""
         pos = self._prev_pos if prev else self._pos
         starts = self._line_starts
         if starts is None:

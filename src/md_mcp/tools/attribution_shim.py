@@ -1,3 +1,5 @@
+"""Child process for `check_attribution_labels`: runs the mod's own label checker on stdin."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -32,6 +34,7 @@ def _load_helper(root: Path) -> Any:
 
 
 def analyze(root: Path, payload: Any) -> dict:
+    """Check the request's `content` and return one page of findings, never the text itself."""
     if not isinstance(payload, dict):
         return {"ok": False, "error": "request must be an object"}
     content = payload.get("content")

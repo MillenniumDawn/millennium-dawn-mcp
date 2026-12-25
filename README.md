@@ -14,7 +14,7 @@ diffs stay visible to the user.
 - See [`docs/tools.md`](./docs/tools.md) for the current registered tool and
   resource catalogue.
 
-For agents working on the server itself: see [`CLAUDE.md`](./CLAUDE.md).
+For agents working on the server itself: see [`AGENTS.md`](./AGENTS.md).
 
 ---
 
@@ -234,7 +234,7 @@ ruff check . && ruff format --check . && mypy
 
 ## Documentation
 
-- [`CLAUDE.md`](./CLAUDE.md) — instructions for AI agents working on the server
+- [`AGENTS.md`](./AGENTS.md) — instructions for AI agents working on the server
 - [`docs/architecture.md`](./docs/architecture.md) — module map + request flow
 - [`docs/tools.md`](./docs/tools.md) — tool & resource reference
 - [`docs/output-budgets.md`](./docs/output-budgets.md) — the response-shaping pattern

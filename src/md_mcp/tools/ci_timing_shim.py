@@ -1,3 +1,5 @@
+"""Child process for `validation_timing_summary`: runs the mod's timing parser on stdin."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -253,6 +255,7 @@ def _group_record(samples: list[Any], paired_counts: dict[str, int]) -> dict:
 
 
 def analyze(root: Path, payload: Any) -> dict:
+    """Validate the request and summarize its timing exports."""
     if not isinstance(payload, dict):
         return {"ok": False, "error": "request must be an object"}
     content = payload.get("content")

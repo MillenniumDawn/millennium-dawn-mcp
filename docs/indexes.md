@@ -4,11 +4,11 @@ How the server caches paradox-script structure so the warm-path tool calls
 are dict lookups rather than filesystem walks.
 
 The design is ported from `MD-VSCode-Utility-Tool/src/util/indexCache.ts` —
-mtime+size invalidation, JSONL persistence, lazy build. Same lessons apply.
+mtime+size invalidation, a persistent cache, lazy build. Same lessons apply.
 
 ## Two tiers
 
-**In-process** (RAM): `IndexInstance._by_file` (relpath → records) and
+**In-process** (RAM): `GenericTxtIndex._by_file` (relpath → records) and
 `_by_key` (id → record). Populated lazily on the first `ensure_fresh()` call.
 
 **Persistent** (disk): `<cache_dir>/v<N>/<name>.manifest.json` plus the data,
@@ -237,8 +237,9 @@ cache file small enough to load and parse in <50 ms cold. The cache also
 records [per-file errors](#parse-errors) so callers can distinguish an
 incomplete index from a clean search.
 
-The trade-off: `resolve_focus` re-parses the focus's file on every call. In
-practice that's a few KB of paradox script and ~1 ms.
+The trade-off: the first `resolve_focus` for a file parses that whole file, up to
+a second for the largest trees. The [AST cache](./architecture.md#ast-cache) makes
+the next one a dict lookup.
 
 ## Parse errors
 

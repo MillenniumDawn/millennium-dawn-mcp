@@ -186,12 +186,16 @@ def _dedupe_key(issue) -> tuple:
 
 @dataclass(frozen=True)
 class PreparedBaseline:
+    """A loaded baseline, reusable for several comparisons in one request."""
+
     report_lib: Any
     keys: Counter[tuple]
     attributor: IssueAttributor
 
 
 class DeltaResult(NamedTuple):
+    """The new issues, the validator that owns each, and how many had no stable key."""
+
     issues: list[dict]
     owners: list[str]
     unclassified: int
@@ -202,6 +206,7 @@ def _attribute(issue, attributor: IssueAttributor) -> None:
 
 
 def prepare_baseline(settings, baseline: Optional[str]) -> PreparedBaseline:
+    """Load and dedupe the baseline issues and count each stable key."""
     report_lib = _report_lib(settings.mod_root)
     attributor = IssueAttributor(settings.mod_root)
     raw_issues, _ = _load_baseline_issues(settings, baseline, report_lib)
@@ -246,6 +251,11 @@ def new_issue_dicts(
     *,
     prepared_baseline: Optional[PreparedBaseline] = None,
 ) -> DeltaResult:
+    """Return the issues in `issue_records` that the baseline does not contain.
+
+    `issue_records` pairs each issue dict with the validator that reported it. Pass
+    `prepared_baseline` to avoid loading the baseline again.
+    """
     prepared = prepared_baseline or prepare_baseline(settings, baseline)
     report_lib = prepared.report_lib
     current_issues = []

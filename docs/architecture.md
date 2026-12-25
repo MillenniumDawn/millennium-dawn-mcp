@@ -67,8 +67,8 @@ The arrows are import direction. Lower modules don't know about higher ones.
   and lets `resolve_*` callers compose without paying a re-scan.
 - **Indexes never invoke tools.** They depend only on `paradox/` and `util/`.
   This keeps the index layer testable without spinning up MCPServer.
-- **Generators never invoke validators or indexes.** They take their args at
-  face value and emit script. Validation of the *result* is the agent's job
+- **Generators never invoke validators.** They take their args at face value and
+  emit script. Only `generate_missing_loc` reads indexes, to find the missing keys. Validation of the *result* is the agent's job
   via a follow-up `validate` call.
 
 ## Configuration flow
@@ -112,7 +112,8 @@ via `analysis/scope.py`, and every `md://` resource that locates a block) parse
 it once. `05_usa.txt` is 1.5 MB and costs ~700-850 ms to parse; a repeat read is
 a dict lookup.
 
-- **Key**: `(str(path), st_mtime_ns, st_size)` from `os.stat`. Editing a file
+- **Key**: `(str(path), st_mtime_ns, st_size, close_blocks_at_eof)`, with the mtime
+  and size from `os.stat`. Editing a file
   changes the key, so the next call misses and re-parses; the stale entry ages
   out of the LRU. If `stat` fails the call falls through to a plain read and
   raises the `OSError` as before.
@@ -171,4 +172,4 @@ the loop.
 
 ## Where each subsystem lives
 
-The package map is in [`CLAUDE.md`](../CLAUDE.md#repo-layout).
+The package map is in [`AGENTS.md`](../AGENTS.md#repo-layout).

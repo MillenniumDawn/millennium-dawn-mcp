@@ -3,7 +3,7 @@
 `Millennium-Dawn/tools/linting/fix_*.py` only run in pre-commit, so hook-less
 edits bypass them entirely. This module exposes their cores as one in-memory
 tool: give content or a mod-relative path, get the fixed text plus a change
-summary. The server never writes mod files (CLAUDE.md rule 2) — the caller
+summary. The server never writes mod files (AGENTS.md rule 2) — the caller
 writes the returned `txt` via Edit/Write.
 
 Upstream pieces imported in-process (underscore API, same brittleness class as

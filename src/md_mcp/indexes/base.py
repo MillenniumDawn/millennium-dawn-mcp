@@ -40,6 +40,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class FileSig:
+    """The mtime and size that decide whether a cached file is still current."""
+
     mtime_ns: int
     size: int
 
@@ -74,6 +76,7 @@ FILE_NOT_FOUND = ParseResult(None, "file not found")
 
 
 def file_signature(path: Path) -> FileSig | None:
+    """Stat a file, or return None when it no longer exists."""
     try:
         st = path.stat()
     except FileNotFoundError:
@@ -83,6 +86,8 @@ def file_signature(path: Path) -> FileSig | None:
 
 @dataclass
 class Staleness:
+    """How the files on disk differ from the ones a manifest describes."""
+
     stale: list[str]  # known files whose mtime/size moved
     removed: list[str]  # known files now missing
     added: list[str]  # new files not in the manifest
@@ -90,6 +95,7 @@ class Staleness:
 
 
 def compute_staleness(manifest: dict[str, FileSig], current: dict[str, FileSig]) -> Staleness:
+    """Sort every known and current path into stale, removed, added or unchanged."""
     stale: list[str] = []
     removed: list[str] = []
     unchanged: list[str] = []
@@ -162,6 +168,7 @@ class IndexCache:
     # ----- manifest ---------------------------------------------------------
 
     def load_manifest(self) -> dict[str, FileSig] | None:
+        """Read the stored signatures, or None when they are missing or corrupt."""
         if not self.manifest_path.exists():
             return None
         try:
@@ -183,6 +190,7 @@ class IndexCache:
     # ----- data (monolithic) ------------------------------------------------
 
     def load_data(self) -> dict | None:
+        """Read the single-file payload, or None when it is missing or not JSON."""
         if not self.data_path.exists():
             return None
         try:
@@ -229,6 +237,7 @@ class IndexCache:
         return records, error
 
     def save_shard(self, relpath: str, records: list[dict] | None, error: str | None) -> None:
+        """Write one file's records, or its parse error with `records=None`."""
         self.shard_dir.mkdir(parents=True, exist_ok=True)
         payload: dict[str, Any] = {"relpath": relpath, "records": records}
         if error is not None:
@@ -348,6 +357,7 @@ class RebuildPlan:
 
     @property
     def should_save(self) -> bool:
+        """Whether the persistent cache no longer matches what is on disk."""
         return bool(self.to_parse or self.staleness.removed or not self.baseline)
 
 
@@ -503,6 +513,7 @@ class GenericTxtIndex:
     # ---------- public API ----------
 
     def resolve(self, key: Any) -> "Optional[dict]":
+        """The winning record for `key`, or None. Refreshes the index first."""
         self.ensure_fresh()
         return self._by_key.get(key)
 
@@ -519,6 +530,7 @@ class GenericTxtIndex:
         return sorted(self._by_file.keys())
 
     def records_for_file(self, relpath: str) -> list[dict]:
+        """Every record a file defines, including ones another file shadows."""
         self.ensure_fresh()
         return self._by_file.get(relpath, [])
 
@@ -573,6 +585,7 @@ class GenericTxtIndex:
         return sorted(set(result), key=str)
 
     def parse_errors(self) -> list[dict]:
+        """`[{file, error}]` for files that could not be read or parsed, sorted by file."""
         self.ensure_fresh()
         return [
             {"file": relpath, "error": error}
@@ -592,6 +605,7 @@ class GenericTxtIndex:
         return self._duplicates
 
     def ensure_fresh(self) -> None:
+        """Load the index, or reparse the files that changed since the last check."""
         # Cold callers share a load that finishes after they enter. A warm caller
         # that already observed a due check does not: that load may have
         # snapshotted disk first. Readers skip an in-flight refresh without
@@ -1069,6 +1083,7 @@ class StaleCheck:
         self._last_check: float = 0.0
 
     def should_check(self) -> bool:
+        """Whether the TTL has passed. Returning True restarts it."""
         now = time.monotonic()
         if now - self._last_check < self.ttl:
             return False
@@ -1076,6 +1091,7 @@ class StaleCheck:
         return True
 
     def force_next(self) -> None:
+        """Make the next `should_check` return True."""
         self._last_check = 0.0
 
 

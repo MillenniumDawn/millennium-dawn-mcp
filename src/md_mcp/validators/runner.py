@@ -7,7 +7,7 @@ Loads the validator modules from `<mod_root>/tools/validation/`, looks for the
 Default mode is `isolated`: that sequence runs in a child process via
 `_shim.py`. Most of the suite forks a `multiprocessing.Pool` from
 `validator_common.py`, and forking from inside the server's stdio event loop
-hangs the server (see CLAUDE.md rule 6). Isolation costs one interpreter start
+hangs the server (see AGENTS.md rule 6). Isolation costs one interpreter start
 per call, which is noise next to a multi-second validator.
 
 `MD_MCP_VALIDATOR_MODE=in_process` skips the child and imports the validator
@@ -138,6 +138,8 @@ _TITLE_RE = re.compile(
 
 @dataclass(frozen=True)
 class ValidatorInfo:
+    """One `validate_*.py` script found in the mod."""
+
     name: str  # short name, e.g. "localisation"
     module_name: str  # `validate_localisation`
     title: str  # display title from the validator class
@@ -215,10 +217,12 @@ class ValidatorRunner:
         return self._attributor_cache
 
     def list(self) -> builtins.list[ValidatorInfo]:
+        """Every available validator, discovered once per runner."""
         self._infos = self._infos or {v.name: v for v in available_validators(self.mod_root)}
         return list(self._infos.values())
 
     def get(self, name: str) -> Optional[ValidatorInfo]:
+        """The validator with this short name, or None."""
         self.list()  # populate
         return self._infos.get(name) if self._infos else None
 

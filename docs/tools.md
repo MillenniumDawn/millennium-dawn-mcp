@@ -165,13 +165,25 @@ Look up a scripted effect definition. Returns `{id, file, line}`.
 
 Look up a scripted trigger definition. Returns `{id, file, line}`.
 
-Additional content resolvers locate on-actions, technologies, dynamic modifiers,
-modifier definitions, and country-history files. Their matching `find_*` tools
-accept `query`, `limit`, and `offset`. Unit history has `find_oobs` and
-`find_division_templates`; template IDs use `<OOB filename>:<template name>` so
-same-named templates from different files remain distinct. `resolve_on_action`
-also returns bounded `sources` because on-action blocks add together across
-files instead of replacing one another.
+### Other content definitions
+
+Each of these kinds has a resolver that takes one id and a finder that takes
+`query`, `limit` and `offset`:
+
+| Content | Resolve | Find |
+|---|---|---|
+| On-actions | `resolve_on_action(on_action_id)` | `find_on_actions` |
+| Technologies | `resolve_technology(technology_id)` | `find_technologies` |
+| Dynamic modifiers | `resolve_dynamic_modifier(modifier_id)` | `find_dynamic_modifiers` |
+| Modifier definitions | `resolve_modifier_definition(modifier_id)` | `find_modifier_definitions` |
+| Country history | `resolve_country_history(tag)` | `find_country_histories` |
+| Division templates | `resolve_division_template(template_id)` | `find_division_templates` |
+| OOB files | `resolve_oob(oob_id)` | `find_oobs` |
+
+Template IDs use `<OOB filename>:<template name>` so same-named templates from
+different files remain distinct. An OOB id is its filename without `.txt`.
+`resolve_on_action` also returns bounded `sources` because on-action blocks add
+together across files instead of replacing one another.
 
 `check_refs(kinds=[...])` can audit technology checks/grants, dynamic modifiers,
 OOB names, and division-template names. Include on-action and history files in

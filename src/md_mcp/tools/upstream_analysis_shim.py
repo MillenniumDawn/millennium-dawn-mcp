@@ -1,3 +1,9 @@
+"""Child process that loads the mod's analysis scripts and prints one JSON result.
+
+`main` takes the operation, the mod root and a JSON payload as arguments. Upstream
+prints are discarded, so stdout holds only the result.
+"""
+
 from __future__ import annotations
 
 import contextlib
@@ -1425,6 +1431,7 @@ def _rename_focus_ids(mod_root: Path, payload: dict) -> dict:
 
 
 def run(operation: str, mod_root: Path, payload: dict) -> dict:
+    """Dispatch one operation. Expected failures come back as `ok: false`."""
     if operation == "tick_audit":
         return _tick_audit(mod_root, payload)
     if operation == "rename_focus_ids":

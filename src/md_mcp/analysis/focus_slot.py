@@ -27,6 +27,8 @@ SEARCH_WIDTH = 60
 
 
 class SupportsFocusLookup(SupportsFilesForTag, Protocol):
+    """The slice of FocusIndex `suggest_focus_position` needs."""
+
     # pi-lens-ignore: no-ellipsis-body
     def resolve(self, key: Any) -> Optional[dict]: ...
 

@@ -20,6 +20,8 @@ from ..util.line_numbers import pos_to_line
 
 @dataclass(frozen=True)
 class Token:
+    """A lexed token. `start` and `end` are `str` offsets, not line numbers."""
+
     value: str
     start: int
     end: int
@@ -28,6 +30,8 @@ class Token:
 
 @dataclass(frozen=True)
 class SymbolNode:
+    """An unquoted value, kept apart from a quoted `str`."""
+
     name: str
 
 

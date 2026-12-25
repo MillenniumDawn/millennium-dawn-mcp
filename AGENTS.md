@@ -1,8 +1,8 @@
 # AGENTS.md — millennium-dawn-mcp
 
-Instructions for AI agents (Codex and friends) working in
-**`/Users/matthewscott/Programming/MD/millennium-dawn-mcp/`**. The repo is the MCP
-server that fronts the Millennium Dawn toolchain. Read this before editing.
+Instructions for AI agents working in this repo. It is the MCP server that fronts
+the Millennium Dawn toolchain. Read this before editing. `CLAUDE.md` imports this
+file, so edit this one.
 
 For an end-user / developer overview, see [`README.md`](./README.md). Deeper docs
 live under [`docs/`](./docs/).
@@ -15,9 +15,8 @@ live under [`docs/`](./docs/).
 `Millennium-Dawn/tools/` validators and ports the `MD-VSCode-Utility-Tool`
 paradox-script parser. It exposes:
 
-- **85 tools** (resolvers, parsers, finders, validation, generators,
-  analysis — full inventory in [`docs/tools.md`](./docs/tools.md))
-- **6 resources** under the `md://` URI scheme (`md://focus/{id}` etc.)
+- Tool and resource inventory: [`docs/tools.md`](./docs/tools.md).
+- Resource templates use the `md://` URI scheme (`md://focus/{id}` etc.).
 
 It is **read-only** by design. Generators return content as strings; the agent
 writes via Edit/Write so the user sees diffs in the conversation. The server
@@ -25,58 +24,34 @@ must never call `os.write`/`open(..., "w")` against mod files.
 
 It is a **sibling** of `Millennium-Dawn/`, `MD-VSCode-Utility-Tool/`, and
 `focus-tree-creation-tool/` — not a monorepo entry. See the workspace
-[`../AGENTS.md`](../AGENTS.md) for the surrounding context.
+`../AGENTS.md` for the surrounding context.
 
 ---
 
 ## Repo layout
 
-```
+```text
 src/md_mcp/
-├── server.py            MCPServer instance + tool/resource registration + CLI
-├── config.py            Settings dataclass; mod-root / vanilla / cache discovery
-├── resources.py         md:// resource handlers (raw text streaming)
-├── paradox/             Ported HOI4 parser
-│   ├── lexer.py         Token regexes (verbatim port of hoiparser.ts)
-│   ├── parser.py        Recursive-descent
-│   ├── nodes.py         Node, Token, SymbolNode dataclasses
-│   └── schema.py        Typed projections (focus/event/decision/idea/sprite)
-├── indexes/             Two-tier cache (in-process + persistent JSON)
-│   ├── base.py          GenericTxtIndex, IndexCache, staleness checking
-│   └── {focus,event,decision,idea,localisation,gfx,country_tag,character,
-│       scripted_effect,scripted_trigger}.py
-├── validators/          Runs Millennium-Dawn validate_*.py modules (isolated
-│                         default); issue attribution
-│   ├── runner.py        ValidatorRunner + _collect adapter point
-│   └── attribution.py   IssueAttributor (resolves non-uniform Issue.file)
-├── generators/          Pure-string generators (focus/event/decision/idea/gfx/loc)
-├── analysis/            High-level queries
-│   ├── focus_graph.py   Prereq/mutex DAG with tiered detail
-│   ├── focus_tree.py    Shared tree assembly and static positions
-│   ├── focus_scenario.py Shared scenario checks; the mod's trigger evaluator
-│   ├── focus_layout.py  relative_position_id geometry, collisions
-│   ├── focus_render.py  PNG/HTML focus tree renders
-│   ├── refs.py          Find-all-references over scan dirs
-│   ├── ref_audit.py     Scoped cross-reference audit (check_refs)
-│   ├── manifest.py      Per-country file/ID inventory
-│   ├── diff_summary.py  git diff + AST-level ID diff
-│   ├── issue_delta.py   validate(delta=True) baseline comparison
-│   ├── suppressions.py  manifest-backed icon suppression
-│   └── encoding.py      BOM compliance check
-├── tools/               Thin @mcp.tool() wrappers
-└── util/
-    ├── response.py      paginate, enforce_budget, BUDGET_BYTES
-    ├── encoding.py      BOM-aware read_text
-    ├── pathing.py       mod_root / vanilla discovery
-    ├── line_numbers.py  Token offset → line mapping
-    ├── git.py           run_git (stdin-closed, timeout-required)
-    ├── offload.py       bounded thread pool for blocking tools
-    └── process.py       child process-group + timeout helper
+├── server.py     MCPServer instance + tool/resource registration + CLI
+├── config.py     Settings dataclass; mod-root / vanilla / cache discovery
+├── resources.py  md:// resource handlers (raw text)
+├── content_registry.py  Register content types and their indexes here
+├── paradox/      Ported HOI4 parser, typed projections, parsed-AST cache
+├── indexes/      Two-tier cache (in-process + persistent JSON)
+├── validators/   Runs Millennium-Dawn validate_*.py modules; issue attribution
+├── generators/   Pure-string generators (focus/event/decision/idea/gfx/loc)
+├── analysis/     Queries: focus graph and layout, refs, manifest, diff, issue delta
+├── tools/        Tool implementations behind the @mcp.tool() wrappers
+└── util/         Shared helpers: response budgets, encoding, pathing, line numbers,
+                  process groups, git, thread offload, upstream module loading
 ```
 
-Tests live in `tests/`. Integration tests are marker-gated
+Shared code goes in `util/`; there is no separate `lib/`.
+
+Tests live in `tests/`, one flat directory. Integration tests are marker-gated
 (`@pytest.mark.integration`, skipped unless `MD_MOD_ROOT` points at a real
-checkout); there is no separate `tests/integration/` directory.
+checkout). Helpers used by more than one test module live in `tests/support/`;
+test modules do not import from each other.
 
 ---
 
@@ -114,6 +89,8 @@ hide diffs from the user. The `.md-mcp-cache/` write paths in
 `indexes/base.py` go into a disposable cache. Under `<cache_dir>/renders/`,
 `render_focus_tree` writes PNG/HTML output and decoded icons, and
 `tick_audit(flamegraph=True)` writes its HTML flamegraph.
+The one other exception is upstream's `.validation_cache/` startup
+maintenance in `validators/runner.py` (#177).
 
 ### 3. Don't touch `Hearts of Iron IV/` (the vanilla install)
 
@@ -139,22 +116,12 @@ resolves by shape against the real file list — never compare `issue["file"]` t
 a scope set directly.
 
 To debug a validator failure with a real traceback, call `_collect` outside the
-server. `ValidatorRunner.run()` catches every exception and returns
-`{ok: false, error}` in both modes; `_collect` raises:
-
-```python
-from md_mcp.config import load
-from md_mcp.validators.runner import _collect
-
-settings = load("/path/to/Millennium-Dawn")
-payload = _collect(str(settings.mod_root), "validate_events", staged_only=False)
-print(len(payload["issues"]))
-```
-
-(`_collect` and `in_process` both deadlock under `serve` — see rule 6 — so
-`serve` overrides the mode back to isolated. `md-mcp doctor` only prints
-settings; it runs no validators. See
-[`docs/validators.md`](./docs/validators.md) for the fuller debugging snippet.)
+server; the snippet is in
+[`docs/validators.md`](./docs/validators.md#debugging). `ValidatorRunner.run()`
+catches every exception and returns `{ok: false, error}` in both modes;
+`_collect` raises. `_collect` and `in_process` both deadlock under `serve` (see
+rule 6), so `serve` overrides the mode back to isolated. `md-mcp doctor` only
+prints settings; it runs no validators.
 
 ### 5. BOM rules on emitted files
 
@@ -175,21 +142,35 @@ sub-command that primes caches before the server starts).
 sure it's gated on `MD_MCP_SERIAL_PARSE` and never reaches a fork inside
 `mcp.run()`.
 
-The mod validators are the other fork source: many have pool-aware paths via
-`validator_common.py`, which we don't control (see `docs/validators.md` for
-the pinned-commit count). That's why `ValidatorRunner`
+The bounded `ThreadPoolExecutor` in `md_mcp/util/offload.py` is thread-only and
+is intentionally active under `md-mcp serve`; it does not use a process pool or
+fork. Keep its worker and admission limits in place. Do not gate this offload on
+`MD_MCP_SERIAL_PARSE`.
+
+The mod validators are another fork source: many have pool-aware paths, and
+actual pool creation is conditional on worker count and batch size. The shared
+pool implementation is in `validator_common.py`, which we don't control. That's
+why `ValidatorRunner`
 defaults to `isolated` mode (runs each validator in a child via `_shim.py`) and
 `serve` forces it — in-process validation hangs the server the same way. Don't
 route validators through the in-process path from inside `mcp.run()`.
 
+Server code under `src/` runs git only through `run_git` in
+[`util/git.py`](./src/md_mcp/util/git.py). It closes stdin, so git can never
+read the JSON-RPC stream, and it requires a timeout. Catch `GitError` and shape
+the response at the call site. Test helpers that build fixture repos call git
+directly.
+
 ### 7. `Node.children()` is a method, not an attribute
 
-The Python AST diverges from the TS port in two places: `Node.children` is a
+The Python AST diverges from the TS port in two places. `Node.children` is a
 **method** (returns `[]` if value isn't a block, otherwise the block contents).
 Earlier code wrote `for c in node.children:` and crashed with
-`'method' object is not iterable`. Always call it: `node.children()`. `Node`
-also keeps only `name_token` and `value_end_token`; the TS operator,
-value-start, and value-attachment tokens are not stored.
+`'method' object is not iterable`. Always call it: `node.children()`.
+
+`Node` also keeps only `name_token` and `value_end_token`. The TS operator,
+value-start, and value-attachment tokens are not stored: nothing read them and
+each cost memory on every node. See [`docs/parser.md`](./docs/parser.md).
 
 Similarly, `Token.start` is a Python **str index**, not a line number. To translate,
 use `line_starts(text)` + `pos_to_line(pos, line_starts)` from
@@ -211,27 +192,13 @@ use `line_starts(text)` + `pos_to_line(pos, line_starts)` from
    prompt budget, so keep it tight and informative (mention the key knobs).
 5. **Tests** under `tests/test_<name>.py` with at least a small-output happy
    path and one truncation case. Add the tool to both tables in
-   `tests/test_server.py` (`TOOL_SIGNATURES` pins agent-facing params,
-   `TOOL_CALLS` round-trips it); a tool missing from either fails the suite.
+   `tests/test_server.py`: `TOOL_SIGNATURES` pins the parameters agents see,
+   so no per-tool signature guard is needed, and `TOOL_CALLS` calls it once
+   through the server. A tool missing from either fails the suite.
+6. **Document** it in [`docs/tools.md`](./docs/tools.md).
 
-Example skeleton:
-
-```python
-def my_query(mod_root, *, detail="summary", limit=100, offset=0) -> dict:
-    raw = _expensive_scan(mod_root)
-    sliced, truncated, total = paginate(raw, offset, limit)
-    return enforce_budget(
-        {
-            "ok": True,
-            "detail": detail,
-            "total": total,
-            "returned": len(sliced),
-            "truncated": truncated,
-            "items": sliced if detail != "summary" else [],
-        },
-        heavy_keys=("items",),
-    )
-```
+The skeleton and the longer checklist are in
+[`docs/development.md`](./docs/development.md#adding-a-new-tool).
 
 ---
 
@@ -267,22 +234,13 @@ The ISR focus_graph probe in the git history is a useful template.
 
 ## Configuration knobs (env vars)
 
-| Env var | Effect |
-| --- | --- |
-| `MD_MOD_ROOT` | Path to the `Millennium-Dawn/` checkout. Required when not auto-discovered. |
-| `MD_MCP_SUBMOD_ROOT` | Optional submod/worktree overlay; matching files take precedence. |
-| `HOI4_PATH` | Path to vanilla `Hearts of Iron IV/`. Optional; doubles cold-build time. |
-| `MD_MCP_CACHE_DIR` | Override `.md-mcp-cache/` location (use for read-only checkouts). |
-| `MD_MCP_VALIDATOR_MODE` | `isolated` (default) or `in_process`. `in_process` is unsafe under `serve`; see rule 6. |
-| `MD_MCP_DEFAULT_LANG` | Default loc language for `resolve_loc` (default `en`). |
-| `MD_MCP_LOC_LANGS` | Loc languages to index: comma-separated ISO codes (`en,de`) or `*`. Default: `default_lang` plus `en` (the fallback is always indexed). Others resolve via an on-demand scan. Each language set has its own cache (`loc-en`, `loc-de_en`). |
-| `MD_MCP_SERIAL_PARSE` | `1` forces serial parsing — auto-set by `md-mcp serve`. |
-| `MD_MCP_TEXT_CACHE_BYTES` | Bound on decoded text held by `find_references`' in-memory file cache, measured as the strings cost in memory (default 134217728 = 128 MB; `0` disables). Once full, further files are read but not cached. |
-| `MD_MCP_AST_CACHE_SIZE` | Parsed-AST LRU capacity in files (default 32, `0` disables). |
-| `MD_MCP_AST_CACHE_BYTES` | Bound on source text held by the parsed-AST cache (default 8000000). Resident cost is ~23x that: 8 MB of source is ~184 MB of trees on the real mod. |
+The env-var table is in [`README.md`](./README.md#configuration). Add new
+variables there, not here. Config-file equivalents live in
+`~/.config/md-mcp/config.toml`. CLI flag > env > file > computed default.
 
-Config-file equivalents in `~/.config/md-mcp/config.toml`. CLI flag > env >
-file > computed default.
+Two matter while working on the server: `MD_MCP_SERIAL_PARSE=1` disables the
+parser process pool (`serve` sets it; see rule 6), and
+`MD_MCP_VALIDATOR_MODE=in_process` is unsafe under `serve`.
 
 ---
 
@@ -304,21 +262,15 @@ not in the hook. Run `pytest -q` yourself; it isn't a hook either.
 2. The parser is a **direct port** of `hoiparser.ts`. When the AST disagrees
    with vanilla content, read the TS source
    (`MD-VSCode-Utility-Tool/src/hoiformat/hoiparser.ts`) and confirm the
-   behaviour there before changing the Python side.
+   behaviour there before changing the Python side. The string token is the
+   one deliberate parsing difference, and `Node` stores fewer tokens; see
+   [`docs/parser.md`](./docs/parser.md).
 3. The index cache is **stat-based**, not content-based. If an index seems
    stale, blow away `<mod_root>/.md-mcp-cache/` and rerun
    `md-mcp build-index`.
 4. The MCP framing layer can swallow exceptions raised inside a `@mcp.tool()`.
-   When debugging mid-call failures, run the tool directly:
-
-   ```python
-   from md_mcp.config import load
-   from md_mcp.indexes import FocusIndex
-   from md_mcp.analysis.focus_graph import focus_graph
-
-   s = load("/path/to/Millennium-Dawn")
-   focus_graph("ISR", s.mod_root, FocusIndex(s.mod_root, s.cache_dir, s.vanilla_path))
-   ```
+   When debugging mid-call failures, run the tool directly; the snippet is in
+   [`docs/development.md`](./docs/development.md#direct-tool-calls-bypass-mcp).
 
 ---
 

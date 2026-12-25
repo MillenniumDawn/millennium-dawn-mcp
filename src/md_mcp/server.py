@@ -608,7 +608,7 @@ def build_server(settings: Settings):
             offset=offset,
         )
 
-    # ---------- generators (M3) — return file content as strings ----------
+    # ---------- generators: return file content as strings ----------
 
     mcp.tool(
         name="generate_focus",
@@ -659,7 +659,7 @@ def build_server(settings: Settings):
         description="Apply an upstream content transform in memory to content= or a mod .txt path=; returns {txt, changed, summary}. Transforms: apply_ai_path_weights (mapping, tag), logging_tool (action, content_type). Long txt pages: offset=0, then txt_next_offset. Never writes files.",
     )(_bind_tool(transform_tool, settings.mod_root, settings.submod_root))
 
-    # ---------- M3 analysis ----------
+    # ---------- upstream analysis, diffs and audits ----------
 
     @mcp.tool(name="tick_audit")
     async def _tick_audit(

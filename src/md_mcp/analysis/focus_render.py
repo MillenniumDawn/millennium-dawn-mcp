@@ -1076,6 +1076,7 @@ class _IconLoader:
         self.no_icon = 0
 
     def png(self, name: Optional[str]) -> Optional[bytes]:
+        """PNG bytes of the sprite's texture, or None without Pillow or when it cannot be loaded."""
         if name is None or self.pil is None:
             return None
         if name not in self._png:
@@ -1083,6 +1084,7 @@ class _IconLoader:
         return self._png[name]
 
     def image(self, name: Optional[str]) -> Any:
+        """The sprite as a loaded Pillow image, or None when `png` has none."""
         data = self.png(name)
         if data is None:
             return None
@@ -1091,6 +1093,7 @@ class _IconLoader:
         return image
 
     def summary(self) -> dict:
+        """Counts and samples of the icons that loaded, were missing, or failed to decode."""
         resolved = sum(1 for value in self._png.values() if value is not None)
         return {
             "resolved": resolved,

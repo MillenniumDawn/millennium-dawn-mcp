@@ -81,7 +81,7 @@ def audit_mod(fake_mod_root, cache_dir):
 
 
 def test_requires_scope(fake_mod_root, cache_dir):
-    out = check_refs(fake_mod_root, **_indexes(fake_mod_root, cache_dir))
+    out = check_refs(fake_mod_root, indexes=_indexes(fake_mod_root, cache_dir))
     assert out["ok"] is False
 
 
@@ -130,8 +130,7 @@ def test_content_definition_refs_resolve_with_explicit_kinds(fake_mod_root, cach
             "oob",
             "division_template",
         ],
-        **indexes,
-        registry_indexes=registry_indexes,
+        indexes=indexes | registry_indexes,
     )
     assert result["ok"] is True
     assert result["total_unresolved"] == 0
@@ -139,7 +138,7 @@ def test_content_definition_refs_resolve_with_explicit_kinds(fake_mod_root, cach
 
 def test_unknown_kind_rejected(fake_mod_root, cache_dir):
     out = check_refs(
-        fake_mod_root, files=["x.txt"], kinds=["bogus"], **_indexes(fake_mod_root, cache_dir)
+        fake_mod_root, files=["x.txt"], kinds=["bogus"], indexes=_indexes(fake_mod_root, cache_dir)
     )
     assert out["ok"] is False
     assert "bogus" in out["error"]
@@ -150,7 +149,7 @@ def test_audit_finds_dangling_refs(audit_mod):
     out = check_refs(
         root,
         files=["common/national_focus/TST_audit.txt"],
-        **_indexes(root, cache),
+        indexes=_indexes(root, cache),
     )
     assert out["ok"] is True
     unresolved = {(e["kind"], e["ref"]) for e in out["unresolved"]}
@@ -171,7 +170,9 @@ def test_audit_finds_dangling_refs(audit_mod):
 
 def test_sites_carry_file_line_and_referrer(audit_mod):
     root, cache = audit_mod
-    out = check_refs(root, files=["common/national_focus/TST_audit.txt"], **_indexes(root, cache))
+    out = check_refs(
+        root, files=["common/national_focus/TST_audit.txt"], indexes=_indexes(root, cache)
+    )
     entry = next(e for e in out["unresolved"] if e["ref"] == "TST_missing_focus")
     site = entry["sites"][0]
     assert site["file"] == "common/national_focus/TST_audit.txt"
@@ -187,7 +188,7 @@ def test_kinds_subset(audit_mod):
         root,
         files=["common/national_focus/TST_audit.txt"],
         kinds=["event"],
-        **_indexes(root, cache),
+        indexes=_indexes(root, cache),
     )
     assert out["kinds_checked"] == ["event"]
     assert all(e["kind"] == "event" for e in out["unresolved"])
@@ -197,13 +198,17 @@ def test_kinds_subset(audit_mod):
 def test_counts_only_and_pagination(audit_mod):
     root, cache = audit_mod
     idx = _indexes(root, cache)
-    out = check_refs(root, files=["common/national_focus/TST_audit.txt"], counts_only=True, **idx)
+    out = check_refs(
+        root, files=["common/national_focus/TST_audit.txt"], counts_only=True, indexes=idx
+    )
     assert "unresolved" not in out
     assert out["total_unresolved"] > 0
     assert out["returned"] == 0
     assert out["truncated"] is True
 
-    page = check_refs(root, files=["common/national_focus/TST_audit.txt"], limit=2, offset=0, **idx)
+    page = check_refs(
+        root, files=["common/national_focus/TST_audit.txt"], limit=2, offset=0, indexes=idx
+    )
     assert len(page["unresolved"]) == 2
     assert page["truncated"] is True
 
@@ -243,7 +248,7 @@ def test_duplicate_icons_groups_focus_sites_and_paginates(audit_mod):
         files=["common/national_focus/TST_audit.txt"],
         kinds=["duplicate_icons"],
         limit=1,
-        **idx,
+        indexes=idx,
     )
     assert result["total_duplicate_icons"] == 2
     assert result["counts"]["duplicate_icons"] == {"checked": 5, "unresolved": 2}
@@ -263,7 +268,7 @@ def test_duplicate_icons_groups_focus_sites_and_paginates(audit_mod):
         files=["common/national_focus/TST_audit.txt"],
         kinds=["duplicate_icons"],
         counts_only=True,
-        **idx,
+        indexes=idx,
     )
     assert "duplicate_icons" not in counts_only
     assert counts_only["total_duplicate_icons"] == 2
@@ -275,7 +280,7 @@ def test_duplicate_icons_groups_focus_sites_and_paginates(audit_mod):
         kinds=["duplicate_icons"],
         limit=1,
         offset=1,
-        **idx,
+        indexes=idx,
     )
     assert last_page["duplicate_icons_truncated"] is False
 
@@ -296,7 +301,7 @@ def test_duplicate_icons_does_not_group_across_focus_files(audit_mod):
         root,
         files=["common/national_focus/AAA.txt", "common/national_focus/BBB.txt"],
         kinds=["duplicate_icons"],
-        **_indexes(root, cache),
+        indexes=_indexes(root, cache),
     )
 
     assert result["duplicate_icons"] == []
@@ -324,7 +329,7 @@ def test_duplicate_icons_ignores_repeated_nested_equipment_icons(audit_mod):
         root,
         files=["common/national_focus/TST_audit.txt"],
         kinds=["duplicate_icons"],
-        **_indexes(root, cache),
+        indexes=_indexes(root, cache),
     )
 
     assert result["duplicate_icons"] == []
@@ -341,7 +346,9 @@ def test_duplicate_icons_is_opt_in(audit_mod):
         encoding="utf-8",
     )
 
-    result = check_refs(root, files=["common/national_focus/AAA.txt"], **_indexes(root, cache))
+    result = check_refs(
+        root, files=["common/national_focus/AAA.txt"], indexes=_indexes(root, cache)
+    )
 
     assert "duplicate_icons" not in result["kinds_checked"]
     assert "duplicate_icons" not in result["counts"]
@@ -394,7 +401,7 @@ def test_duplicate_icons_matches_upstream_script_on_fixture(audit_mod, tmp_path,
         root,
         files=["common/national_focus/" + file_name],
         kinds=["duplicate_icons"],
-        **_indexes(root, cache),
+        indexes=_indexes(root, cache),
     )
     group = result["duplicate_icons"][0]
     assert group["icon"].casefold() == "gfx_shared"
@@ -440,7 +447,7 @@ def test_usa_focus_duplicate_icons_match_focus_only_oracle(real_mod_root, tmp_pa
             kinds=["duplicate_icons"],
             limit=25,
             offset=offset,
-            **indexes,
+            indexes=indexes,
         )
         assert result["ok"]
         assert not result.get("size_truncated", False)
@@ -459,7 +466,7 @@ def test_usa_focus_duplicate_icons_match_focus_only_oracle(real_mod_root, tmp_pa
 
 def test_tag_scope(audit_mod):
     root, cache = audit_mod
-    out = check_refs(root, tag="TST_audit", **_indexes(root, cache))
+    out = check_refs(root, tag="TST_audit", indexes=_indexes(root, cache))
     # tag prefix TST_AUDIT_ matches both focuses in the file
     assert out["ok"] is True
     assert out["scope"] == {"tag": "TST_AUDIT"}
@@ -485,7 +492,7 @@ def test_dedup_counts_occurrences(fake_mod_root, cache_dir):
         fake_mod_root,
         files=["common/national_focus/TST_dup.txt"],
         kinds=["event"],
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
     entry = next(e for e in out["unresolved"] if e["ref"] == "Gone.1")
     assert entry["count"] == 2
@@ -502,7 +509,7 @@ def test_not_checked_lists_partial_scripted_coverage(audit_mod):
         root,
         files=["common/national_focus/TST_audit.txt"],
         counts_only=True,
-        **_indexes(root, cache),
+        indexes=_indexes(root, cache),
     )
     assert out["vanilla_indexed"] is False
     assert out["vanilla_manifest"] is False
@@ -546,21 +553,21 @@ def test_file_scope_reads_submod_overlay_and_base_fallback(fake_mod_root, cache_
         files=[shadowed_rel],
         kinds=["event"],
         submod_root=overlay,
-        **_indexes(fake_mod_root, cache_dir, submod_root=overlay),
+        indexes=_indexes(fake_mod_root, cache_dir, submod_root=overlay),
     )
     overlay_only = check_refs(
         fake_mod_root,
         files=[overlay_only_rel],
         kinds=["event"],
         submod_root=overlay,
-        **_indexes(fake_mod_root, cache_dir, submod_root=overlay),
+        indexes=_indexes(fake_mod_root, cache_dir, submod_root=overlay),
     )
     base_only = check_refs(
         fake_mod_root,
         files=[base_only_rel],
         kinds=["event"],
         submod_root=overlay,
-        **_indexes(fake_mod_root, cache_dir, submod_root=overlay),
+        indexes=_indexes(fake_mod_root, cache_dir, submod_root=overlay),
     )
 
     assert {entry["ref"] for entry in shadowed["unresolved"]} == {"OverlayShadow.1"}
@@ -582,7 +589,7 @@ def test_tag_scope_reads_submod_overlay_and_base_fallback(fake_mod_root, cache_d
         tag="OVR",
         kinds=["event"],
         submod_root=overlay,
-        **_indexes(fake_mod_root, cache_dir, submod_root=overlay),
+        indexes=_indexes(fake_mod_root, cache_dir, submod_root=overlay),
     )
 
     assert out["files_scanned"] == 3
@@ -620,7 +627,7 @@ def test_sprite_ref_resolved_from_manifest(fake_mod_root, cache_dir):
         kinds=["sprite"],
         counts_only=True,
         vanilla_sprites=frozenset({"GFX_vanilla_only_sprite"}),
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
     assert out["vanilla_manifest"] is True
     assert out["counts"]["sprite"]["unresolved"] == 0
@@ -634,7 +641,7 @@ def test_sprite_ref_unresolved_without_manifest(fake_mod_root, cache_dir):
         files=["common/national_focus/TST_manifest_sprite.txt"],
         kinds=["sprite"],
         counts_only=True,
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
     assert out["vanilla_manifest"] is False
     assert out["counts"]["sprite"]["unresolved"] == 1
@@ -661,7 +668,7 @@ def test_sprite_ref_resolved_via_gfx_prefix_manifest(fake_mod_root, cache_dir):
         kinds=["sprite"],
         counts_only=True,
         vanilla_sprites=frozenset({"GFX_vanilla_icon_bare"}),
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
     assert out["vanilla_manifest"] is True
     assert out["counts"]["sprite"]["unresolved"] == 0
@@ -674,7 +681,7 @@ def test_sprite_manifest_flag_absent_without_manifest(audit_mod):
         files=["common/national_focus/TST_audit.txt"],
         kinds=["sprite"],
         counts_only=True,
-        **_indexes(root, cache),
+        indexes=_indexes(root, cache),
     )
     assert out["vanilla_manifest"] is False
 
@@ -701,7 +708,7 @@ def test_scope_file_resolved_from_vanilla(fake_mod_root, cache_dir, tmp_path):
         files=["common/national_focus/vanilla_only.txt"],
         kinds=["event"],
         vanilla_path=vanilla,
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
     assert out["ok"] is True
     assert "parse_errors" not in out  # found in vanilla, so parsed rather than skipped
@@ -713,7 +720,7 @@ def test_scope_file_not_found_anywhere(fake_mod_root, cache_dir):
     out = check_refs(
         fake_mod_root,
         files=["common/national_focus/does_not_exist.txt"],
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
     assert out["parse_errors"] == [
         {"file": "common/national_focus/does_not_exist.txt", "error": "not found"}
@@ -750,7 +757,7 @@ def test_idea_picture_resolves_as_gfx_idea(fake_mod_root, cache_dir):
         fake_mod_root,
         files=["common/ideas/TST_ideas.txt"],
         kinds=["sprite"],
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
     unresolved = {(e["kind"], e["ref"]) for e in out["unresolved"]}
     assert ("sprite", "generic_foo") not in unresolved  # resolved as GFX_idea_generic_foo
@@ -779,7 +786,7 @@ def test_texture_paths_not_sprite_refs(fake_mod_root, cache_dir):
         fake_mod_root,
         files=["common/national_focus/TST_leaderpic.txt"],
         kinds=["sprite"],
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
     assert out["counts"]["sprite"]["checked"] == 0
     assert out["total_unresolved"] == 0
@@ -861,8 +868,8 @@ def test_country_tag_audit_skips_scope_keywords_and_dotted_refs(fake_mod_root, c
         fake_mod_root,
         files=["common/national_focus/TST_scope_root.txt"],
         kinds=["country_tag"],
-        country_tag_index=CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False),
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir)
+        | {"country_tag_index": CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False)},
     )
     unresolved = {(e["kind"], e["ref"]) for e in out["unresolved"]}
     assert ("country_tag", "ROOT") not in unresolved
@@ -892,8 +899,8 @@ def test_country_tag_audit_skips_scope_chains(fake_mod_root, cache_dir):
         fake_mod_root,
         files=["common/national_focus/TST_scope_chain.txt"],
         kinds=["country_tag"],
-        country_tag_index=CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False),
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir)
+        | {"country_tag_index": CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False)},
     )
     unresolved = {(e["kind"], e["ref"]) for e in out["unresolved"]}
     assert unresolved == {("country_tag", "ROOT.FOO"), ("country_tag", "TST_GHOST_TAG")}
@@ -921,8 +928,8 @@ def test_country_tag_audit_drops_set_cosmetic_tag(fake_mod_root, cache_dir):
         fake_mod_root,
         files=["common/national_focus/TST_cosmetic.txt"],
         kinds=["country_tag"],
-        country_tag_index=CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False),
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir)
+        | {"country_tag_index": CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False)},
     )
     assert out["counts"]["country_tag"]["checked"] == 0
     assert out["total_unresolved"] == 0
@@ -935,7 +942,7 @@ def test_scope_exclusions_only_apply_to_country_tags(fake_mod_root, cache_dir):
         fake_mod_root,
         files=["events/scope_names.txt"],
         kinds=["country_tag", "character", "trait"],
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
 
     assert {(entry["kind"], entry["ref"]) for entry in out["unresolved"]} == {
@@ -964,8 +971,8 @@ def test_country_tag_audit_still_flags_unknown_tag(fake_mod_root, cache_dir):
         fake_mod_root,
         files=["common/national_focus/TST_real_unknown.txt"],
         kinds=["country_tag"],
-        country_tag_index=CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False),
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir)
+        | {"country_tag_index": CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False)},
     )
     unresolved = {(e["kind"], e["ref"]) for e in out["unresolved"]}
     assert ("country_tag", "TST_GHOST_TAG") in unresolved
@@ -983,7 +990,7 @@ def test_block_valued_reference_nodes_are_read_through_their_inner_key(fake_mod_
         fake_mod_root,
         files=["events/block_refs.txt"],
         kinds=["sprite", "character"],
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
 
     assert {(entry["kind"], entry["ref"]) for entry in out["unresolved"]} == {
@@ -1005,8 +1012,8 @@ def test_recruited_and_retired_characters_are_audited(fake_mod_root, cache_dir):
         fake_mod_root,
         files=["events/recruits.txt"],
         kinds=["character"],
-        **_indexes(fake_mod_root, cache_dir),
-        character_index=CharacterIndex(fake_mod_root, cache_dir, include_vanilla=False),
+        indexes=_indexes(fake_mod_root, cache_dir)
+        | {"character_index": CharacterIndex(fake_mod_root, cache_dir, include_vanilla=False)},
     )
 
     assert {(entry["kind"], entry["ref"]) for entry in out["unresolved"]} == {
@@ -1028,8 +1035,8 @@ def test_promotions_only_audit_character_arguments(fake_mod_root, cache_dir):
         fake_mod_root,
         files=["events/promotions.txt"],
         kinds=["character"],
-        **_indexes(fake_mod_root, cache_dir),
-        character_index=CharacterIndex(fake_mod_root, cache_dir, include_vanilla=False),
+        indexes=_indexes(fake_mod_root, cache_dir)
+        | {"character_index": CharacterIndex(fake_mod_root, cache_dir, include_vanilla=False)},
     )
     assert out["counts"]["character"] == {"checked": 3, "unresolved": 2}
     assert {item["ref"] for item in out["unresolved"]} == {"missing_person", "TST_absent"}
@@ -1048,8 +1055,8 @@ def test_trait_lists_and_leader_trait_effects_are_audited(fake_mod_root, cache_d
         fake_mod_root,
         files=["events/leader_traits.txt"],
         kinds=["trait"],
-        **_indexes(fake_mod_root, cache_dir),
-        trait_index=TraitIndex(fake_mod_root, cache_dir, include_vanilla=False),
+        indexes=_indexes(fake_mod_root, cache_dir)
+        | {"trait_index": TraitIndex(fake_mod_root, cache_dir, include_vanilla=False)},
     )
 
     assert {(entry["kind"], entry["ref"]) for entry in out["unresolved"]} == {
@@ -1067,7 +1074,7 @@ def test_nested_leader_references_count_each_site_once(fake_mod_root, cache_dir)
         fake_mod_root,
         files=["events/leaders.txt"],
         kinds=["character", "trait"],
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
     assert [(e["ref"], e["count"], e["sites"][0]["line"]) for e in out["unresolved"]] == [
         ("TST_absent", 1, 2),
@@ -1088,7 +1095,7 @@ def test_audit_dropped_lists_do_not_claim_returned_items(fake_mod_root, cache_di
         files=["events/many.txt"],
         kinds=["duplicate_icons", "character"],
         limit=-1,
-        **_indexes(fake_mod_root, cache_dir),
+        indexes=_indexes(fake_mod_root, cache_dir),
     )
     assert out["duplicate_icons_dropped"] == 1
     assert out["unresolved_dropped"] == 1000
@@ -1100,9 +1107,9 @@ def test_missing_scope_files_are_not_counted_as_scanned(fake_mod_root, cache_dir
     indexes = _indexes(fake_mod_root, cache_dir)
 
     partial = check_refs(
-        fake_mod_root, files=["common/national_focus/test.txt", "events/typo.txt"], **indexes
+        fake_mod_root, files=["common/national_focus/test.txt", "events/typo.txt"], indexes=indexes
     )
-    nothing = check_refs(fake_mod_root, files=["events/typo.txt"], **indexes)
+    nothing = check_refs(fake_mod_root, files=["events/typo.txt"], indexes=indexes)
 
     assert partial["ok"] is True
     assert partial["files_scanned"] == 1
@@ -1134,12 +1141,14 @@ def _audit_definitions(root: Path, cache: Path, text: str, kinds: list[str]) -> 
         root,
         files=["common/national_focus/TST_new_refs.txt"],
         kinds=kinds,
-        country_tag_index=CountryTagIndex(root, cache, include_vanilla=False),
-        character_index=CharacterIndex(root, cache, include_vanilla=False),
-        trait_index=TraitIndex(root, cache, include_vanilla=False),
-        scripted_effect_index=ScriptedEffectIndex(root, cache, include_vanilla=False),
-        scripted_trigger_index=ScriptedTriggerIndex(root, cache, include_vanilla=False),
-        **_indexes(root, cache),
+        indexes=_indexes(root, cache)
+        | {
+            "country_tag_index": CountryTagIndex(root, cache, include_vanilla=False),
+            "character_index": CharacterIndex(root, cache, include_vanilla=False),
+            "trait_index": TraitIndex(root, cache, include_vanilla=False),
+            "scripted_effect_index": ScriptedEffectIndex(root, cache, include_vanilla=False),
+            "scripted_trigger_index": ScriptedTriggerIndex(root, cache, include_vanilla=False),
+        },
     )
 
 
@@ -1226,7 +1235,7 @@ def test_check_refs_reports_bounded_index_errors_per_kind(audit_mod):
     _break(root, "interface", "broken.gfx", "spriteTypes = { spriteType = {{{")
     _break(root, "common/national_focus", "broken.txt", "focus_tree = { focus = { id = X x = {{{")
 
-    out = check_refs(root, files=_AUDIT_FILES, **_indexes(root, cache))
+    out = check_refs(root, files=_AUDIT_FILES, indexes=_indexes(root, cache))
 
     errors = out["index_errors"]
     assert set(errors) == {"focus", "event", "idea", "sprite"}
@@ -1248,7 +1257,7 @@ def test_check_refs_marks_incomplete_kinds_without_hiding_the_misses(audit_mod):
     root, cache = audit_mod
     _break(root, "events", "broken.txt", "country_event = {{{")
 
-    out = check_refs(root, files=_AUDIT_FILES, **_indexes(root, cache))
+    out = check_refs(root, files=_AUDIT_FILES, indexes=_indexes(root, cache))
 
     assert {kind for kind, count in out["counts"].items() if count.get("incomplete")} == {"event"}
     assert ("event", "Missing.99") in {(e["kind"], e["ref"]) for e in out["unresolved"]}
@@ -1260,7 +1269,7 @@ def test_check_refs_only_reports_selected_kinds(audit_mod):
     _break(root, "events", "broken.txt", "country_event = {{{")
     _break(root, "common/ideas", "broken.txt", "ideas = {{{")
 
-    out = check_refs(root, files=_AUDIT_FILES, kinds=["event"], **_indexes(root, cache))
+    out = check_refs(root, files=_AUDIT_FILES, kinds=["event"], indexes=_indexes(root, cache))
 
     assert set(out["index_errors"]) == {"event"}
 
@@ -1268,7 +1277,7 @@ def test_check_refs_only_reports_selected_kinds(audit_mod):
 def test_check_refs_omits_index_errors_when_every_index_is_clean(audit_mod):
     root, cache = audit_mod
 
-    out = check_refs(root, files=_AUDIT_FILES, **_indexes(root, cache))
+    out = check_refs(root, files=_AUDIT_FILES, indexes=_indexes(root, cache))
 
     assert "index_errors" not in out
     assert all("incomplete" not in count for count in out["counts"].values())

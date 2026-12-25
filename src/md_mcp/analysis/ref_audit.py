@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence, cast
+from typing import Any, Callable, Mapping, Optional, Sequence, cast
 
 from ..content_registry import (
     AUDIT_NODE_SETS,
@@ -48,26 +48,12 @@ from ..content_registry import (
     REFERENCE_KIND_ALIASES,
     build_registry_views,
 )
-from ..indexes import (
-    CharacterIndex,
-    CountryTagIndex,
-    DecisionIndex,
-    EventIndex,
-    FocusIndex,
-    GfxIndex,
-    IdeaIndex,
-    LocalisationIndex,
-    ScriptedEffectIndex,
-    ScriptedTriggerIndex,
-    TraitIndex,
-)
 from ..indexes.mio import MioIndex
 from ..paradox.nodes import Node, node_line, symbol_or_str
 from ..util.line_numbers import line_starts
 from ..util.response import enforce_budget, summarize_index_errors
 from .scope import iter_scope_files
 
-# Reused icons are common (163 groups in 05_usa.txt), so this one is opt-in.
 _MAX_FILES = 200
 
 _EVENT_NODES = cast(frozenset[str], AUDIT_NODE_SETS["event"])
@@ -89,18 +75,7 @@ _DIVISION_TEMPLATE_NODES = cast(frozenset[str], AUDIT_NODE_SETS["division_templa
 def check_refs(
     mod_root: Path,
     *,
-    focus_index: FocusIndex,
-    event_index: EventIndex,
-    idea_index: IdeaIndex,
-    gfx_index: GfxIndex,
-    loc_index: LocalisationIndex,
-    decision_index: DecisionIndex,
-    country_tag_index: Optional[CountryTagIndex] = None,
-    character_index: Optional[CharacterIndex] = None,
-    trait_index: Optional[TraitIndex] = None,
-    scripted_effect_index: Optional[ScriptedEffectIndex] = None,
-    scripted_trigger_index: Optional[ScriptedTriggerIndex] = None,
-    registry_indexes: Optional[dict[str, Any]] = None,
+    indexes: Mapping[str, Any],
     tag: Optional[str] = None,
     files: Optional[list[str]] = None,
     kinds: Optional[Sequence[str]] = None,
@@ -113,6 +88,9 @@ def check_refs(
     counts_only: bool = False,
 ) -> dict:
     """Audit cross-references in the given scope.
+
+    `indexes` maps each registry `index_attribute` (`focus_index`, ...) to its index.
+    A selected kind whose index is absent resolves nothing.
 
     Scope: `files=[...]` (mod-relative paths, any script type) or `tag=` (the
     tag's prefix-matched focus files; use `files=` to audit event/decision
@@ -132,6 +110,7 @@ def check_refs(
             for item in CONTENT_TYPES
             if item.audit_default or item.audit_resolver or item.audit_symbol_nodes
         ),
+        # Reused icons are common (163 groups in 05_usa.txt), so this one is opt-in.
         "duplicate_icons",
     )
     selected = list(kinds) if kinds else list(default_kinds)
@@ -147,27 +126,21 @@ def check_refs(
         # tag is guaranteed set here: `not tag and not files` returned above.
         # pi-lens-ignore: python-assert-production
         assert tag is not None
-        scope_files = focus_index.files_for_tag(tag)
+        scope_files = indexes["focus_index"].files_for_tag(tag)
 
     files_truncated = len(scope_files) > _MAX_FILES
     scope_files = scope_files[:_MAX_FILES]
 
-    local_indexes = locals()
-    indexes_by_attribute = {
-        item.index_attribute: local_indexes.get(item.index_attribute)
+    gfx_index = indexes["gfx_index"]
+    index_by_kind: dict[str, Any] = {
+        item.name: indexes.get(item.index_attribute)
         for item in CONTENT_TYPES
         if item.index_attribute
     }
-    indexes_by_attribute.update(registry_indexes or {})
-    indexes: dict[str, Any] = {
-        item.name: indexes_by_attribute.get(item.index_attribute)
-        for item in CONTENT_TYPES
-        if item.index_attribute
-    }
-    indexes["sprite"] = gfx_index
+    index_by_kind["sprite"] = gfx_index
     index_errors: dict[str, dict] = {}
     for kind in sorted(selected_set):
-        index = indexes.get(kind)
+        index = index_by_kind.get(kind)
         if index is None:
             continue
         errors = index.parse_errors()  # refreshes the index first
@@ -181,16 +154,13 @@ def check_refs(
     ]
     scripted_calls = [
         (kind, frozenset(index.list_keys()))
-        for kind, index in (
-            ("scripted_effect", scripted_effect_index),
-            ("scripted_trigger", scripted_trigger_index),
-        )
-        if kind in selected_set and index is not None
+        for kind in ("scripted_effect", "scripted_trigger")
+        if kind in selected_set and (index := index_by_kind.get(kind)) is not None
     ]
 
     character_scopes = {"every_character", "random_character"}
-    if "character" in selected_set and indexes.get("character") is not None:
-        character_scopes.update(indexes["character"].list_keys())
+    if "character" in selected_set and index_by_kind.get("character") is not None:
+        character_scopes.update(index_by_kind["character"].list_keys())
 
     # Collect raw references: (kind, ref, via, file, line, referrer).
     refs: list[dict] = []
@@ -273,7 +243,7 @@ def check_refs(
         )
 
     for kind, attr in views["audit_resolvers"].items():
-        index = indexes_by_attribute.get(attr)
+        index = indexes.get(attr)
         resolver_field = views["by_name"][kind].audit_resolver_field
         if resolver_field:
             resolvers[kind] = _field_index_resolver(index, resolver_field)

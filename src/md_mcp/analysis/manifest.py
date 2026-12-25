@@ -25,21 +25,10 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from ..content_registry import CONTENT_TYPES, MANIFEST_CATEGORIES
-from ..indexes import (
-    CharacterIndex,
-    CountryTagIndex,
-    DecisionIndex,
-    EventIndex,
-    FocusIndex,
-    IdeaIndex,
-    LocalisationIndex,
-    ScriptedEffectIndex,
-    ScriptedTriggerIndex,
-    TraitIndex,
-)
+from ..indexes import CountryTagIndex, EventIndex, LocalisationIndex
 from ..indexes.localisation import has_lang_suffix
 from ..util.pathing import roots_for
 from ..util.response import enforce_budget
@@ -51,24 +40,16 @@ def list_country_content(
     tag: str,
     mod_root: Path,
     *,
+    indexes: Mapping[str, Any],
     submod_root: Optional[Path] = None,
-    focus_index: Optional[FocusIndex] = None,
-    event_index: Optional[EventIndex] = None,
-    decision_index: Optional[DecisionIndex] = None,
-    idea_index: Optional[IdeaIndex] = None,
-    loc_index: Optional[LocalisationIndex] = None,
-    country_tag_index: Optional[CountryTagIndex] = None,
-    character_index: Optional[CharacterIndex] = None,
-    trait_index: Optional[TraitIndex] = None,
-    scripted_effect_index: Optional[ScriptedEffectIndex] = None,
-    scripted_trigger_index: Optional[ScriptedTriggerIndex] = None,
-    registry_indexes: Optional[dict[str, object]] = None,
     include: Optional[Sequence[str]] = None,
     limit_per_category: int = 100,
 ) -> dict:
     """Manifest of files / IDs owned by a tag.
 
     Args:
+      indexes            — registry `index_attribute` -> index; a category whose index
+                           is absent comes back empty.
       include            — which categories to return in full. Anything not listed
                            returns only its count (+ a tiny sample). Pass `["*"]` for
                            all categories. Default = counts-only for everything.
@@ -87,13 +68,14 @@ def list_country_content(
     prefix = tag_upper + "_"
     wanted_full = _resolve_include(include)
 
-    focuses: list[str] = _ids_for_tag(focus_index, tag_upper)
-    decisions: list[str] = _ids_for_tag(decision_index, tag_upper)
-    ideas: list[str] = _ids_for_tag(idea_index, tag_upper)
+    focuses: list[str] = _ids_for_tag(indexes.get("focus_index"), tag_upper)
+    decisions: list[str] = _ids_for_tag(indexes.get("decision_index"), tag_upper)
+    ideas: list[str] = _ids_for_tag(indexes.get("idea_index"), tag_upper)
+    country_tag_index = indexes.get("country_tag_index")
     country_file = _country_file(country_tag_index, tag_upper)
     country_stem = Path(country_file).stem if country_file else None
-    events, event_files = _events(event_index, tag_upper, prefix, country_stem)
-    loc_files: list[str] = _loc_files(loc_index, tag_upper)
+    events, event_files = _events(indexes.get("event_index"), tag_upper, prefix, country_stem)
+    loc_files: list[str] = _loc_files(indexes.get("loc_index"), tag_upper)
     mio_files = _scan_files(
         mod_root,
         "common/military_industrial_organization/organizations",
@@ -112,13 +94,15 @@ def list_country_content(
         mod_root, "common/names", prefix=tag_upper, submod_root=submod_root
     )
     country_tags = _tag_records(country_tag_index, tag_upper)
-    characters, character_files = _indexed_country_records(character_index, tag_upper)
-    traits, trait_files = _indexed_country_records(trait_index, tag_upper)
+    characters, character_files = _indexed_country_records(
+        indexes.get("character_index"), tag_upper
+    )
+    traits, trait_files = _indexed_country_records(indexes.get("trait_index"), tag_upper)
     scripted_effects, scripted_effect_files = _indexed_country_records(
-        scripted_effect_index, tag_upper
+        indexes.get("scripted_effect_index"), tag_upper
     )
     scripted_triggers, scripted_trigger_files = _indexed_country_records(
-        scripted_trigger_index, tag_upper
+        indexes.get("scripted_trigger_index"), tag_upper
     )
 
     raw: dict[str, list[str]] = {
@@ -143,11 +127,10 @@ def list_country_content(
         "scripted_trigger_files": scripted_trigger_files,
     }
 
-    registry_indexes = registry_indexes or {}
     for content in CONTENT_TYPES:
         if content.manifest_extractor is None or not content.index_attribute:
             continue
-        index = registry_indexes.get(content.index_attribute)
+        index = indexes.get(content.index_attribute)
         extracted = _MANIFEST_EXTRACTORS[content.manifest_extractor](index, tag_upper)
         if len(content.manifest_categories) == 2:
             first, second = extracted

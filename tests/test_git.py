@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from md_mcp.util.git import GitError, run_git
+from md_mcp.util.git import GitError, read_blobs, run_git
 
 
 def test_run_git_returns_stdout_bytes_and_bounds_the_child(tmp_path, monkeypatch):
@@ -83,3 +83,52 @@ def test_run_git_start_failures_become_git_error(tmp_path, monkeypatch, raised):
     assert caught.value.exit_code is None
     assert caught.value.reason == f"Could not run Git command: {raised}"
     assert caught.value.__cause__ is raised
+
+
+def _repo(tmp_path, files: dict[str, bytes]):
+    for name, data in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false")
+    for args in (("init", "-q"), ("add", "-A"), (*identity, "commit", "-qm", "files")):
+        subprocess.run(
+            ["git", "-c", "core.autocrlf=false", *args], cwd=tmp_path, check=True, timeout=30
+        )
+    return tmp_path
+
+
+def test_read_blobs_keeps_each_file_apart(tmp_path):
+    files = {
+        "empty.txt": b"",
+        "has space.txt": b"no trailing newline",
+        # Content that looks like cat-file's own headers must not shift the next read.
+        "tricky.txt": b"abc blob 5\nHEAD:x missing\n",
+        "caf\u00e9.txt": b"\xef\xbb\xbfa\r\n\xff",
+        "dir/inner.txt": b"inner\n",
+    }
+    repo = _repo(tmp_path, files)
+    unreadable = ["HEAD:gone file.txt", "HEAD:dir", "HEAD:two\nlines.txt"]
+    specs = [unreadable[0], *(f"HEAD:{name}" for name in files), *unreadable[1:], "HEAD:empty.txt"]
+
+    blobs = read_blobs(specs, cwd=repo, timeout=15)
+
+    assert blobs == {f"HEAD:{name}": data for name, data in files.items()} | dict.fromkeys(
+        unreadable
+    )
+
+
+def test_read_blobs_without_a_readable_spec_runs_no_git(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("git ran"))
+
+    assert read_blobs([], cwd=tmp_path, timeout=1) == {}
+    assert read_blobs(["HEAD:a\nb"], cwd=tmp_path, timeout=1) == {"HEAD:a\nb": None}
+
+
+def test_read_blobs_rejects_short_output(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        subprocess, "run", lambda argv, **k: subprocess.CompletedProcess(argv, 0, b"", b"")
+    )
+
+    with pytest.raises(GitError, match="fewer objects"):
+        read_blobs(["HEAD:a"], cwd=tmp_path, timeout=1)

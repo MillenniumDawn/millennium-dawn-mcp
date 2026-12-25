@@ -600,6 +600,19 @@ def test_mapping_pages_with_limit_and_offset(unit_mod: Path, inproc_shim: None) 
     assert second["mapping_truncated"] is False
 
 
+def test_plan_skips_files_that_name_no_renamed_focus(unit_mod: Path, inproc_shim: None) -> None:
+    before = rename_focus_ids_tool(unit_mod, FOCUS_REL, "TST")
+    (unit_mod / "events" / "unrelated.txt").write_text("UNRELATED = yes\n", encoding="utf-8")
+    _plant_script(
+        unit_mod,
+        STANDIN_SCRIPT.replace(
+            "    def sub(match):", '    assert "UNRELATED" not in line\n\n    def sub(match):'
+        ),
+    )
+
+    assert rename_focus_ids_tool(unit_mod, FOCUS_REL, "TST") == before
+
+
 def test_oversized_mapping_is_dropped_before_files(tmp_path: Path, inproc_shim: None) -> None:
     mod_root = make_mod_root(tmp_path / "mod")
     _plant_script(mod_root, BIG_MAPPING_SCRIPT)

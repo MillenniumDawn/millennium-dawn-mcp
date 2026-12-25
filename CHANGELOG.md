@@ -19,6 +19,8 @@
   files and lines, plus the keys it could not find. Large batches page with `offset`.
 - `transform_content` takes `path`, a mod `.txt` file, in place of `content`, so paging a
   long result no longer resends the whole file with every call.
+- `rename_focus_ids` plans a rename on Millennium Dawn in about 2 seconds instead of 6. Files that
+  name none of the renamed focuses are no longer checked line by line.
 - `generate_focus`, `generate_decision` and `generate_event` write log lines that name the
   country with `GetTag` instead of `GetName`, matching Millennium Dawn's log convention.
   State events use `GetID`. Operative events keep `GetName`.

@@ -925,6 +925,7 @@ def _page(name: str, rows: list, limit: int, offset: int) -> dict:
 
 RENAME_SCAN_TREES = ("common", "events", "history", "interface")
 RENAME_SCAN_SUFFIXES = frozenset({".txt", ".gui", ".gfx", ".mod"})
+_WORD_RE = re.compile(r"[A-Za-z0-9_]+")
 
 
 class _CountingMapping(UserDict[str, str]):
@@ -1111,6 +1112,9 @@ def _rename_plan(
     module: Any, files: dict[str, _RenameFile], mapping: dict[str, str], payload: dict
 ) -> dict:
     """Every file the rename changes, with the number of replacements in each."""
+    # Already-canonical IDs map to themselves and change nothing; leave them out.
+    renames = [(old, new) for old, new in mapping.items() if old != new]
+    words = {word for old, _new in renames for word in _WORD_RE.findall(old)}
     counting = _CountingMapping(mapping)
     changed: list[dict] = []
     # The focus and localisation files are reported by name, changed or not.
@@ -1118,6 +1122,9 @@ def _rename_plan(
     for rel, file in sorted(files.items(), key=lambda item: (item[1].root_index, item[0])):
         counting.changed = 0
         text = file.read()
+        # Upstream tries every pattern on every line, and most files name no renamed focus.
+        if file.kind == "script" and words.isdisjoint(_WORD_RE.findall(text)):
+            continue
         has_changed = file.renamed(module, text, counting) != text
         if file.kind != "script":
             named[file.kind] = {f"{file.kind}_file": rel, f"{file.kind}_changed": has_changed}
@@ -1126,8 +1133,6 @@ def _rename_plan(
             changed.append({"path": rel, "root": root, "replacements": counting.changed})
     limit, offset = payload["limit"], payload["offset"]
     page = changed[offset : offset + limit]
-    # Already-canonical IDs map to themselves and change nothing; leave them out.
-    renames = [(old, new) for old, new in mapping.items() if old != new]
     return {
         "ok": True,
         "tag": payload["tag"],

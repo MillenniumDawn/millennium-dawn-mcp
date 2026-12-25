@@ -14,6 +14,7 @@
 
 ### Changed
 
+- `find_unreferenced` checks a file of scripted effects or triggers about a third faster.
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.
 - `resolve_loc` takes `keys`, a list, and answers them all in one call with their values,
   files and lines, plus the keys it could not find. Large batches page with `offset`.

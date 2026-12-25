@@ -93,9 +93,9 @@ jobs:
             done
           } > report.txt
           {
-            echo '```text'
+            echo '~~~text'
             cat report.txt
-            echo '```'
+            echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
           delimiter="report-$(openssl rand -hex 16)"
           {
@@ -151,7 +151,7 @@ jobs:
           body="$body macOS job result: ${{ needs.portable-cache-macos.result }}."
           body="$body Run: $run_url"
           if [ -n "$REPORT" ]; then
-            body=$(printf '%s\n\n```text\n%s\n```' "$body" "$REPORT")
+            body=$(printf '%s\n\n~~~text\n%s\n~~~' "$body" "$REPORT")
           fi
           if [ -n "$n" ]; then
             gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "$body"

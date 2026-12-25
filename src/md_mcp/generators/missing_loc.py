@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Collection, Optional
 
 from ..config import Settings
 from ..indexes import EventIndex, FocusIndex, LocalisationIndex
-from ..indexes.localisation import LANG_ISO_TO_SUFFIX
 from ..paradox.ast_cache import parse_cached
 from ..paradox.nodes import node_line, symbol_or_str
 from ..paradox.schema import (
@@ -20,8 +19,8 @@ from ..paradox.schema import (
 from ..util.index_anchor import select_indexed_anchor
 from ..util.line_numbers import line_starts
 from ..util.pathing import contained, is_under_vanilla, resolve_scope_file, roots_for
-from ..util.response import coerce_int, enforce_budget, paginate
-from .loc import LOC_KEY, generate_loc_stub
+from ..util.response import coerce_int, enforce_budget, fit_prefix, paginate
+from .loc import LOC_KEY, loc_text
 
 
 def generate_missing_loc_tool(
@@ -129,57 +128,14 @@ def generate_missing_loc_tool(
                 # surface the omission so the generated text cannot claim completeness.
                 failures.append(f"event:{ident}: option localisation key is non-scalar")
 
-    # `[GetSomething]` calls and literal text are shown as they are; neither is a YAML key.
-    missing = [
-        {"key": key, "value": value}
-        for key, value in sorted(candidates.items())
-        if LOC_KEY.fullmatch(key) and loc_index.resolve(key, lang) is None
-    ]
-    selected, page_truncated, total = paginate(missing, offset=offset, limit=limit)
-    lang_suffix = LANG_ISO_TO_SUFFIX[lang]
-    generated = generate_loc_stub(
-        selected, lang=lang_suffix, include_header=True, bom_prefix=bom_prefix
+    return _missing_page(
+        {"ok": True, "lang": lang, "unresolved": unresolved[:50], "failures": failures[:50]},
+        _missing_keys(candidates, loc_index),
+        offset,
+        limit,
+        header=True,
+        bom_prefix=bom_prefix,
     )
-    txt_truncated = bool(
-        generated.get("txt_truncated")
-        or generated.get("size_truncated")
-        or generated.get("txt_dropped") is not None
-    )
-    complete = (
-        offset == 0 and not page_truncated and not unresolved and not failures and not txt_truncated
-    )
-    result = {
-        "ok": True,
-        "lang": lang,
-        "total": total,
-        "returned": len(selected),
-        "truncated": page_truncated,
-        "complete": complete,
-        "partial": not complete,
-        "unresolved": unresolved[:50],
-        "failures": failures[:50],
-        "txt": generated.get("txt", ""),
-        "txt_truncated": txt_truncated,
-        "loc_yml_keys": selected,
-        "note": (
-            "Generated text only; review and write it explicitly. Partial results omit "
-            "unresolved or unreadable inputs."
-        ),
-    }
-    bounded = enforce_budget(result, heavy_keys=("loc_yml_keys", "failures", "unresolved", "txt"))
-    if (
-        bounded.get("size_truncated")
-        or bounded.get("loc_yml_keys_dropped") is not None
-        or bounded.get("txt_dropped") is not None
-    ):
-        bounded["complete"] = False
-        bounded["partial"] = True
-    if bounded.get("loc_yml_keys_dropped") is not None:
-        bounded["returned"] = 0
-        bounded["truncated"] = bool(bounded.get("total", 0))
-    if bounded.get("txt_dropped") is not None:
-        bounded["txt_truncated"] = True
-    return enforce_budget(bounded, heavy_keys=("loc_yml_keys", "failures", "unresolved", "txt"))
 
 
 def _generate_file_missing_loc(
@@ -305,56 +261,80 @@ def _generate_file_missing_loc(
             target_keys = {
                 entry["key"] for entry in _parse_loc_file(target_text, target_path.name)["keys"]
             }
-    missing = [
-        {"key": key, "value": value}
-        for key, value in sorted(candidates.items())
-        if LOC_KEY.fullmatch(key)
-        and key not in target_keys
-        and loc_index.resolve(key, "en") is None
-    ]
-    selected, truncated, total = paginate(missing, offset=offset, limit=limit)
-    generated = generate_loc_stub(
-        selected,
-        lang="l_english",
-        include_header=not target_exists,
+    return _missing_page(
+        {
+            "ok": True,
+            "file": file,
+            "target_file": target_file,
+            "lang": "en",
+            "target_exists": target_exists,
+            "failures": failures[:50],
+        },
+        _missing_keys(candidates, loc_index, target_keys),
+        offset,
+        limit,
+        header=not target_exists,
         bom_prefix=not target_exists,
     )
-    txt = generated.get("txt", "")
-    txt_truncated = bool(
-        generated.get("txt_truncated")
-        or generated.get("size_truncated")
-        or generated.get("txt_dropped") is not None
-    )
-    result = {
-        "ok": True,
-        "file": file,
-        "target_file": target_file,
-        "lang": "en",
-        "total": total,
-        "returned": len(selected),
-        "truncated": truncated,
-        "complete": offset == 0 and not truncated and not failures and not txt_truncated,
-        "partial": offset != 0 or truncated or bool(failures) or txt_truncated,
-        "target_exists": target_exists,
-        "bom_prefix": not target_exists,
-        "txt": txt,
-        "txt_truncated": txt_truncated,
-        "loc_yml_keys": selected,
-        "failures": failures[:50],
-        "note": "Generated text only; review and write it explicitly.",
-    }
-    bounded = enforce_budget(result, heavy_keys=("loc_yml_keys", "failures", "txt"))
-    if bounded.get("size_truncated") or bounded.get("loc_yml_keys_dropped") is not None:
-        bounded["complete"] = False
-        bounded["partial"] = True
-    if bounded.get("txt_dropped") is not None:
-        bounded["txt_truncated"] = True
-        bounded["complete"] = False
-        bounded["partial"] = True
-    if bounded.get("loc_yml_keys_dropped") is not None:
-        bounded["returned"] = 0
-        bounded["truncated"] = bool(bounded.get("total", 0))
-    return enforce_budget(bounded, heavy_keys=("loc_yml_keys", "failures", "txt"))
+
+
+def _missing_keys(
+    candidates: dict[str, str], loc_index: LocalisationIndex, known: Collection[str] = ()
+) -> list[dict]:
+    """`{key, value}` for each candidate that has no English text and is not in `known`."""
+    # `[GetSomething]` calls and literal text are shown as they are; neither is a YAML key.
+    return [
+        {"key": key, "value": value}
+        for key, value in sorted(candidates.items())
+        if LOC_KEY.fullmatch(key) and key not in known and loc_index.resolve(key, "en") is None
+    ]
+
+
+def _missing_page(
+    base: dict, missing: list[dict], offset: int, limit: int, *, header: bool, bom_prefix: bool
+) -> dict:
+    """`base` plus the stub for one page of `missing`, cut to what one response holds.
+
+    `txt` carries every key and value, so `loc_yml_keys` goes before any text does.
+    """
+    start = max(0, offset)
+    selected, _, total = paginate(missing, offset=start, limit=limit)
+    # Pages are joined into one file, so only the first one opens it.
+    header, bom_prefix = header and start == 0, bom_prefix and start == 0
+    has_gaps = bool(base["failures"] or base.get("unresolved"))
+
+    def page(count: int, with_keys: bool = False) -> dict:
+        end = start + count
+        complete = start == 0 and end >= total and not has_gaps
+        result = {
+            **base,
+            "total": total,
+            "returned": count,
+            "truncated": end < total,
+            "next_offset": end if end < total else None,
+            "complete": complete,
+            "partial": not complete,
+            "bom_prefix": bom_prefix,
+            "txt": loc_text(
+                selected[:count], lang="l_english", include_header=header, bom_prefix=bom_prefix
+            ),
+            "txt_truncated": count < len(selected),
+            "note": "Generated text only; review and write it explicitly.",
+        }
+        if end < total:
+            result["note"] += (
+                " Get every page before writing one: written keys are no longer missing,"
+                " so a later offset would skip others."
+            )
+        if with_keys:
+            return {**result, "loc_yml_keys": selected}
+        return {**result, "loc_yml_keys_dropped": count, "size_truncated": True}
+
+    filled = fit_prefix(page(len(selected), with_keys=True), len(selected), page)
+    if selected and not filled["returned"]:
+        # Following next_offset from an empty page would never end.
+        return {"ok": False, "error": f"missing key {start} is too long to return"}
+    return enforce_budget(filled, heavy_keys=("failures", "unresolved", "txt"))
 
 
 def _focus_title(focus_id: str) -> str:

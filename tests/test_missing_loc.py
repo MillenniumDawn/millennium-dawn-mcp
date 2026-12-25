@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from md_mcp.config import Settings
 from md_mcp.generators import missing_loc
 from md_mcp.indexes import EventIndex, FocusIndex, LocalisationIndex
-from md_mcp.util.response import enforce_budget
+from md_mcp.util.response import BUDGET_BYTES, mcp_result_size
 
 
 def _tool(fake_mod_root, cache_dir):
@@ -317,36 +315,73 @@ def test_literal_text_is_not_a_missing_key(fake_mod_root, cache_dir):
         assert [entry["key"] for entry in result["loc_yml_keys"]] == ["Testns.31.a", "Testns.31.d"]
 
 
-@pytest.mark.parametrize("drop_kind", ["size", "text", "keys"])
-def test_file_route_reconciles_final_budget_drops(fake_mod_root, cache_dir, monkeypatch, drop_kind):
-    source = fake_mod_root / "common" / "national_focus" / f"budget_{drop_kind}.txt"
-    source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_text(
-        f"focus_tree = {{ id = TST_budget focus = {{ id = TST_{drop_kind} x = 0 y = 0 }} }}",
-        encoding="utf-8",
+def _write_focus_file(root, count):
+    ids = [f"TST_paged_focus_{number:04}" for number in range(count)]
+    body = "\n".join(f"\tfocus = {{ id = {ident} x = 0 y = 0 }}" for ident in ids)
+    path = root / "common" / "national_focus" / "paged.txt"
+    path.write_text(f"focus_tree = {{\n\tid = paged_tree\n{body}\n}}\n", encoding="utf-8")
+    return ids, "common/national_focus/paged.txt"
+
+
+@pytest.mark.parametrize("route", ["file", "ids"])
+def test_pages_join_into_one_file_with_every_key_once(fake_mod_root, cache_dir, route):
+    ids, relpath = _write_focus_file(fake_mod_root, 1200)
+    scope = {"file": relpath} if route == "file" else {"focus_ids": ids, "bom_prefix": True}
+    tool = _tool(fake_mod_root, cache_dir)
+
+    pages, offset = [], 0
+    while offset is not None:
+        # The limit is far past what one response holds, so the size decides every page.
+        page = tool(**scope, limit=5000, offset=offset)
+        assert mcp_result_size(page) <= BUDGET_BYTES
+        assert page["returned"] == page["txt"].count(': "')
+        assert page["total"] == 2400
+        assert page["complete"] is False and page["partial"] is True
+        assert page["bom_prefix"] is (offset == 0)
+        assert page["truncated"] is page["txt_truncated"] is (page["next_offset"] is not None)
+        pages.append(page)
+        offset = page["next_offset"]
+
+    header, *lines = "".join(page["txt"] for page in pages).splitlines()
+    assert len(pages) > 1
+    assert header == "\ufeffl_english:"
+    assert [line.split(":")[0].strip() for line in lines] == sorted(
+        key for ident in ids for key in (ident, f"{ident}_desc")
     )
-    calls = 0
 
-    def simulate_budget(result, *, heavy_keys):
-        nonlocal calls
-        calls += 1
-        if calls > 1:
-            return result
-        if drop_kind == "size":
-            return {**result, "size_truncated": True}
-        if drop_kind == "text":
-            return {**result, "txt_dropped": 1}
-        return {**result, "loc_yml_keys_dropped": 2}
 
-    monkeypatch.setattr(missing_loc, "enforce_budget", simulate_budget)
-    result = _tool(fake_mod_root, cache_dir)(file=f"common/national_focus/budget_{drop_kind}.txt")
-    assert result["complete"] is False
-    assert result["partial"] is True
-    if drop_kind == "text":
-        assert result["txt_truncated"] is True
-    if drop_kind == "keys":
-        assert result["returned"] == 0
-        assert result["truncated"] is True
+def test_key_list_is_left_out_before_any_text(fake_mod_root, cache_dir):
+    _, relpath = _write_focus_file(fake_mod_root, 250)
+
+    result = _tool(fake_mod_root, cache_dir)(file=relpath, limit=500)
+
+    assert result["loc_yml_keys_dropped"] == 500 and "loc_yml_keys" not in result
+    assert result["returned"] == result["total"] == result["txt"].count(': "') == 500
+    assert result["truncated"] is result["txt_truncated"] is False
+    assert result["complete"] is True
+
+
+def test_limit_and_offset_select_one_page(fake_mod_root, cache_dir):
+    _, relpath = _write_focus_file(fake_mod_root, 2)
+    tool = _tool(fake_mod_root, cache_dir)
+
+    first = tool(file=relpath, limit=3)
+    last = tool(file=relpath, limit=3, offset=first["next_offset"])
+
+    assert [len(page["loc_yml_keys"]) for page in (first, last)] == [3, 1]
+    assert [page["next_offset"] for page in (first, last)] == [3, None]
+    assert [page["txt_truncated"] for page in (first, last)] == [False, False]
+    assert "Get every page before writing one" in first["note"]
+    assert last["txt"] == ' TST_paged_focus_0001_desc: "TODO: focus description."\n'
+
+
+def test_a_key_no_response_can_hold_is_an_error(fake_mod_root, cache_dir):
+    path = fake_mod_root / "common" / "national_focus" / "huge.txt"
+    path.write_text(f"focus_tree = {{ focus = {{ id = TST_{'x' * 90_000} }} }}", encoding="utf-8")
+
+    result = _tool(fake_mod_root, cache_dir)(file="common/national_focus/huge.txt")
+
+    assert result == {"ok": False, "error": "missing key 0 is too long to return"}
 
 
 def test_generate_missing_loc_marks_paged_and_unresolved_results_partial(fake_mod_root, cache_dir):
@@ -358,22 +393,6 @@ def test_generate_missing_loc_marks_paged_and_unresolved_results_partial(fake_mo
     assert result["partial"] is True
     assert result["truncated"] is True
     assert result["unresolved"] == ["focus:missing"]
-
-
-def test_generate_missing_loc_marks_final_budget_truncation_partial(
-    fake_mod_root, cache_dir, monkeypatch
-):
-    tool = _tool(fake_mod_root, cache_dir)
-    original = enforce_budget
-
-    def truncate(result, *, heavy_keys):
-        return {**original(result, heavy_keys=heavy_keys), "size_truncated": True, "txt_dropped": 1}
-
-    monkeypatch.setattr(missing_loc, "enforce_budget", truncate)
-    result = tool(event_ids=["TestnsNews.42"])
-
-    assert result["complete"] is False
-    assert result["partial"] is True
 
 
 def test_generate_missing_loc_uses_event_referenced_keys_and_marks_missing_fields(
@@ -445,41 +464,6 @@ def test_generate_missing_loc_reports_text_less_title_and_skips_hidden_fields(
     assert [entry["key"] for entry in result["loc_yml_keys"]] == ["Testns.31.d", "Testns.32.a"]
     assert result["failures"] == ["event:Testns.31: title has no scalar or text key"]
     assert result["partial"] is True
-
-
-def test_generate_missing_loc_marks_generator_byte_budget_drops_partial(
-    fake_mod_root, cache_dir, monkeypatch
-):
-    monkeypatch.setattr(FocusIndex, "resolve", lambda self, ident: {"tag": "TST"})
-    monkeypatch.setattr(LocalisationIndex, "resolve", lambda self, key, lang="en": None)
-    huge_id = "TST_" + "x" * 90_000
-
-    result = _tool(fake_mod_root, cache_dir)(focus_ids=[huge_id])
-
-    assert result["complete"] is False
-    assert result["partial"] is True
-    assert result["txt_truncated"] is True
-
-
-def test_generate_missing_loc_reconciles_budget_dropped_keys(fake_mod_root, cache_dir, monkeypatch):
-    monkeypatch.setattr(FocusIndex, "resolve", lambda self, ident: {"tag": "TST"})
-    monkeypatch.setattr(LocalisationIndex, "resolve", lambda self, key, lang="en": None)
-    monkeypatch.setattr(
-        missing_loc,
-        "generate_loc_stub",
-        lambda *args, **kwargs: {"txt": "small generated stub\n"},
-    )
-    focus_ids = [f"TST_{number}_" + "x" * 1_000 for number in range(70)]
-
-    result = _tool(fake_mod_root, cache_dir)(focus_ids=focus_ids)
-
-    assert result["loc_yml_keys_dropped"] == 140
-    assert result["total"] == 140
-    assert result["returned"] == 0
-    assert result["truncated"] is True
-    assert result["complete"] is False
-    assert result["partial"] is True
-    assert len(json.dumps(result).encode("utf-8")) <= 100_000
 
 
 def test_generate_missing_loc_marks_structured_option_key_partial(fake_mod_root, cache_dir):

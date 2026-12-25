@@ -3,7 +3,7 @@
 Returns a string suitable for writing to `localisation/english/<file>.yml`.
 Per `localisation-rules.md`:
 
-  * UTF-8 with BOM (the agent's Write must include `﻿` at the start)
+  * UTF-8 with BOM (the agent's Write must start with U+FEFF)
   * `l_english:` header
   * 1-space indent
   * No trailing version suffix on keys
@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from typing import Sequence
 
-from ..util.response import enforce_budget
+from ..util.response import enforce_budget, fit_prefix
 
 _LANG_HEADER = re.compile(r"l_[a-z_]+")
 LOC_KEY = re.compile(r"[A-Za-z0-9_.\-]+")
@@ -52,13 +52,44 @@ def generate_loc_stub(
       lang           — language root (default `l_english`)
       include_header — emit `l_english:` first line; turn off to append to an
                        existing file that already has the header
-      bom_prefix     — prefix `﻿` (the UTF-8 BOM as a character) for new files
+      bom_prefix     — start with the UTF-8 BOM (U+FEFF) for new files
 
     Returns:
-      {txt: str}
+      {ok, txt: str}, plus {total, returned, truncated, note} when only the first
+      `returned` keys fit in one response
     """
     if not _LANG_HEADER.fullmatch(lang):
         raise ValueError(f"lang must be a language header such as l_english, got {lang!r}")
+
+    def build(count: int) -> dict:
+        txt = loc_text(
+            keys[:count], lang=lang, include_header=include_header, bom_prefix=bom_prefix
+        )
+        # `ok` is counted here, so the fitted answer still fits once it reaches the caller.
+        if count == len(keys):
+            return {"ok": True, "txt": txt}
+        return {
+            "ok": True,
+            "txt": txt,
+            "total": len(keys),
+            "returned": count,
+            "truncated": True,
+            "note": (
+                f"Only the first {count} keys fit. Pass the rest in another call with "
+                "include_header=false and bom_prefix=false, and append its txt."
+            ),
+        }
+
+    page = fit_prefix(build(len(keys)), len(keys), build)
+    if page.get("returned") == 0:
+        raise ValueError("keys[0].value is too long to return")
+    return enforce_budget(page, heavy_keys=("txt",))
+
+
+def loc_text(
+    keys: Sequence[dict], *, lang: str, include_header: bool, bom_prefix: bool = False
+) -> str:
+    """The YAML text for `[{key, value}, ...]`. Raises ValueError for a bad key or value."""
     parts: list[str] = []
     if include_header:
         parts.append(f"{lang}:")
@@ -71,11 +102,7 @@ def generate_loc_stub(
             raise ValueError(f"keys[{i}].value must be a string, got {v!r}")
         parts.append(f' {k}: "{_escape(v)}"')
     body = "\n".join(parts) + "\n"
-
-    if bom_prefix:
-        body = "﻿" + body
-
-    return enforce_budget({"txt": body}, heavy_keys=("txt",))
+    return "\ufeff" + body if bom_prefix else body
 
 
 def _escape(value: str) -> str:

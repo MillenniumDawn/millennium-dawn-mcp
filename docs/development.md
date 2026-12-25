@@ -263,9 +263,11 @@ are smaller than real data.
 
 Two workflows under `.github/workflows/`:
 
-- **`ci.yml`** (every PR + push to main): ruff check, ruff format check, and
-  mypy on 3.14; `pytest -q -n auto` on a 3.14/3.15 matrix. Integration tests
-  (including the perf budget) skip there — no `MD_MOD_ROOT` on the runner.
+- **`ci.yml`** (every PR + push to main): `lint` runs ruff check, ruff format
+  check, mypy and actionlint, then installs the server without dev extras and
+  starts it; `test` runs `pytest -q -n auto` on a 3.14/3.15 matrix, with the
+  coverage gates on 3.14. Integration tests (including the perf budget) skip
+  there — no `MD_MOD_ROOT` on the runner.
 - **`nightly.yml`** (cron + manual dispatch): sparse-clones Millennium-Dawn
   main (~380 MB instead of the 8 GB full tree) and runs every fast validator
   through `pytest -m integration`. This is the validator-coupling drift check
@@ -282,13 +284,14 @@ GitHub branch ruleset. In **Settings > Rules > Rulesets**, import the JSON as
 an additional ruleset. Keep the existing review and push rules. Committing the
 file does not apply it to GitHub.
 
-The ruleset requires the GitHub Actions jobs listed in the JSON. The Ubuntu
-26.04 trial and nightly integration are not merge gates. If a required job is
-renamed, confirm the new check name on a PR before updating the live ruleset.
+The ruleset requires one check, `CI result`, which fails when any other PR job
+failed. Jobs can be added, renamed or merged without a settings change, as long
+as they are in its `needs` list. The Ubuntu 26.04 trial and nightly integration
+are not merge gates.
 
 `portable-cache (macos-latest)` runs only when a PR touches the code or tests it
-covers, and otherwise reports as skipped, which counts as passed. GitHub cancels
-it when no macOS runner is free; rerun it then.
+covers. GitHub cancels it when no macOS runner is free. `CI result` accepts that,
+because the nightly run covers the same tests on main.
 
 ### Parser comparison
 

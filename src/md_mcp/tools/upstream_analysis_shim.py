@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import contextlib
 import importlib.util
 import io
@@ -8,9 +9,10 @@ import os
 import re
 import sys
 import tempfile
-from collections import UserDict
+from collections import Counter, UserDict
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple
 
 
 def _load_module(path: Path, name: str):
@@ -20,6 +22,37 @@ def _load_module(path: Path, name: str):
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
+    return module
+
+
+class _Refused(Exception):
+    """An expected failure. `unsupported`: this checkout lacks the upstream script or its API."""
+
+    def __init__(self, error: str, *, unsupported: bool = False) -> None:
+        super().__init__(error)
+        self.unsupported = unsupported
+
+    def answer(self, **fields: Any) -> dict:
+        """The `ok: false` result for this failure, with `fields` ahead of the error."""
+        flag = {"unsupported": True} if self.unsupported else {}
+        return {"ok": False, **flag, **fields, "error": str(self)}
+
+
+def _load_helper(script: Path, label: str, api: tuple[str, ...]) -> Any:
+    """Load an upstream script and check that it has every function we call."""
+    if not script.is_file():
+        raise _Refused(
+            f"This Millennium-Dawn checkout has no {label} helper ({script}).", unsupported=True
+        )
+    # Imports would otherwise leave __pycache__ files in the review-only mod checkout.
+    sys.dont_write_bytecode = True
+    try:
+        module = _load_module(script, f"_md_mcp_upstream_{script.stem}")
+    except Exception as exc:
+        raise _Refused(f"Could not load upstream {label} APIs: {exc}", unsupported=True) from exc
+    missing = [name for name in api if not callable(getattr(module, name, None))]
+    if missing:
+        raise _Refused(f"Upstream {label} API is missing: {', '.join(missing)}", unsupported=True)
     return module
 
 
@@ -725,345 +758,169 @@ def _focus_reward_audit(mod_root: Path, payload: dict) -> dict:
     }
 
 
+_OVERLAP_API = (
+    "Scenario",
+    "build_report",
+    "evaluate",
+    "iter_focus_blocks",
+    "parse_date",
+    "parse_focus_file",
+    "parse_region",
+    "read_script",
+    "resolve_positions",
+    "resolve_visibility",
+)
+
+
 def _focus_overlap_scenarios(mod_root: Path, payload: dict) -> dict:
-    raw_file = payload.get("file")
-    if not isinstance(raw_file, str) or not Path(raw_file).is_absolute():
-        return {"ok": False, "error": "file must be an absolute path"}
-    roots: list[Path] = []
-    raw_roots = payload.get("allowed_roots", [str(mod_root)])
-    if not isinstance(raw_roots, list) or any(not isinstance(value, str) for value in raw_roots):
-        return {"ok": False, "error": "invalid allowed roots"}
+    """Same-cell focuses of one file in one scenario. The tool has checked every argument."""
     try:
-        roots = [Path(value).resolve(strict=True) for value in raw_roots]
-        candidate = Path(raw_file)
-        source = candidate.resolve(strict=True)
-        inside = any(source.is_relative_to(root) for root in roots)
-    except OSError, ValueError:
-        return {"ok": False, "file": raw_file, "error": "focus file does not exist"}
-    linked = candidate.is_symlink()
-    parent = candidate.parent
-    while not linked and parent != parent.parent:
-        linked = parent.is_symlink()
-        if parent in roots:
-            break
-        parent = parent.parent
-    if not inside or linked or not source.is_file() or source.suffix.casefold() != ".txt":
-        return {
-            "ok": False,
-            "file": raw_file,
-            "error": "file must be a regular .txt focus file inside an allowed mod root",
-        }
-    if source.stat().st_size > 2_000_000:
-        return {
-            "ok": False,
-            "file": raw_file,
-            "error": "focus file exceeds the 2 MB analysis limit",
-        }
+        return _overlap_report(mod_root, payload)
+    except _Refused as exc:
+        return exc.answer(file=payload["file"])
+    except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
+        return _Refused(f"Focus analysis failed: {exc}").answer(file=payload["file"])
 
-    tag = payload.get("tag")
-    if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9]{2,4}", tag):
-        return {"ok": False, "file": raw_file, "error": "tag must be a 2-4 character country tag"}
-    completed = payload.get("completed", [])
-    if not isinstance(completed, list) or any(not isinstance(value, str) for value in completed):
-        return {"ok": False, "file": raw_file, "error": "completed must be a list of focus ids"}
-    if not isinstance(payload.get("include_positions", False), bool):
-        return {"ok": False, "file": raw_file, "error": "include_positions must be a boolean"}
-    if not isinstance(payload.get("adjacent", False), bool):
-        return {"ok": False, "file": raw_file, "error": "adjacent must be a boolean"}
-    raw_region = payload.get("region")
-    if raw_region is not None and not isinstance(raw_region, str):
-        return {"ok": False, "file": raw_file, "error": "region must be an x0,x1,y0,y1 string"}
-    if raw_region is not None and len(raw_region.split(",")) != 4:
-        return {
-            "ok": False,
-            "file": raw_file,
-            "error": f"Invalid region: expected x0,x1,y0,y1, got {raw_region!r}",
-        }
-    try:
-        if raw_region is not None:
-            tuple(int(part) for part in raw_region.split(","))
-    except ValueError as exc:
-        return {"ok": False, "file": raw_file, "error": f"Invalid region: {exc}"}
-    try:
-        limit = min(100, max(0, int(payload.get("limit", 50))))
-        offset = max(0, int(payload.get("offset", 0)))
-    except (TypeError, ValueError, OverflowError) as exc:
-        return {"ok": False, "file": raw_file, "error": f"Invalid pagination values: {exc}"}
 
-    tools_dir = mod_root / "tools"
-    script = tools_dir / "analysis" / "focus_overlap_report.py"
-    if not script.is_file():
-        return {
-            "ok": False,
-            "unsupported": True,
-            "file": raw_file,
-            "error": "This Millennium-Dawn checkout has no focus overlap analysis helper.",
-        }
-    try:
-        # These scripts live in a review-only mod checkout; imports must not add __pycache__ files.
-        sys.dont_write_bytecode = True
-        sys.path.insert(0, str(tools_dir))
-        # The helper's bare shared_utils import must resolve beside the selected mod.
-        sys.modules.pop("shared_utils", None)
-        module = _load_module(script, "_md_mcp_upstream_focus_overlap_report")
-    except Exception as exc:
-        return {
-            "ok": False,
-            "unsupported": True,
-            "file": raw_file,
-            "error": f"Could not load upstream focus overlap APIs: {exc}",
-        }
-    required = (
-        "iter_focus_blocks",
-        "parse_focus_file",
-        "parse_date",
-        "Scenario",
-        "evaluate",
-        "resolve_positions",
-        "resolve_visibility",
-        "build_report",
+def _overlap_report(mod_root: Path, payload: dict) -> dict:
+    module = _load_helper(
+        mod_root / "tools" / "analysis" / "focus_overlap_report.py", "focus overlap", _OVERLAP_API
     )
-    shared_utils = sys.modules.get("shared_utils")
-    missing = [name for name in required if not callable(getattr(module, name, None))]
-    if shared_utils is None:
-        return {
-            "ok": False,
-            "unsupported": True,
-            "file": raw_file,
-            "error": "Upstream focus overlap API is missing shared_utils.",
-        }
-    missing.extend(
-        f"shared_utils.{name}"
-        for name in ("strip_comments", "blank_quoted_strings")
-        if not callable(getattr(shared_utils, name, None))
+    source = Path(payload["file"])
+    date, region = payload["date"], payload["region"]
+    scenario = module.Scenario(
+        tag=payload["tag"],
+        completed=frozenset(payload["completed"]),
+        date=module.parse_date(date) if date else None,
     )
-    if missing:
-        return {
-            "ok": False,
-            "unsupported": True,
-            "file": raw_file,
-            "error": f"Upstream focus overlap API is missing: {', '.join(missing)}",
-        }
-
-    try:
-        raw_date = payload.get("date")
-        if raw_date is not None and not isinstance(raw_date, str):
-            return {"ok": False, "file": raw_file, "error": "date must be a YYYY.M.D string"}
-        scenario_date = module.parse_date(raw_date) if raw_date is not None else None
-        if scenario_date is not None:
-            from datetime import date as calendar_date
-
-            try:
-                calendar_date(*scenario_date)
-            except (TypeError, ValueError) as exc:
-                return {
-                    "ok": False,
-                    "file": raw_file,
-                    "error": f"date must be a valid calendar date in YYYY.M.D form: {exc}",
-                }
-        scenario = module.Scenario(
-            tag=tag.upper(), completed=frozenset(completed), date=scenario_date
+    expected = _focus_ids(source)
+    text = module.read_script(str(source))
+    # Helpers that decide has_focus_tree read the tree from the file, as their CLI does.
+    file_focus_tree = getattr(module, "file_focus_tree", None)
+    if file_focus_tree is not None:
+        scenario.focus_tree = file_focus_tree(text)
+    focuses = module.parse_focus_file(text)
+    if set(focuses) != expected:
+        raise _Refused(
+            "Upstream helper did not recognize the focus definitions in this file; "
+            f"parsed {len(focuses)} of {len(expected)} ids, "
+            f"missing={sorted(expected - set(focuses))[:10]}, "
+            f"unexpected={sorted(set(focuses) - expected)[:10]}."
         )
-        raw_text = source.read_text(encoding="utf-8-sig")
-        from md_mcp.paradox import ParseError, parse_string
-        from md_mcp.paradox.nodes import SymbolNode
+    report = module.build_report(
+        focuses,
+        module.resolve_positions(focuses, scenario),
+        module.resolve_visibility(focuses, scenario),
+        scenario,
+        module.parse_region(region) if region else None,
+        payload["adjacent"],
+        True,
+    )
+    diagnostics = _overlap_diagnostics(module, focuses, scenario, text)
+    kinds = Counter(item["kind"] for item in diagnostics)
+    unknown = kinds["unknown_allow_branch"] + kinds["unknown_offset_trigger"]
+    unresolved = kinds["cyclic_relative_chain"] + kinds["missing_relative_target"]
 
-        try:
-            syntax_tree = parse_string(raw_text, error_prefix=f"{source}: ")
-        except ParseError as exc:
-            return {
-                "ok": False,
-                "file": raw_file,
-                "error": f"Focus file is malformed Paradox script: {exc}",
-            }
-        expected_focus_ids: set[str] = set()
-        for top_level in syntax_tree.children():
-            if top_level.name == "focus_tree":
-                focus_nodes = [node for node in top_level.children() if node.name == "focus"]
-            elif top_level.name in {"shared_focus", "joint_focus"}:
-                focus_nodes = [top_level]
-            else:
-                continue
-            for focus_node in focus_nodes:
-                id_node = focus_node.get("id")
-                id_token = id_node.value_end_token if id_node is not None else None
-                if id_token is not None and id_token.type == "string":
-                    return {
-                        "ok": False,
-                        "file": raw_file,
-                        "error": (
-                            "Quoted focus ids are not supported by the upstream overlap helper; "
-                            "use unquoted focus ids."
-                        ),
-                    }
-                if id_node is None:
-                    continue
-                if isinstance(id_node.value, SymbolNode):
-                    expected_focus_ids.add(id_node.value.name)
-                elif isinstance(id_node.value, (str, int, float)):
-                    expected_focus_ids.add(str(id_node.value))
-        text = shared_utils.blank_quoted_strings(shared_utils.strip_comments(raw_text))
-        # Helpers that decide has_focus_tree read the tree from the file, as their CLI does.
-        file_focus_tree = getattr(module, "file_focus_tree", None)
-        if callable(file_focus_tree):
-            scenario.focus_tree = file_focus_tree(text)
-        focuses = module.parse_focus_file(text)
-        if not isinstance(focuses, dict):
-            return {
-                "ok": False,
-                "file": raw_file,
-                "error": "Upstream focus parser returned invalid data",
-            }
-        parsed_focus_ids = set(focuses)
-        if parsed_focus_ids != expected_focus_ids:
-            missing = sorted(expected_focus_ids - parsed_focus_ids)[:10]
-            unexpected = sorted(parsed_focus_ids - expected_focus_ids)[:10]
-            return {
-                "ok": False,
-                "file": raw_file,
-                "error": (
-                    "Upstream helper did not recognize the focus definitions in this file; "
-                    f"parsed {len(parsed_focus_ids)} of {len(expected_focus_ids)} ids, "
-                    f"missing={missing}, unexpected={unexpected}."
-                ),
-            }
-        positions = module.resolve_positions(focuses, scenario)
-        visible = module.resolve_visibility(focuses, scenario)
-        if raw_region is None:
-            region = None
-        else:
-            parse_region = getattr(module, "parse_region", None)
-            if not callable(parse_region):
-                return {
-                    "ok": False,
-                    "unsupported": True,
-                    "file": raw_file,
-                    "error": "Upstream focus overlap API is missing: parse_region",
-                }
-            region = cast(tuple[int, int, int, int], parse_region(raw_region))
-        adjacent = bool(payload.get("adjacent", False))
-        report = module.build_report(
-            focuses,
-            positions,
-            visible,
-            scenario,
-            region,
-            adjacent,
-            bool(payload.get("include_positions", False)),
-        )
-        collision_groups = report.get("collisions")
-        if not isinstance(collision_groups, list):
-            return {"ok": False, "file": raw_file, "error": "Upstream report has no collision list"}
-        all_positions = report.get("map", []) if payload.get("include_positions") else []
-        if not isinstance(all_positions, list):
-            return {
-                "ok": False,
-                "file": raw_file,
-                "error": "Upstream report has an invalid position list",
-            }
-    except (OSError, UnicodeError, ValueError, TypeError, KeyError, OverflowError) as exc:
-        return {"ok": False, "file": raw_file, "error": f"Focus analysis failed: {exc}"}
-
-    duplicate_counts: dict[str, int] = {}
-    for focus_id, _kind, _line, _body in module.iter_focus_blocks(text):
-        duplicate_counts[focus_id] = duplicate_counts.get(focus_id, 0) + 1
-    diagnostics: list[dict] = [
-        {"kind": "duplicate_id", "focus_id": focus_id, "definitions": count}
-        for focus_id, count in duplicate_counts.items()
-        if count > 1
-    ]
-    unknown_total = 0
-    unresolved_total = 0
-    for focus_id, focus in focuses.items():
-        if focus.allow_branch is not None and module.evaluate(focus.allow_branch, scenario) is None:
-            diagnostics.append({"kind": "unknown_allow_branch", "focus_id": focus_id})
-            unknown_total += 1
-        for offset_block in focus.offsets:
-            if module.evaluate(offset_block.trigger, scenario) is None:
-                diagnostics.append({"kind": "unknown_offset_trigger", "focus_id": focus_id})
-                unknown_total += 1
-        chain_seen: set[str] = set()
-        current = focus_id
-        while current in focuses:
-            if current in chain_seen:
-                diagnostics.append({"kind": "cyclic_relative_chain", "focus_id": focus_id})
-                unresolved_total += 1
-                break
-            chain_seen.add(current)
-            parent_id = focuses[current].relative_to
-            if parent_id is None:
-                break
-            if parent_id not in focuses:
-                diagnostics.append(
-                    {"kind": "missing_relative_target", "focus_id": current, "target": parent_id}
-                )
-                unresolved_total += 1
-                break
-            current = parent_id
-
-    collisions_page = collision_groups[offset : offset + limit]
-    if region is None:
-        position_total = int(report.get("visible", 0))
-    else:
-        position_total = sum(
-            shown
-            and region[0] <= positions[focus_id][0] <= region[1]
-            and region[2] <= positions[focus_id][1] <= region[3]
-            for focus_id, shown in visible.items()
-        )
-        if payload.get("include_positions"):
-            position_total = len(all_positions)
-    positions_page = all_positions[offset : offset + limit]
-    diagnostics_page = diagnostics[offset : offset + limit]
-    adjacent_pairs = report.get("adjacent", []) if adjacent else []
-    if not isinstance(adjacent_pairs, list):
-        return {
-            "ok": False,
-            "file": raw_file,
-            "error": "Upstream report has an invalid adjacent list",
-        }
-    adjacent_page = adjacent_pairs[offset : offset + limit]
+    limit, offset = payload["limit"], payload["offset"]
+    positions = _page("positions", report["map"], limit, offset)
+    if not payload["include_positions"]:
+        positions.update(positions_returned=0, positions_truncated=False, positions=[])
     result = {
         "ok": True,
         "file": str(source),
-        "scenario": report.get("scenario", {}),
+        "scenario": report["scenario"],
         "evaluation": {
             "kind": "upstream helper approximation",
             "exact_engine_evaluation": False,
             "unknown_offsets_applied": False,
             "unknown_allow_branch_keeps_visibility": True,
         },
-        "focus_total": int(report.get("focuses", len(focuses))),
-        "visible_total": int(report.get("visible", 0)),
-        "collision_groups_total": len(collision_groups),
-        "collision_groups_returned": len(collisions_page),
-        "collision_groups_truncated": offset + limit < len(collision_groups),
-        "collision_groups": collisions_page,
-        "positions_included": bool(payload.get("include_positions", False)),
-        "positions_total": position_total,
-        "positions_returned": len(positions_page),
-        "positions_truncated": bool(payload.get("include_positions"))
-        and offset + limit < position_total,
-        "positions": positions_page,
-        "diagnostics_total": len(diagnostics),
-        "diagnostics_returned": len(diagnostics_page),
-        "diagnostics_truncated": offset + limit < len(diagnostics),
-        "diagnostics": diagnostics_page,
-        "unknown_condition_total": unknown_total,
-        "unresolved_chain_total": unresolved_total,
-        "positions_are_partial": unknown_total > 0 or unresolved_total > 0,
+        "focus_total": report["focuses"],
+        "visible_total": report["visible"],
+        **_page("collision_groups", report["collisions"], limit, offset),
+        "positions_included": payload["include_positions"],
+        **positions,
+        **_page("diagnostics", diagnostics, limit, offset),
+        "unknown_condition_total": unknown,
+        "unresolved_chain_total": unresolved,
+        "positions_are_partial": unknown > 0 or unresolved > 0,
     }
-    if adjacent:
-        result.update(
-            {
-                "adjacent_included": True,
-                "adjacent_pairs_total": len(adjacent_pairs),
-                "adjacent_pairs_returned": len(adjacent_page),
-                "adjacent_pairs_truncated": offset + limit < len(adjacent_pairs),
-                "adjacent_pairs": adjacent_page,
-            }
-        )
+    if payload["adjacent"]:
+        result["adjacent_included"] = True
+        result.update(_page("adjacent_pairs", report["adjacent"], limit, offset))
     return result
+
+
+def _focus_ids(source: Path) -> set[str]:
+    """Focus ids by our own strict parser, to catch any the upstream patterns miss."""
+    from md_mcp.paradox import ParseError, parse_string
+    from md_mcp.paradox.nodes import SymbolNode
+    from md_mcp.paradox.schema import iter_focus_definitions
+
+    try:
+        root = parse_string(source.read_text(encoding="utf-8-sig"), error_prefix=f"{source}: ")
+    except ParseError as exc:
+        raise _Refused(f"Focus file is malformed Paradox script: {exc}") from exc
+    ids: set[str] = set()
+    for node, _kind in iter_focus_definitions(root):
+        id_node = node.get("id")
+        value = id_node.value if id_node is not None else None
+        if isinstance(value, str):
+            raise _Refused(
+                "Quoted focus ids are not supported by the upstream overlap helper; "
+                "use unquoted focus ids."
+            )
+        if isinstance(value, SymbolNode):
+            ids.add(value.name)
+        elif isinstance(value, (int, float)):
+            ids.add(str(value))
+    return ids
+
+
+def _overlap_diagnostics(module: Any, focuses: dict, scenario: Any, text: str) -> list[dict]:
+    """Repeated ids, conditions upstream cannot decide and broken position chains."""
+    definitions = Counter(focus_id for focus_id, *_rest in module.iter_focus_blocks(text))
+    diagnostics: list[dict] = [
+        {"kind": "duplicate_id", "focus_id": focus_id, "definitions": count}
+        for focus_id, count in definitions.items()
+        if count > 1
+    ]
+    for focus_id, focus in focuses.items():
+        if focus.allow_branch is not None and module.evaluate(focus.allow_branch, scenario) is None:
+            diagnostics.append({"kind": "unknown_allow_branch", "focus_id": focus_id})
+        for offset_block in focus.offsets:
+            if module.evaluate(offset_block.trigger, scenario) is None:
+                diagnostics.append({"kind": "unknown_offset_trigger", "focus_id": focus_id})
+        problem = _chain_problem(focuses, focus_id)
+        if problem is not None:
+            diagnostics.append(problem)
+    return diagnostics
+
+
+def _chain_problem(focuses: dict, focus_id: str) -> dict | None:
+    """Why the `relative_position_id` chain of a focus reaches no fixed position, if so."""
+    seen: set[str] = set()
+    current = focus_id
+    while current not in seen:
+        seen.add(current)
+        parent = focuses[current].relative_to
+        if parent is None:
+            return None
+        if parent not in focuses:
+            return {"kind": "missing_relative_target", "focus_id": current, "target": parent}
+        current = parent
+    return {"kind": "cyclic_relative_chain", "focus_id": focus_id}
+
+
+def _page(name: str, rows: list, limit: int, offset: int) -> dict:
+    """One page of `rows` with its `_total`, `_returned` and `_truncated` counters."""
+    page = rows[offset : offset + limit]
+    return {
+        f"{name}_total": len(rows),
+        f"{name}_returned": len(page),
+        f"{name}_truncated": offset + limit < len(rows),
+        name: page,
+    }
 
 
 RENAME_SCAN_TREES = ("common", "events", "history", "interface")
@@ -1088,340 +945,206 @@ class _CountingMapping(UserDict[str, str]):
         return value
 
 
-def _rename_scan_roots(payload: dict) -> list[tuple[Path, str]] | dict:
-    """Resolved scan roots with their labels, or an error envelope."""
-    raw = payload.get("allowed_roots")
-    if not isinstance(raw, list) or not raw or any(not isinstance(value, str) for value in raw):
-        return {"ok": False, "error": "no mod scan roots were provided"}
-    pairs: list[tuple[Path, str]] = []
-    for value in raw:
+class _RenameFile(NamedTuple):
+    """A file the rename covers. `kind` is `focus`, `loc` or `script`."""
+
+    path: Path
+    root_index: int
+    kind: str
+
+    def read(self) -> str:
+        # As upstream reads them: a BOM stays in script text. Bytes keep the line endings.
+        encoding = "utf-8-sig" if self.kind == "loc" else "utf-8"
         try:
-            root = Path(value).resolve(strict=True)
-        except OSError, RuntimeError, ValueError:
-            return {"ok": False, "error": f"scan root does not exist: {value}"}
-        if not root.is_dir():
-            return {"ok": False, "error": f"scan root is not a directory: {value}"}
-        pairs.append((root, "root"))
-    labels = payload.get("root_labels")
-    if isinstance(labels, list) and len(labels) == len(pairs):
-        pairs = [(root, str(label)) for (root, _), label in zip(pairs, labels, strict=False)]
-    return pairs
-
-
-def _resolve_rename_input(
-    value: object, pairs: list[tuple[Path, str]], suffixes: frozenset[str] | set[str], field: str
-) -> tuple[Path | None, dict | None]:
-    """Re-check a resolved tool-layer path against the scan roots, or produce an error."""
-    if not isinstance(value, str):
-        return None, {"ok": False, "error": f"{field} must be a mod file path"}
-    try:
-        resolved = Path(value).resolve(strict=True)
-    except (OSError, RuntimeError, ValueError) as exc:
-        return None, {"ok": False, "error": f"{field} does not resolve to an existing file: {exc}"}
-    try:
-        inside = any(resolved.is_relative_to(root) for root, _ in pairs)
-    except ValueError:
-        inside = False
-    if not inside:
-        return None, {"ok": False, "error": f"{field} is outside the mod scan roots"}
-    if not resolved.is_file() or resolved.suffix not in suffixes:
-        allowed = ", ".join(sorted(suffixes))
-        return None, {
-            "ok": False,
-            "error": (
-                f"{field} must be an existing regular file with one of these extensions: {allowed}"
-            ),
-        }
-    return resolved, None
-
-
-def _rename_focus_ids(mod_root: Path, payload: dict) -> dict:
-    """Plan (or preview) upstream focus-ID renames in memory; never writes files.
-
-    Loads the mod's pure `extract_focus_ids`/`_replace_ids` helpers only. The
-    upstream `rename_focus_ids` entry point writes files and is never called.
-    """
-    script = mod_root / "tools" / "standardization" / "rename_focus_ids.py"
-    if not script.is_file():
-        return {
-            "ok": False,
-            "unsupported": True,
-            "error": f"This Millennium-Dawn checkout has no focus ID rename helper ({script}).",
-        }
-    # Imports would otherwise leave __pycache__ files in the review-only mod checkout.
-    sys.dont_write_bytecode = True
-    try:
-        module = _load_module(script, "_md_mcp_upstream_rename_focus_ids")
-    except Exception as exc:
-        return {
-            "ok": False,
-            "unsupported": True,
-            "error": f"Could not load upstream focus ID rename APIs: {exc}",
-        }
-    missing = [
-        name
-        for name in ("extract_focus_ids", "_replace_ids")
-        if not callable(getattr(module, name, None))
-    ]
-    if missing:
-        return {
-            "ok": False,
-            "unsupported": True,
-            "error": f"Upstream focus ID rename API is missing: {', '.join(missing)}",
-        }
-
-    pairs_result = _rename_scan_roots(payload)
-    if isinstance(pairs_result, dict):
-        return pairs_result
-    pairs = pairs_result
-
-    suffixes = set(RENAME_SCAN_SUFFIXES) | {".yml"}
-    focus_path, error = _resolve_rename_input(
-        payload.get("focus_file"), pairs, {".txt"}, "focus_file"
-    )
-    if error:
-        return error
-    assert focus_path is not None
-    loc_path: Path | None = None
-    if payload.get("loc_file") is not None:
-        loc_path, error = _resolve_rename_input(
-            payload.get("loc_file"), pairs, {".yml"}, "loc_file"
-        )
-        if error:
-            return error
-    text_path: Path | None = None
-    if payload.get("path") is not None:
-        text_path, error = _resolve_rename_input(payload.get("path"), pairs, suffixes, "path")
-        if error:
-            return error
-
-    tag = payload.get("tag")
-    if not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9]{2,4}", tag):
-        return {"ok": False, "error": "tag must be a 2-4 character country tag"}
-    tag = tag.upper()
-    try:
-        limit = max(0, int(payload.get("limit", 50)))
-        offset = max(0, int(payload.get("offset", 0)))
-    except (TypeError, ValueError, OverflowError) as exc:
-        return {"ok": False, "error": f"Invalid pagination values: {exc}"}
-
-    # Upstream reads .txt files as plain UTF-8 (any BOM stays in the text) and
-    # localisation with utf-8-sig; newline= keeps CRLF bytes through the rewrite.
-    try:
-        focus_text = focus_path.read_bytes().decode("utf-8")
-    except UnicodeDecodeError as exc:
-        return {"ok": False, "error": f"focus file is not valid UTF-8: {exc}"}
-    try:
-        mapping = module.extract_focus_ids(focus_text, tag)
-    except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
-    if not mapping:
-        return {"ok": False, "error": f"No focus IDs found in {focus_path.name}"}
-
-    roots = [root for root, _ in pairs]
-    labels = [label for _, label in pairs]
-
-    def owner_index(path: Path) -> int | None:
-        for index, root in enumerate(roots):
-            try:
-                if path.is_relative_to(root):
-                    return index
-            except ValueError:
-                continue
-        return None
-
-    # Effective file set across all roots; submod files shadow base-mod files at
-    # the same relative path, and the focus/localisation files shadow their own
-    # relative paths so the mapping source is the file that gets rewritten.
-    entries: dict[str, tuple[Path, int, str]] = {}
-    for index, root in enumerate(roots):
-        for base_name in RENAME_SCAN_TREES:
-            base = root / base_name
-            if not base.is_dir():
-                continue
-            # Resolve the scan base itself before enumerating: a symlinked base
-            # directory must never expand into files outside this root.
-            try:
-                base_resolved = base.resolve(strict=False)
-            except OSError, RuntimeError, ValueError:
-                base_resolved = None
-            if base_resolved is None or not base_resolved.is_relative_to(root):
-                return {
-                    "ok": False,
-                    "error": (
-                        f"{base_name}/ links outside the mod scan roots; "
-                        "the rename plan refuses to read it"
-                    ),
-                }
-            for candidate in base.rglob("*"):
-                if candidate.suffix not in RENAME_SCAN_SUFFIXES:
-                    continue
-                # rglob and is_file follow links, so resolve before deciding: a
-                # scanned entry may only be read when it still lives in this root
-                # and lands in one of the four scan trees as a supported file.
-                try:
-                    resolved = candidate.resolve(strict=False)
-                except OSError, RuntimeError, ValueError:
-                    resolved = None
-                if resolved is None or not resolved.is_relative_to(root):
-                    return {
-                        "ok": False,
-                        "error": (
-                            f"{candidate.relative_to(root).as_posix()} links outside the mod "
-                            "scan roots; the rename plan refuses to read it"
-                        ),
-                    }
-                if not resolved.is_file():
-                    continue
-                rel = resolved.relative_to(root).as_posix()
-                if rel.split("/", 1)[0] not in RENAME_SCAN_TREES or (
-                    resolved.suffix not in RENAME_SCAN_SUFFIXES
-                ):
-                    return {
-                        "ok": False,
-                        "error": (
-                            f"{candidate.relative_to(root).as_posix()} resolves to {rel}, which "
-                            "is not a .txt/.gui/.gfx/.mod file under common/, events/, history/, "
-                            "or interface/"
-                        ),
-                    }
-                entries.setdefault(rel, (resolved, index, "script"))
-    focus_owner = owner_index(focus_path)
-    if focus_owner is None:
-        return {"ok": False, "error": "focus_file is outside the mod scan roots"}
-    owned: list[tuple[Path, int, str]] = [(focus_path, focus_owner, "focus")]
-    loc_owner: int | None = None
-    if loc_path is not None:
-        loc_owner = owner_index(loc_path)
-        if loc_owner is None:
-            return {"ok": False, "error": "loc_file is outside the mod scan roots"}
-        owned.append((loc_path, loc_owner, "loc"))
-    for path, owner, kind in owned:
-        rel = path.relative_to(roots[owner]).as_posix()
-        # Do not rename a base definition hidden by the overlay.
-        for prior_root in roots[:owner]:
-            if os.path.lexists(prior_root / rel):
-                field = "focus_file" if kind == "focus" else "loc_file"
-                return {
-                    "ok": False,
-                    "error": (
-                        f"{field} {path} is shadowed at {rel} by a higher-priority content "
-                        "root; select the shadowing overlay copy explicitly so the plan "
-                        "cannot leave dangling references"
-                    ),
-                }
-        entries[rel] = (path, owner, kind)
-
-    counting = _CountingMapping(mapping)
-
-    def read_entry(entry: tuple[Path, int, str]) -> tuple[bytes, str] | dict:
-        path, _index, kind = entry
-        raw = path.read_bytes()
-        encoding = "utf-8-sig" if kind == "loc" else "utf-8"
-        try:
-            return raw, raw.decode(encoding)
+            return self.path.read_bytes().decode(encoding)
         except UnicodeDecodeError as exc:
-            return {"ok": False, "error": f"{path.name} is not valid {encoding} text: {exc}"}
+            raise _Refused(f"{self.path.name} is not valid {encoding} text: {exc}") from exc
 
-    def transform(kind: str, text: str) -> str:
-        if kind == "loc":
-            return module._replace_ids(text, counting, localization=True)
+    def renamed(self, module: Any, text: str, mapping: Mapping[str, str]) -> str:
+        """`text` with upstream's replacements for this kind of file."""
+        if self.kind == "loc":
+            return module._replace_ids(text, mapping, localization=True)
         return "".join(
-            module._replace_ids(line, counting, focus_file=kind == "focus")
+            module._replace_ids(line, mapping, focus_file=self.kind == "focus")
             for line in text.splitlines(keepends=True)
         )
 
-    ordered = sorted(entries.items(), key=lambda item: (item[1][1], item[0]))
 
-    if text_path is not None:
-        entry = next((item for item in ordered if item[1][0] == text_path), None)
-        if entry is None:
-            return {
-                "ok": False,
-                "error": (
-                    "path is not part of the rename plan (it must be the focus or localisation "
-                    "file, or a .txt/.gui/.gfx/.mod file under common/, events/, history/, or "
-                    "interface/)"
-                ),
-            }
-        path, index, kind = entry[1]
-        read = read_entry(entry[1])
-        if isinstance(read, dict):
-            return read
-        raw, text = read
-        output = transform(kind, text)
-        text_changed = output != text
-        had_bom = raw.startswith(b"\xef\xbb\xbf")
-        notes: list[str] = []
-        if kind == "loc":
-            if had_bom:
-                notes.append("the input has a UTF-8 BOM and the returned txt does not")
-            if text_changed:
-                notes.append(
-                    "upstream writes changed localisation back with a UTF-8 BOM; "
-                    "write the file back with one"
-                )
-        elif had_bom:
-            notes.append("the returned txt retains the file's UTF-8 BOM character")
-        preview: dict = {
-            "ok": True,
-            "tag": tag,
-            "path": path.relative_to(roots[index]).as_posix(),
-            "root": labels[index],
-            "kind": kind,
-            "changed": text_changed,
-            "mapping_count": len(mapping),
-            "text": output,
-        }
-        if had_bom:
-            preview["had_bom"] = True
-        if notes:
-            preview["note"] = "; ".join(dict.fromkeys(notes))
-        return preview
+def _rename_focus_ids(mod_root: Path, payload: dict) -> dict:
+    """Plan upstream's focus ID rename, or preview one file. The tool has checked the arguments.
 
-    changed: list[dict] = []
-    focus_changed = False
-    loc_changed = False
-    for rel, item in ordered:
-        read = read_entry(item)
-        if isinstance(read, dict):
-            return read
-        _raw, text = read
-        output = transform(item[2], text)
-        if output == text:
-            counting.changed = 0
+    Only the helpers that work on text are used: upstream's `rename_focus_ids` writes files.
+    """
+    try:
+        return _rename_result(mod_root, payload)
+    except _Refused as exc:
+        return exc.answer()
+
+
+def _rename_result(mod_root: Path, payload: dict) -> dict:
+    module = _load_helper(
+        mod_root / "tools" / "standardization" / "rename_focus_ids.py",
+        "focus ID rename",
+        ("extract_focus_ids", "_replace_ids"),
+    )
+    roots = [Path(root).resolve() for root in payload["allowed_roots"]]
+    sources = _rename_sources(roots, payload)
+    focus = next(file for file in sources.values() if file.kind == "focus")
+    try:
+        mapping = module.extract_focus_ids(focus.read(), payload["tag"])
+    except ValueError as exc:
+        raise _Refused(str(exc)) from exc
+    if not mapping:
+        raise _Refused(f"No focus IDs found in {focus.path.name}")
+    files = {**_rename_scan(roots), **sources}
+    if payload["path"] is not None:
+        return _rename_preview(module, files, mapping, payload)
+    return _rename_plan(module, files, mapping, payload)
+
+
+def _rename_sources(roots: list[Path], payload: dict) -> dict[str, _RenameFile]:
+    """The focus file and the optional localisation file of the call, by relative path."""
+    sources: dict[str, _RenameFile] = {}
+    for kind in ("focus", "loc"):
+        field = f"{kind}_file"
+        if payload[field] is None:
             continue
-        changed.append({"path": rel, "root": labels[item[1]], "replacements": counting.changed})
-        counting.changed = 0
-        focus_changed = focus_changed or item[2] == "focus"
-        loc_changed = loc_changed or item[2] == "loc"
+        path = Path(payload[field])
+        index = next(index for index, root in enumerate(roots) if path.is_relative_to(root))
+        rel = path.relative_to(roots[index]).as_posix()
+        # Do not rename a base definition hidden by the overlay.
+        if any(os.path.lexists(root / rel) for root in roots[:index]):
+            raise _Refused(
+                f"{field} {path} is shadowed at {rel} by a higher-priority content "
+                "root; select the shadowing overlay copy explicitly so the plan "
+                "cannot leave dangling references"
+            )
+        sources[rel] = _RenameFile(path, index, kind)
+    return sources
 
-    total = len(changed)
+
+def _rename_scan(roots: list[Path]) -> dict[str, _RenameFile]:
+    """Script files of the scan trees by relative path; a file in an earlier root hides later ones.
+
+    rglob and is_file follow links, so every path is resolved before it is accepted.
+    """
+    files: dict[str, _RenameFile] = {}
+    for index, root in enumerate(roots):
+        for tree in RENAME_SCAN_TREES:
+            base = root / tree
+            if not base.is_dir():
+                continue
+            if not base.resolve().is_relative_to(root):
+                raise _Refused(
+                    f"{tree}/ links outside the mod scan roots; the rename plan refuses to read it"
+                )
+            for candidate in base.rglob("*"):
+                if candidate.suffix not in RENAME_SCAN_SUFFIXES:
+                    continue
+                path = candidate.resolve()
+                if not path.is_relative_to(root):
+                    raise _Refused(
+                        f"{candidate.relative_to(root).as_posix()} links outside the mod "
+                        "scan roots; the rename plan refuses to read it"
+                    )
+                if not path.is_file():
+                    continue
+                rel = path.relative_to(root).as_posix()
+                if (
+                    rel.split("/", 1)[0] not in RENAME_SCAN_TREES
+                    or path.suffix not in RENAME_SCAN_SUFFIXES
+                ):
+                    raise _Refused(
+                        f"{candidate.relative_to(root).as_posix()} resolves to {rel}, which "
+                        "is not a .txt/.gui/.gfx/.mod file under common/, events/, history/, "
+                        "or interface/"
+                    )
+                files.setdefault(rel, _RenameFile(path, index, "script"))
+    return files
+
+
+def _rename_preview(
+    module: Any, files: dict[str, _RenameFile], mapping: dict[str, str], payload: dict
+) -> dict:
+    """The new text of `path`, which has to be a file the plan covers."""
+    rel, file = next(
+        ((rel, file) for rel, file in files.items() if str(file.path) == payload["path"]),
+        (None, None),
+    )
+    if file is None:
+        raise _Refused(
+            "path is not part of the rename plan (it must be the focus or localisation "
+            "file, or a .txt/.gui/.gfx/.mod file under common/, events/, history/, or "
+            "interface/)"
+        )
+    text = file.read()
+    output = file.renamed(module, text, mapping)
+    had_bom = file.path.read_bytes().startswith(codecs.BOM_UTF8)
+    notes = []
+    if had_bom and file.kind == "loc":
+        notes.append("the input has a UTF-8 BOM and the returned txt does not")
+    elif had_bom:
+        notes.append("the returned txt retains the file's UTF-8 BOM character")
+    if file.kind == "loc" and output != text:
+        notes.append(
+            "upstream writes changed localisation back with a UTF-8 BOM; "
+            "write the file back with one"
+        )
+    preview = {
+        "ok": True,
+        "tag": payload["tag"],
+        "path": rel,
+        "root": payload["root_labels"][file.root_index],
+        "kind": file.kind,
+        "changed": output != text,
+        "mapping_count": len(mapping),
+        "text": output,
+    }
+    if had_bom:
+        preview["had_bom"] = True
+    if notes:
+        preview["note"] = "; ".join(notes)
+    return preview
+
+
+def _rename_plan(
+    module: Any, files: dict[str, _RenameFile], mapping: dict[str, str], payload: dict
+) -> dict:
+    """Every file the rename changes, with the number of replacements in each."""
+    counting = _CountingMapping(mapping)
+    changed: list[dict] = []
+    # The focus and localisation files are reported by name, changed or not.
+    named: dict[str, dict] = {}
+    for rel, file in sorted(files.items(), key=lambda item: (item[1].root_index, item[0])):
+        counting.changed = 0
+        text = file.read()
+        has_changed = file.renamed(module, text, counting) != text
+        if file.kind != "script":
+            named[file.kind] = {f"{file.kind}_file": rel, f"{file.kind}_changed": has_changed}
+        if has_changed:
+            root = payload["root_labels"][file.root_index]
+            changed.append({"path": rel, "root": root, "replacements": counting.changed})
+    limit, offset = payload["limit"], payload["offset"]
     page = changed[offset : offset + limit]
     # Already-canonical IDs map to themselves and change nothing; leave them out.
     renames = [(old, new) for old, new in mapping.items() if old != new]
-    result = {
+    return {
         "ok": True,
-        "tag": tag,
-        "focus_file": focus_path.relative_to(roots[focus_owner]).as_posix(),
-        "focus_changed": focus_changed,
+        "tag": payload["tag"],
+        **named["focus"],
         "mapping": dict(renames[offset : offset + limit]),
         "mapping_count": len(mapping),
         "mapping_total": len(renames),
         "mapping_truncated": offset + limit < len(renames),
-        "changed_total": total,
+        "changed_total": len(changed),
         "limit": limit,
         "offset": offset,
-        "total": total,
+        "total": len(changed),
         "returned": len(page),
-        "truncated": offset + limit < total,
+        "truncated": offset + limit < len(changed),
         "files": page,
+        **named.get("loc", {}),
     }
-    if loc_path is not None:
-        assert loc_owner is not None
-        result["loc_file"] = loc_path.relative_to(roots[loc_owner]).as_posix()
-        result["loc_changed"] = loc_changed
-    return result
 
 
 def run(operation: str, mod_root: Path, payload: dict) -> dict:

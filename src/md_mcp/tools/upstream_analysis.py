@@ -339,8 +339,8 @@ def focus_overlap_scenarios_tool(
         return enforce_budget(result)
 
     try:
-        limit = min(100, coerce_int(limit, name="limit", default=50))
-        offset = coerce_int(offset, name="offset", default=0)
+        limit = max(0, min(100, coerce_int(limit, name="limit", default=50)))
+        offset = max(0, coerce_int(offset, name="offset", default=0))
     except ValueError as exc:
         return error_result(str(exc))
     if not isinstance(file, str) or not file.strip():
@@ -376,8 +376,7 @@ def focus_overlap_scenarios_tool(
         "focus_overlap_scenarios",
         {
             "file": str(source_path),
-            "allowed_roots": [str(root) for root in (submod_root, mod_root) if root],
-            "tag": tag.upper(),
+            "tag": tag,
             "completed": completed,
             "date": date,
             "include_positions": include_positions,
@@ -413,8 +412,8 @@ def rename_focus_ids_tool(
         return enforce_budget({"ok": False, "error": message}, heavy_keys=("mapping", "files"))
 
     try:
-        limit = coerce_int(limit, name="limit", default=50)
-        offset = coerce_int(offset, name="offset", default=0)
+        limit = max(0, coerce_int(limit, name="limit", default=50))
+        offset = max(0, coerce_int(offset, name="offset", default=0))
     except ValueError as exc:
         return error(str(exc))
     try:

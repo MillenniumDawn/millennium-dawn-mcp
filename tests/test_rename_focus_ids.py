@@ -678,6 +678,8 @@ def test_subprocess_run_leaves_no_bytecode_in_the_mod(unit_mod: Path) -> None:
 def _shim_payload(mod_root: Path, **overrides: object) -> dict[str, object]:
     payload: dict[str, object] = {
         "focus_file": str(mod_root / FOCUS_REL),
+        "loc_file": None,
+        "path": None,
         "tag": "TST",
         "allowed_roots": [str(mod_root)],
         "root_labels": ["mod"],
@@ -728,121 +730,6 @@ def test_oversized_files_page_reconciles_returned_and_truncated(
     assert len(json.dumps(oversized, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
 
 
-def test_shim_refuses_invalid_scan_roots(tmp_path: Path, inproc_shim: None) -> None:
-    mod_root = make_mod_root(tmp_path / "mod")
-    _plant_script(mod_root, STANDIN_SCRIPT)
-
-    bare = upstream_analysis_shim.run("rename_focus_ids", mod_root, {"tag": "TST"})
-
-    assert bare["ok"] is False
-    assert bare["error"] == "no mod scan roots were provided"
-
-    non_list = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        mod_root,
-        _shim_payload(mod_root, allowed_roots=cast(Any, "mod")),
-    )
-
-    assert non_list["error"] == "no mod scan roots were provided"
-
-    absent = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        mod_root,
-        _shim_payload(mod_root, allowed_roots=[str(tmp_path / "none")]),
-    )
-
-    assert absent["ok"] is False
-    assert "scan root does not exist" in absent["error"]
-
-    not_dir = tmp_path / "plain.txt"
-    not_dir.write_text("x = 1\n", encoding="utf-8")
-    refused = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        mod_root,
-        _shim_payload(mod_root, allowed_roots=[str(not_dir)]),
-    )
-
-    assert refused["ok"] is False
-    assert "scan root is not a directory" in refused["error"]
-
-
-def test_shim_refuses_hostile_paths_tags_and_pagination(
-    unit_mod: Path, tmp_path: Path, inproc_shim: None
-) -> None:
-    outside = tmp_path / "outside.txt"
-    outside.write_text("id = OLD_a\n", encoding="utf-8")
-
-    not_text = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        unit_mod,
-        _shim_payload(unit_mod, focus_file=123),
-    )
-
-    assert not_text["ok"] is False
-    assert not_text["error"] == "focus_file must be a mod file path"
-
-    missing = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        unit_mod,
-        _shim_payload(unit_mod, focus_file=str(unit_mod / "events/absent.txt")),
-    )
-
-    assert missing["ok"] is False
-    assert "focus_file does not resolve to an existing file" in missing["error"]
-
-    outside_file = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        unit_mod,
-        _shim_payload(unit_mod, focus_file=str(outside)),
-    )
-
-    assert outside_file["error"] == "focus_file is outside the mod scan roots"
-
-    loc_outside = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        unit_mod,
-        _shim_payload(unit_mod, loc_file=str(outside)),
-    )
-
-    assert loc_outside["error"] == "loc_file is outside the mod scan roots"
-
-    loc_wrong_suffix = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        unit_mod,
-        _shim_payload(unit_mod, loc_file=str(unit_mod / "events/refs.txt")),
-    )
-
-    assert "must be an existing regular file with one of" in loc_wrong_suffix["error"]
-
-    path_outside = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        unit_mod,
-        _shim_payload(unit_mod, path=str(outside)),
-    )
-
-    assert path_outside["error"] == "path is outside the mod scan roots"
-
-    path_missing = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        unit_mod,
-        _shim_payload(unit_mod, path=str(unit_mod / "events/absent.txt")),
-    )
-
-    assert "path does not resolve to an existing file" in path_missing["error"]
-
-    bad_tag = upstream_analysis_shim.run(
-        "rename_focus_ids", unit_mod, _shim_payload(unit_mod, tag="T!")
-    )
-
-    assert bad_tag["error"] == "tag must be a 2-4 character country tag"
-
-    bad_limit = upstream_analysis_shim.run(
-        "rename_focus_ids", unit_mod, _shim_payload(unit_mod, limit=cast(Any, "abc"))
-    )
-
-    assert "Invalid pagination values" in bad_limit["error"]
-
-
 def test_shim_rejects_invalid_utf8_focus_and_localisation(
     unit_mod: Path, inproc_shim: None
 ) -> None:
@@ -851,7 +738,7 @@ def test_shim_rejects_invalid_utf8_focus_and_localisation(
     broken_focus = upstream_analysis_shim.run("rename_focus_ids", unit_mod, _shim_payload(unit_mod))
 
     assert broken_focus["ok"] is False
-    assert "focus file is not valid UTF-8" in broken_focus["error"]
+    assert "tree.txt is not valid utf-8 text" in broken_focus["error"]
 
     (unit_mod / FOCUS_REL).write_text("focus = {\n\tid = OLD_a\n}\n", encoding="utf-8")
     (unit_mod / LOC_REL).write_bytes(b"\xff\xfe")
@@ -902,27 +789,6 @@ def test_shim_reports_missing_or_incomplete_upstream_helper(
     assert incomplete["error"] == (
         "Upstream focus ID rename API is missing: extract_focus_ids, _replace_ids"
     )
-
-
-def test_shim_plans_without_root_labels_or_pagination(tmp_path: Path, inproc_shim: None) -> None:
-    mod_root = make_mod_root(tmp_path / "mod")
-    _plant_script(mod_root, STANDIN_SCRIPT)
-    focus = mod_root / FOCUS_REL
-    focus.parent.mkdir(parents=True)
-    focus.write_text("focus = {\n\tid = OLD_b\n}\n", encoding="utf-8")
-
-    result = upstream_analysis_shim.run(
-        "rename_focus_ids",
-        mod_root,
-        {"focus_file": str(focus), "tag": "tst", "allowed_roots": [str(mod_root)]},
-    )
-
-    assert result["ok"] is True
-    assert result["tag"] == "TST"
-    assert result["focus_file"] == FOCUS_REL
-    assert result["total"] == result["changed_total"] == 1
-    assert result["returned"] == result["total"]
-    assert result["files"][0]["root"] == "root"
 
 
 # ---------------------------------------------------------------------------

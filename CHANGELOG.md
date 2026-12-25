@@ -14,9 +14,9 @@
 
 ### Changed
 
+- Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.
 - `diff_summary` reads every file on a page with one git process instead of two per file.
   A 200-file page on Millennium Dawn took 5.8 seconds, down from 12.4.
-- Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.
 - `resolve_loc` takes `keys`, a list, and answers them all in one call with their values,
   files and lines, plus the keys it could not find. Large batches page with `offset`.
 - `transform_content` takes `path`, a mod `.txt` file, in place of `content`, so paging a

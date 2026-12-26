@@ -173,10 +173,8 @@ jobs:
           tests/test_process.py tests/test_refs.py tests/test_manifest.py
       - run: uv run --no-sync pytest -q tests/test_find_unreferenced.py -k "windows_index_paths or native_index_paths_work_after_cache_reload or scripted_effect_counts_calls_only or scripted_trigger_uses_its_own_index"
 
-  # The one check the ruleset requires, so changing a job above needs no change
-  # in the repository settings. A job skipped by `if` counts as passed. So does a
-  # cancelled macOS job: GitHub cancels it when no runner is free, and nightly.yml
-  # runs those tests anyway.
+  # Only macOS can skip, and only when lint explicitly ruled it out.
+  # The nightly also runs its tests if GitHub cancels the macOS job.
   result:
     name: CI result
     if: always() && github.event_name == 'pull_request'
@@ -186,8 +184,11 @@ jobs:
     steps:
       - env:
           RESULTS: ${{ toJSON(needs) }}
-        run: >-
-          jq -e 'to_entries | all(.[];
-          .value.result == "success" or .value.result == "skipped"
-          or (.key == "portable-cache-macos" and .value.result == "cancelled"))'
-          <<< "$RESULTS"
+        run: |
+          jq -e '
+            .lint.result == "success" and .test.result == "success" and
+            .["portable-cache"].result == "success" and
+            ([.lint.outputs.macos, .["portable-cache-macos"].result] |
+              . == ["false", "skipped"] or . == ["true", "success"] or
+              . == ["true", "cancelled"])
+          ' <<< "$RESULTS"

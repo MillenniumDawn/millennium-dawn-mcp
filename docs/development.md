@@ -279,19 +279,22 @@ Two workflows under `.github/workflows/`:
 
 ### Required PR checks
 
-[Required PR checks](../.github/rulesets/required-ci.json) is an importable
-GitHub branch ruleset. In **Settings > Rules > Rulesets**, import the JSON as
-an additional ruleset. Keep the existing review and push rules. Committing the
-file does not apply it to GitHub.
+[Required PR checks](../.github/rulesets/required-ci.json) describes the GitHub
+ruleset. Committing the file does not change GitHub settings. When switching
+from individual checks, land outstanding PRs that lack `CI result` first. Verify
+`CI result` passed on the migration PR. In **Settings > Rules > Rulesets**, edit
+**Required PR checks** to replace the old checks with `CI result` from GitHub
+Actions. Adding a second ruleset would still require the old checks. Leave the
+review and push rules in place.
 
-The ruleset requires one check, `CI result`, which fails when any other PR job
-failed. Jobs can be added, renamed or merged without a settings change, as long
-as they are in its `needs` list. The Ubuntu 26.04 trial and nightly integration
-are not merge gates.
+`CI result` requires successful lint, Python tests and Windows cache checks.
+Update both its `needs` list and its verdict when changing jobs. The Ubuntu
+26.04 trial and nightly integration are not merge gates.
 
-`portable-cache (macos-latest)` runs only when a PR touches the code or tests it
-covers. GitHub cancels it when no macOS runner is free. `CI result` accepts that,
-because the nightly run covers the same tests on main.
+`portable-cache (macos-latest)` may skip only when lint reports that the PR is
+out of scope. In scope, a failed job blocks merging but a cancelled job does
+not. GitHub sometimes cancels a job when no runner is free. The verdict cannot
+distinguish cancellation reasons. Nightly runs the same tests on main.
 
 ### Parser comparison
 

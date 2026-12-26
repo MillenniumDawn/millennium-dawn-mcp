@@ -1,3 +1,5 @@
+"""Script and localisation generators. They return text and never write files."""
+
 from .decision import generate_decision
 from .event import generate_event
 from .focus import generate_focus

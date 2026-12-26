@@ -40,6 +40,8 @@ def _decision_file(path: Path) -> bool:
 
 
 class DecisionIndex(ParsedTxtIndex):
+    """Decisions by id, with their category and a summary of cost, timer and conditions."""
+
     cache_version = 5
     file_predicate = staticmethod(_decision_file)
     cache_name = "decision"
@@ -54,6 +56,8 @@ def _category_fields(node: Node, text: str) -> dict:
 
 
 class DecisionCategoryIndex(ParsedTxtIndex):
+    """Category definitions, which live in their own `categories` folder."""
+
     cache_name = "decision_category"
     subdir = "common/decisions/categories"
     parser_fn = staticmethod(

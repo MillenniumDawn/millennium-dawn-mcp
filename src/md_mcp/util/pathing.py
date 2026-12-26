@@ -16,7 +16,7 @@ from typing import Collection
 
 
 class ModRootNotFound(RuntimeError):
-    pass
+    """No usable `Millennium-Dawn` checkout was configured or found."""
 
 
 class PathAccessError(ValueError):

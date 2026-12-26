@@ -144,6 +144,8 @@ _FINDER_API = {
 
 @dataclass
 class Analysis:
+    """Reference counts and samples for every name one file defines."""
+
     file: str
     names: list[str]
     counts: dict[str, int]

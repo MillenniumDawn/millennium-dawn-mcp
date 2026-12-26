@@ -14,6 +14,8 @@ from .definitions import (
 
 
 class OnActionIndex(ParsedTxtIndex):
+    """On-actions by name. Several files may add to the same one."""
+
     cache_version = 2
     cache_name = "on_action"
     subdir = "common/on_actions"
@@ -25,6 +27,8 @@ class OnActionIndex(ParsedTxtIndex):
 
 
 class TechnologyIndex(ParsedTxtIndex):
+    """Technologies by id."""
+
     cache_version = 2
     cache_name = "technology"
     subdir = "common/technologies"
@@ -34,6 +38,8 @@ class TechnologyIndex(ParsedTxtIndex):
 
 
 class DynamicModifierIndex(ParsedTxtIndex):
+    """Dynamic modifiers by name."""
+
     cache_version = 2
     cache_name = "dynamic_modifier"
     subdir = "common/dynamic_modifiers"
@@ -43,6 +49,8 @@ class DynamicModifierIndex(ParsedTxtIndex):
 
 
 class ModifierDefinitionIndex(ParsedTxtIndex):
+    """Custom modifiers the mod declares, by name."""
+
     cache_version = 2
     cache_name = "modifier_definition"
     subdir = "common/modifier_definitions"
@@ -52,6 +60,8 @@ class ModifierDefinitionIndex(ParsedTxtIndex):
 
 
 class CountryHistoryIndex(ParsedTxtIndex):
+    """Country history files, by the tag their filename starts with."""
+
     cache_version = 3
     cache_name = "country_history"
     subdir = "history/countries"
@@ -61,6 +71,8 @@ class CountryHistoryIndex(ParsedTxtIndex):
 
 
 class UnitHistoryIndex(ParsedTxtIndex):
+    """Orders of battle by file stem, and division templates by `<file stem>:<name>`."""
+
     cache_version = 3
     cache_name = "unit_history"
     subdir = "history/units"

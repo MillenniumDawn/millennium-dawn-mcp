@@ -251,6 +251,7 @@ def resolve_decision_tool(decision_id: str, decision_index: DecisionIndex) -> di
 
 
 def resolve_decision_category_tool(category_id: str, index: DecisionCategoryIndex) -> dict:
+    """Return a decision category's location, gates and icon."""
     return _resolve_parsed(category_id, index, "Decision category")
 
 
@@ -281,6 +282,10 @@ def _paged_details(result: dict, lists: dict[str, list], limit: int, offset: int
 
 
 def resolve_mio_tool(mio_id: str, index: MioIndex, limit: int = 50, offset: int = 0) -> dict:
+    """Resolve an MIO through its `include` chain, with paged inherited traits.
+
+    A missing parent or an include cycle returns `ok: false` naming the target.
+    """
     record = index.resolve(mio_id)
     if record is None:
         return enforce_budget(_miss(index, {"ok": False, "id": mio_id, "error": "MIO not found"}))
@@ -334,6 +339,7 @@ def resolve_mio_tool(mio_id: str, index: MioIndex, limit: int = 50, offset: int 
 
 
 def resolve_ai_strategy_tool(strategy_id: str, index: AiStrategyIndex) -> dict:
+    """Locate an AI strategy and the game rule that controls its country's AI behavior."""
     record = index.resolve(strategy_id)
     if record is None:
         return enforce_budget(
@@ -375,6 +381,7 @@ def resolve_scripted_gui_tool(
     limit: int = 50,
     offset: int = 0,
 ) -> dict:
+    """Return a scripted GUI's context, window, and paged bindings and scripted calls."""
     record = index.resolve(gui_id)
     if record is None:
         return enforce_budget(

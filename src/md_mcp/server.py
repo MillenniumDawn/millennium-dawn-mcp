@@ -148,6 +148,7 @@ class MdMcpServer(MCPServer):
     """
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        """Run a tool, or raise ToolError naming the arguments it does not take."""
         tool = next((tool for tool in await self.list_tools() if tool.name == name), None)
         if tool is not None:
             known = tool.input_schema.get("properties", {})
@@ -596,7 +597,7 @@ def build_server(settings: Settings):
             offset=offset,
         )
 
-    # ---------- generators (M3) — return file content as strings ----------
+    # ---------- generators: return file content as strings ----------
 
     mcp.tool(
         name="generate_focus",
@@ -647,7 +648,7 @@ def build_server(settings: Settings):
         description="Apply an upstream content transform in memory to content= or a mod .txt path=; returns {txt, changed, summary}. Transforms: apply_ai_path_weights (mapping, tag), logging_tool (action, content_type). Long txt pages: offset=0, then txt_next_offset. Never writes files.",
     )(_bind_tool(transform_tool, settings.mod_root, settings.submod_root))
 
-    # ---------- M3 analysis ----------
+    # ---------- upstream analysis, diffs and audits ----------
 
     @mcp.tool(name="tick_audit")
     async def _tick_audit(
@@ -1156,6 +1157,7 @@ def build_server(settings: Settings):
 
 
 def main() -> None:  # pragma: no cover — entry point
+    """The `md-mcp` command: `serve`, `doctor` or `build-index`."""
     parser = argparse.ArgumentParser(prog="md-mcp", description="MCP server for Millennium Dawn")
     sub = parser.add_subparsers(dest="cmd", required=True)
 

@@ -34,6 +34,8 @@ def _parse_event_file(
 
 
 class EventIndex(ParsedTxtIndex):
+    """Events by id, with their kind, namespace and the namespaces their file declares."""
+
     # v3: parser acceptance widened (+ numbers, acute symbols, anonymous blocks,
     # vanilla EOF recovery); cached parse errors rebuild.
     cache_version = 4

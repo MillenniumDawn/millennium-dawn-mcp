@@ -1,3 +1,5 @@
+"""`validation_timing_summary`: summarize GitHub Actions timing exports supplied as text."""
+
 from __future__ import annotations
 
 import json

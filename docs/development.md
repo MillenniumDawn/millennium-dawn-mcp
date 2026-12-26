@@ -86,7 +86,7 @@ from surviving into later tests that fork processes.
 
 ## Repo conventions
 
-- **No `Co-Authored-By` lines** in commits (per workspace `CLAUDE.md`).
+- **No `Co-Authored-By` lines** in commits (per workspace `AGENTS.md`).
 - **Imperative subject** for commit messages; body explains *why*.
 - **No `--no-verify`** unless explicitly required. Diagnose hook failures
   rather than skipping.
@@ -370,7 +370,7 @@ See [Debugging stale data](./indexes.md#debugging-stale-data).
 ## Useful reading order for newcomers
 
 1. [`README.md`](../README.md) — what the project is.
-2. [`CLAUDE.md`](../CLAUDE.md) — invariants and how to add stuff.
+2. [`AGENTS.md`](../AGENTS.md) — invariants and how to add stuff.
 3. [`docs/architecture.md`](./architecture.md) — the layering.
 4. [`docs/output-budgets.md`](./output-budgets.md) — the most-violated invariant.
 5. [`docs/tools.md`](./tools.md) — what we expose.

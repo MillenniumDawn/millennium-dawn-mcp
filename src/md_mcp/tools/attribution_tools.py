@@ -1,3 +1,5 @@
+"""`check_attribution_labels`: report explicit AI attribution labels in supplied text."""
+
 from __future__ import annotations
 
 import json

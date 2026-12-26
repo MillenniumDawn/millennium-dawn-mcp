@@ -63,6 +63,7 @@ def _fake_api(monkeypatch, root: Path):
     module.Scenario = _Scenario
     module.parse_date = lambda text: tuple(int(part) for part in text.split("."))
     module.parse_region = lambda text: tuple(int(part) for part in text.split(","))
+    module.read_script = lambda path: Path(path).read_text(encoding="utf-8-sig")
 
     def iter_focus_blocks(text):
         return [
@@ -167,22 +168,28 @@ def _fake_api(monkeypatch, root: Path):
     module.build_report = build_report
 
     def load_module(path: Path, name: str):
-        if name == "shared_utils":
-            utility = types.ModuleType("shared_utils")
-            cast(Any, utility).strip_comments = lambda text: text
-            cast(Any, utility).blank_quoted_strings = lambda text: text
-            monkeypatch.setitem(sys.modules, "shared_utils", utility)
-            return utility
-        if name == "_md_mcp_upstream_focus_overlap_report":
-            utility = types.ModuleType("shared_utils")
-            cast(Any, utility).strip_comments = lambda text: text
-            cast(Any, utility).blank_quoted_strings = lambda text: text
-            monkeypatch.setitem(sys.modules, "shared_utils", utility)
-            return module
-        raise AssertionError(name)
+        assert (path, name) == (helper_path, "_md_mcp_upstream_focus_overlap_report")
+        return module
 
     monkeypatch.setattr(upstream_analysis_shim, "_load_module", load_module)
     return module
+
+
+def _overlap(root: Path, source: Path, **arguments: Any) -> dict:
+    """Run the shim the way the tool does: every argument present and already checked."""
+    payload = {
+        "file": str(source),
+        "tag": "TST",
+        "completed": [],
+        "date": None,
+        "include_positions": False,
+        "region": None,
+        "adjacent": False,
+        "limit": 50,
+        "offset": 0,
+        **arguments,
+    }
+    return upstream_analysis_shim.run("focus_overlap_scenarios", root, payload)
 
 
 def test_shim_evaluates_explicit_scenario_and_reports_uncertainty(monkeypatch, tmp_path):
@@ -203,18 +210,14 @@ def test_shim_evaluates_explicit_scenario_and_reports_uncertainty(monkeypatch, t
     )
     _fake_api(monkeypatch, root)
 
-    result = upstream_analysis_shim._focus_overlap_scenarios(
+    result = _overlap(
         root,
-        {
-            "file": str(focus_file),
-            "allowed_roots": [str(root)],
-            "tag": "TST",
-            "completed": ["A"],
-            "date": "2006.1.1",
-            "include_positions": True,
-            "limit": 1,
-            "offset": 1,
-        },
+        focus_file,
+        completed=["A"],
+        date="2006.1.1",
+        include_positions=True,
+        limit=1,
+        offset=1,
     )
 
     assert result["ok"] is True, result
@@ -231,7 +234,7 @@ def test_shim_evaluates_explicit_scenario_and_reports_uncertainty(monkeypatch, t
     assert result["diagnostics_truncated"] is True
 
 
-def test_shim_region_adjacent_filters_and_legacy_default_compatibility(monkeypatch, tmp_path):
+def test_shim_region_and_adjacent_filters(monkeypatch, tmp_path):
     root = tmp_path / "mod"
     focus_file = root / "focus.txt"
     root.mkdir()
@@ -247,23 +250,16 @@ def test_shim_region_adjacent_filters_and_legacy_default_compatibility(monkeypat
         encoding="utf-8",
     )
     module = _fake_api(monkeypatch, root)
-    base = {
-        "file": str(focus_file),
-        "allowed_roots": [str(root)],
-        "tag": "TST",
-        "completed": ["A"],
-    }
 
-    default = upstream_analysis_shim._focus_overlap_scenarios(
-        root, dict(base, include_positions=True)
-    )
+    def overlap(**arguments: Any) -> dict:
+        return _overlap(root, focus_file, completed=["A"], **arguments)
+
+    default = overlap(include_positions=True)
     assert default["ok"] is True
     assert default["positions_total"] == default["visible_total"] == 6
     assert "adjacent_pairs" not in default
 
-    region_only = upstream_analysis_shim._focus_overlap_scenarios(
-        root, dict(base, region="0,0,-1,1", include_positions=True)
-    )
+    region_only = overlap(region="0,0,-1,1", include_positions=True)
     assert region_only["ok"] is True
     assert region_only["positions_total"] == region_only["positions_returned"] == 4
     assert {item["id"] for item in region_only["positions"]} == {
@@ -274,17 +270,13 @@ def test_shim_region_adjacent_filters_and_legacy_default_compatibility(monkeypat
     }
     assert "adjacent_pairs" not in region_only
 
-    adjacent_only = upstream_analysis_shim._focus_overlap_scenarios(
-        root, dict(base, adjacent=True, limit=1, offset=0)
-    )
+    adjacent_only = overlap(adjacent=True, limit=1, offset=0)
     assert adjacent_only["ok"] is True
     assert adjacent_only["adjacent_pairs_total"] == 1
     assert adjacent_only["adjacent_pairs_returned"] == 1
     assert adjacent_only["adjacent_pairs_truncated"] is False
 
-    combined = upstream_analysis_shim._focus_overlap_scenarios(
-        root, dict(base, region="0,2,-1,1", adjacent=True, include_positions=True)
-    )
+    combined = overlap(region="0,2,-1,1", adjacent=True, include_positions=True)
     assert combined["ok"] is True
     assert combined["positions_total"] == 5
     assert combined["adjacent_pairs_total"] == 1
@@ -300,29 +292,22 @@ def test_shim_region_adjacent_filters_and_legacy_default_compatibility(monkeypat
         return report
 
     module.build_report = many_adjacent
-    paged = upstream_analysis_shim._focus_overlap_scenarios(
-        root, dict(base, adjacent=True, limit=1, offset=1)
-    )
+    paged = overlap(adjacent=True, limit=1, offset=1)
     assert paged["adjacent_pairs_total"] == 3
     assert paged["adjacent_pairs_returned"] == 1
     assert paged["adjacent_pairs_truncated"] is True
     assert paged["adjacent_pairs"] == [{"index": 1}]
 
-    inverted = upstream_analysis_shim._focus_overlap_scenarios(
-        root, dict(base, region="1,0,1,0", include_positions=True)
-    )
+    inverted = overlap(region="1,0,1,0", include_positions=True)
     assert inverted["ok"] is True
     assert inverted["positions_total"] == 0
     assert inverted["positions"] == []
 
     del module.parse_region
-    legacy_default = upstream_analysis_shim._focus_overlap_scenarios(root, base)
-    assert legacy_default["ok"] is True
-    unsupported_region = upstream_analysis_shim._focus_overlap_scenarios(
-        root, dict(base, region="0,1,0,1")
-    )
-    assert unsupported_region["ok"] is False
-    assert unsupported_region["unsupported"] is True
+    assert overlap(include_positions=True) == default
+    unsupported = overlap(region="0,1,0,1")
+    assert unsupported["ok"] is False and unsupported["unsupported"] is True
+    assert unsupported["error"] == "Upstream focus overlap API is missing: parse_region"
 
 
 def test_shim_gives_the_file_tree_to_helpers_that_read_it(monkeypatch, tmp_path):
@@ -344,126 +329,18 @@ def test_shim_gives_the_file_tree_to_helpers_that_read_it(monkeypatch, tmp_path)
 
     module.resolve_positions = recording_resolve_positions
 
-    result = upstream_analysis_shim._focus_overlap_scenarios(
-        root,
-        {
-            "file": str(focus_file),
-            "allowed_roots": [str(root)],
-            "tag": "TST",
-            "completed": [],
-            "include_positions": False,
-        },
-    )
+    result = _overlap(root, focus_file)
 
     assert result["ok"] is True, result
     assert trees == ["test_focus"]
 
 
-def test_shim_refuses_invalid_scope_and_bad_pagination_before_parser(monkeypatch, tmp_path):
-    root = tmp_path / "mod"
-    root.mkdir()
-    outside = tmp_path / "outside.txt"
-    outside.write_text("fixture", encoding="utf-8")
-    monkeypatch.setattr(
-        upstream_analysis_shim,
-        "_load_module",
-        lambda *args, **kwargs: pytest.fail("upstream parser was loaded"),
-    )
-    base_payload = {
-        "file": str(outside),
-        "allowed_roots": [str(root)],
-        "tag": "TST",
-        "completed": [],
-        "include_positions": False,
-    }
-    outside_result = upstream_analysis_shim._focus_overlap_scenarios(root, base_payload)
-    assert outside_result["ok"] is False
-
-    inside = root / "focus.txt"
-    inside.write_text("fixture", encoding="utf-8")
-    (root / "tools/analysis").mkdir(parents=True)
-    (root / "tools/analysis/focus_overlap_report.py").write_text("stub", encoding="utf-8")
-    bad_pagination = dict(base_payload, file=str(inside), limit="bad")
-    result = upstream_analysis_shim._focus_overlap_scenarios(root, bad_pagination)
-    assert result["ok"] is False
-    assert "pagination" in result["error"]
-
-
 @pytest.mark.parametrize(
-    ("case", "message"),
-    [
-        ("relative", "absolute path"),
-        ("roots", "allowed roots"),
-        ("missing", "does not exist"),
-        ("directory", "regular .txt"),
-        ("extension", "regular .txt"),
-        ("oversized", "2 MB"),
-        ("tag", "country tag"),
-        ("completed", "list of focus ids"),
-        ("positions", "boolean"),
-        ("adjacent", "boolean"),
-        ("region_type", "region must be"),
-        ("region_shape", "expected x0,x1,y0,y1"),
-        ("region_integer", "invalid literal for int()"),
-        ("pagination", "pagination"),
-        ("helper", "no focus overlap analysis helper"),
-    ],
+    "value",
+    ["../outside.txt", "common/national_focus", "common/national_focus/absent.txt", "notes.yml"],
 )
-def test_shim_refuses_invalid_payload_before_loading_upstream(monkeypatch, tmp_path, case, message):
-    root = tmp_path / "mod"
-    root.mkdir()
-    source = root / "focus.txt"
-    source.write_text("placeholder", encoding="utf-8")
-    payload: dict[str, Any] = {
-        "file": str(source),
-        "allowed_roots": [str(root)],
-        "tag": "TST",
-        "completed": [],
-        "include_positions": False,
-    }
-    if case == "relative":
-        payload["file"] = "focus.txt"
-    elif case == "roots":
-        payload["allowed_roots"] = str(root)
-    elif case == "missing":
-        payload["file"] = str(root / "missing.txt")
-    elif case == "directory":
-        payload["file"] = str(root)
-    elif case == "extension":
-        payload["file"] = str(root / "notes.yml")
-        Path(payload["file"]).write_text("placeholder", encoding="utf-8")
-    elif case == "oversized":
-        source.write_bytes(b"x" * (2_000_001))
-    elif case == "tag":
-        payload["tag"] = "TOO-LONG"
-    elif case == "completed":
-        payload["completed"] = [1]
-    elif case == "positions":
-        payload["include_positions"] = "false"
-    elif case == "adjacent":
-        payload["adjacent"] = "true"
-    elif case == "region_type":
-        payload["region"] = [0, 1, 0, 1]
-    elif case == "region_shape":
-        payload["region"] = "0,1,0"
-    elif case == "region_integer":
-        payload["region"] = "x,1,0,1"
-    elif case == "pagination":
-        payload["limit"] = "not-an-int"
-    elif case == "helper":
-        (root / "tools/analysis").mkdir(parents=True)
-    monkeypatch.setattr(
-        upstream_analysis_shim,
-        "_load_module",
-        lambda *args, **kwargs: pytest.fail("invalid payload must be refused before import"),
-    )
-    result = upstream_analysis_shim._focus_overlap_scenarios(root, payload)
-    assert result["ok"] is False
-    assert message in result["error"]
-
-
-@pytest.mark.parametrize("value", ["../outside.txt", "common/national_focus", "wrong.yml"])
 def test_wrapper_refuses_non_focus_paths_without_scanning(monkeypatch, fake_mod_root, value):
+    (fake_mod_root / "notes.yml").write_text("placeholder", encoding="utf-8")
     monkeypatch.setattr(
         upstream_analysis, "_run_shim", lambda *args, **kwargs: pytest.fail("shim called")
     )
@@ -570,19 +447,33 @@ def test_wrapper_validates_scenario_and_forwards_explicit_scope(monkeypatch, fak
 
 
 @pytest.mark.parametrize(
-    ("date", "message"),
+    ("argument", "value", "message"),
     [
-        ("2006.13.1", "date must be a valid calendar date in YYYY.M.D form"),
-        ("June 1936", "date must be a YYYY.M.D string"),
+        ("tag", "TOO-LONG", "tag must be a 2-4 character country tag"),
+        ("completed", [1], "completed must be a list"),
+        ("date", "2006.13.1", "date must be a valid calendar date in YYYY.M.D form"),
+        ("date", "2001.2.29", "date must be a valid calendar date in YYYY.M.D form"),
+        ("date", "", "date must be a YYYY.M.D string"),
+        ("date", "June 1936", "date must be a YYYY.M.D string"),
+        ("include_positions", "false", "include_positions must be a boolean"),
+        ("adjacent", "true", "adjacent must be a boolean"),
+        ("region", [0, 1, 0, 1], "region must be an x0,x1,y0,y1 string"),
+        ("region", "0,1,0", "expected x0,x1,y0,y1"),
+        ("region", "x,1,0,1", "invalid literal for int()"),
+        ("limit", "bad", "limit must be an integer"),
+        ("offset", "bad", "offset must be an integer"),
     ],
 )
-def test_wrapper_rejects_bad_dates_before_the_shim(monkeypatch, fake_mod_root, date, message):
+def test_wrapper_refuses_bad_arguments_before_the_shim(
+    monkeypatch, fake_mod_root, argument, value, message
+):
     monkeypatch.setattr(
         upstream_analysis, "_run_shim", lambda *args, **kwargs: pytest.fail("shim called")
     )
 
+    arguments = {"tag": "TST", argument: value}
     result = upstream_analysis.focus_overlap_scenarios_tool(
-        fake_mod_root, "common/national_focus/test.txt", "TST", date=date
+        fake_mod_root, "common/national_focus/test.txt", **arguments
     )
 
     assert result["ok"] is False
@@ -619,7 +510,6 @@ def test_wrapper_accepts_only_explicit_file_from_configured_submod(
 
     assert result["ok"] is True
     assert calls[0]["file"] == str(focus_file.resolve())
-    assert calls[0]["allowed_roots"] == [str(submod), str(fake_mod_root)]
 
 
 @pytest.mark.parametrize(
@@ -638,18 +528,28 @@ def test_shim_rejects_unbalanced_paradox_before_permissive_focus_parser(
     source.write_text(malformed, encoding="utf-8")
     module = _fake_api(monkeypatch, root)
     cast(Any, module).parse_focus_file = lambda text: pytest.fail("permissive parser must not run")
-    result = upstream_analysis_shim._focus_overlap_scenarios(
-        root,
-        {
-            "file": str(source),
-            "allowed_roots": [str(root)],
-            "tag": "TST",
-            "completed": [],
-            "include_positions": False,
-        },
-    )
+    result = _overlap(root, source)
     assert result["ok"] is False
     assert "malformed Paradox script" in result["error"]
+
+
+@pytest.mark.parametrize(
+    ("focus_id", "message"),
+    [
+        ('"A"', "Quoted focus ids are not supported"),
+        ("UNKNOWN", "parsed 0 of 1 ids, missing=['UNKNOWN'], unexpected=[]"),
+        ("7", "parsed 0 of 1 ids, missing=['7'], unexpected=[]"),
+    ],
+)
+def test_shim_refuses_focus_ids_upstream_does_not_read(monkeypatch, tmp_path, focus_id, message):
+    root = tmp_path / "mod"
+    root.mkdir()
+    source = root / "focus.txt"
+    source.write_text(f"shared_focus = {{ id = {focus_id} x = 0 y = 0 }}", encoding="utf-8")
+    _fake_api(monkeypatch, root)
+    result = _overlap(root, source)
+    assert result["ok"] is False
+    assert message in result["error"]
 
 
 def test_wrapper_budget_drop_marks_page_shortened(monkeypatch, fake_mod_root):
@@ -741,98 +641,24 @@ def test_wrapper_rechecks_budget_after_truncation_metadata(monkeypatch, fake_mod
 
 def test_shim_returns_structured_unsupported_and_strict_read_errors(monkeypatch, tmp_path):
     root = tmp_path / "mod"
-    tool_dir = root / "tools/analysis"
-    tool_dir.mkdir(parents=True)
-    helper = tool_dir / "focus_overlap_report.py"
-    helper.write_text("stub", encoding="utf-8")
+    root.mkdir()
     source = root / "focus.txt"
     source.write_bytes(b"\xff")
-    payload = {
-        "file": str(source),
-        "allowed_roots": [str(root)],
-        "tag": "TST",
-        "completed": [],
-        "include_positions": False,
-    }
-    monkeypatch.setattr(
-        upstream_analysis_shim,
-        "_load_module",
-        lambda path, name: (
-            types.SimpleNamespace() if name.endswith("focus_overlap_report") else None
-        ),
-    )
-    missing = upstream_analysis_shim._focus_overlap_scenarios(root, payload)
-    assert missing["ok"] is False and missing["unsupported"] is True
 
-    _fake_api(monkeypatch, root)
-    unreadable = upstream_analysis_shim._focus_overlap_scenarios(root, payload)
+    absent = _overlap(root, source)
+    assert absent["unsupported"] is True
+    assert "no focus overlap helper" in absent["error"]
+
+    module = _fake_api(monkeypatch, root)
+    unreadable = _overlap(root, source)
     assert unreadable["ok"] is False
+    assert unreadable["file"] == str(source)
     assert "Focus analysis failed" in unreadable["error"]
 
-
-def test_shim_rejects_invalid_explicit_date(monkeypatch, tmp_path):
-    root = tmp_path / "mod"
-    source = root / "focus.txt"
-    source.parent.mkdir(parents=True)
-    source.write_text("focus_tree = { focus = { id = A x = 0 y = 0 } }", encoding="utf-8")
-    _fake_api(monkeypatch, root)
-    result = upstream_analysis_shim._focus_overlap_scenarios(
-        root,
-        {
-            "file": str(source),
-            "allowed_roots": [str(root)],
-            "tag": "TST",
-            "completed": [],
-            "date": "",
-            "include_positions": False,
-        },
-    )
-    assert result["ok"] is False
-    assert "Focus analysis failed" in result["error"]
-
-
-@pytest.mark.parametrize("value", ["2006.13.1", "2006.2.30", "0000.1.1", "2001.2.29"])
-def test_shim_rejects_impossible_calendar_dates(monkeypatch, tmp_path, value):
-    root = tmp_path / "mod"
-    source = root / "focus.txt"
-    source.parent.mkdir(parents=True)
-    source.write_text("focus = { id = A x = 0 y = 0 }", encoding="utf-8")
-    _fake_api(monkeypatch, root)
-    result = upstream_analysis_shim._focus_overlap_scenarios(
-        root,
-        {
-            "file": str(source),
-            "allowed_roots": [str(root)],
-            "tag": "TST",
-            "completed": [],
-            "date": value,
-            "include_positions": False,
-        },
-    )
-    assert result["ok"] is False
-    assert "valid calendar date" in result["error"]
-
-
-@pytest.mark.parametrize("value", ["2004.2.29", "2001.2.28"])
-def test_shim_accepts_leap_and_nonleap_calendar_edges(monkeypatch, tmp_path, value):
-    root = tmp_path / "mod"
-    source = root / "focus.txt"
-    source.parent.mkdir(parents=True)
-    source.write_text("focus_tree = { focus = { id = A x = 0 y = 0 } }", encoding="utf-8")
-    _fake_api(monkeypatch, root)
-    result = upstream_analysis_shim._focus_overlap_scenarios(
-        root,
-        {
-            "file": str(source),
-            "allowed_roots": [str(root)],
-            "tag": "TST",
-            "completed": [],
-            "date": value,
-            "include_positions": False,
-        },
-    )
-    assert result["ok"] is True
-    assert result["scenario"]["date"] == value
+    del module.build_report
+    incomplete = _overlap(root, source)
+    assert incomplete["ok"] is False and incomplete["unsupported"] is True
+    assert incomplete["error"] == "Upstream focus overlap API is missing: build_report"
 
 
 @pytest.mark.integration

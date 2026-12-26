@@ -85,7 +85,7 @@ def extract_focus_records(root: Node, source: str | None = None) -> list[dict]:
     starts = _starts(source)
     records: list[dict] = []
 
-    for node, kind in _iter_focus_definitions(root):
+    for node, kind in iter_focus_definitions(root):
         rec = _focus_record(node, kind, starts)
         if rec:
             records.append(rec)
@@ -93,7 +93,7 @@ def extract_focus_records(root: Node, source: str | None = None) -> list[dict]:
     return records
 
 
-def _iter_focus_definitions(root: Node) -> Iterator[tuple[Node, str]]:
+def iter_focus_definitions(root: Node) -> Iterator[tuple[Node, str]]:
     """Yield `(node, kind)` for every node satisfying the focus hierarchy.
 
     `focus` blocks inside a top-level `focus_tree` have kind `focus_tree`;
@@ -114,7 +114,7 @@ def find_focus_nodes(root: Node, focus_id: str) -> list[Node]:
     Mirrors `extract_focus_records`'s walk so resource handlers can locate the
     same nodes the index was built from, instead of matching on name alone.
     """
-    return [node for node, _kind in _iter_focus_definitions(root) if _get_id(node) == focus_id]
+    return [node for node, _kind in iter_focus_definitions(root) if _get_id(node) == focus_id]
 
 
 def _focus_record(node: Node, kind: str, starts: list[int] | None) -> dict | None:

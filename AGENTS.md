@@ -156,8 +156,8 @@ defaults to `isolated` mode (runs each validator in a child via `_shim.py`) and
 route validators through the in-process path from inside `mcp.run()`.
 
 Server code under `src/` runs git only through `run_git` in
-[`util/git.py`](./src/md_mcp/util/git.py). It closes stdin, so git can never
-read the JSON-RPC stream, and it requires a timeout. Catch `GitError` and shape
+[`util/git.py`](./src/md_mcp/util/git.py). It never lets git inherit the
+JSON-RPC stream as stdin and requires a timeout. Catch `GitError` and shape
 the response at the call site. Test helpers that build fixture repos call git
 directly.
 
@@ -262,9 +262,9 @@ not in the hook. Run `pytest -q` yourself; it isn't a hook either.
 2. The parser is a **direct port** of `hoiparser.ts`. When the AST disagrees
    with vanilla content, read the TS source
    (`MD-VSCode-Utility-Tool/src/hoiformat/hoiparser.ts`) and confirm the
-   behaviour there before changing the Python side. The string token is the
-   one deliberate parsing difference, and `Node` stores fewer tokens; see
-   [`docs/parser.md`](./docs/parser.md).
+   behaviour there before changing the Python side. Check the
+   [deliberate parsing differences](./docs/parser.md#deliberate-divergences-from-hoiparserts)
+   before treating a mismatch as a bug.
 3. The index cache is **stat-based**, not content-based. If an index seems
    stale, blow away `<mod_root>/.md-mcp-cache/` and rerun
    `md-mcp build-index`.

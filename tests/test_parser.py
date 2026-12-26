@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import gc
 import re
+import threading
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
@@ -15,6 +19,16 @@ from md_mcp.util.encoding import read_text
 from md_mcp.util.line_numbers import line_and_column, line_starts, pos_to_line
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.mark.parametrize(
+    ("value", "field"), [(Token("foo", 0, 3, "symbol"), "value"), (SymbolNode("foo"), "name")]
+)
+def test_tokens_and_symbols_remain_frozen_and_hashable(value, field):
+    keys = {value}
+    with pytest.raises(FrozenInstanceError):
+        setattr(value, field, "other")
+    assert value in keys
 
 
 def test_empty_input():
@@ -614,3 +628,45 @@ def test_digit_leading_symbols_keep_numeric_precedence():
         ("number", "0xff"),
         ("symbol", "_name"),
     ]
+
+
+@pytest.fixture
+def _gc_enabled():
+    """Start from an enabled collector and leave it as it was."""
+    was_enabled = gc.isenabled()
+    gc.enable()
+    yield
+    (gc.enable if was_enabled else gc.disable)()
+
+
+@pytest.mark.parametrize("text", ["a = { b = 1 }", "a = { b ="])
+def test_parse_restores_the_garbage_collector(_gc_enabled, text):
+    with contextlib.suppress(ParseError):
+        parse_string(text)
+    assert gc.isenabled()
+
+    gc.disable()
+    parse_string("a = 1")
+    assert not gc.isenabled(), "a caller that turned collection off must keep it off"
+
+
+def test_overlapping_parses_keep_collection_paused_until_the_last_one(_gc_enabled):
+    from md_mcp.paradox.parser import _gc_paused
+
+    first_entered, first_may_leave = threading.Event(), threading.Event()
+
+    def hold():
+        with _gc_paused():
+            first_entered.set()
+            first_may_leave.wait(timeout=10)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    assert first_entered.wait(timeout=10)
+    parse_string("a = 1")
+    paused_after_second = not gc.isenabled()
+    first_may_leave.set()
+    thread.join(timeout=10)
+
+    assert paused_after_second
+    assert gc.isenabled()

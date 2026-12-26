@@ -14,6 +14,7 @@
 
 ### Changed
 
+- Parsed trees use slots to reduce memory use. Tokens and symbols remain immutable and hashable.
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.
 - `diff_summary` reads every file on a page with one git process instead of two per file.
   A 200-file page on Millennium Dawn took 5.8 seconds, down from 12.4.

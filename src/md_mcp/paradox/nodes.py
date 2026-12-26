@@ -18,7 +18,7 @@ from typing import Optional, Union
 from ..util.line_numbers import pos_to_line
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Token:
     value: str
     start: int
@@ -26,7 +26,7 @@ class Token:
     type: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SymbolNode:
     name: str
 
@@ -34,7 +34,7 @@ class SymbolNode:
 NodeValue = Union[None, str, int, float, SymbolNode, list]
 
 
-@dataclass
+@dataclass(slots=True)
 class Node:
     """A parsed `name = value` pair or block element.
 

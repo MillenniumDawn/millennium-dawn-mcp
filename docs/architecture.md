@@ -109,7 +109,7 @@ See [`indexes.md`](./indexes.md) for the full design.
 re-read the same large file within one agent turn (`resolve_focus`,
 `find_focuses` deep filters, `focus_graph`, `focus_layout`, `check_refs(tag=)`
 via `analysis/scope.py`, and every `md://` resource that locates a block) parse
-it once. `05_usa.txt` is 1.5 MB and costs ~700-850 ms to parse; a repeat read is
+it once. `05_usa.txt` is 1.5 MB and takes a few hundred ms to parse; a repeat read is
 a dict lookup.
 
 - **Key**: `(str(path), st_mtime_ns, st_size)` from `os.stat`. Editing a file
@@ -118,8 +118,8 @@ a dict lookup.
   raises the `OSError` as before.
 - **Capacity**: 32 files (`MD_MCP_AST_CACHE_SIZE`, `0` disables) and 8 MB of
   source text (`MD_MCP_AST_CACHE_BYTES`), whichever bound is hit first. An AST
-  is roughly 23x its source size, so the byte bound caps resident trees at about
-  184 MB even when a scope walk streams hundreds of files through the cache.
+  is roughly 18x its source size, so the byte bound caps resident trees at about
+  145 MB even when a scope walk streams hundreds of files through the cache.
   A file larger than the byte bound is parsed but not cached.
 - **Errors are not cached.** A `ParseError` propagates and the next call
   re-parses. `error_prefix` only decorates error messages and is not part of the

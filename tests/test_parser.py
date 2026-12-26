@@ -6,6 +6,7 @@ import contextlib
 import gc
 import re
 import threading
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,16 @@ from md_mcp.util.encoding import read_text
 from md_mcp.util.line_numbers import line_and_column, line_starts, pos_to_line
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.mark.parametrize(
+    ("value", "field"), [(Token("foo", 0, 3, "symbol"), "value"), (SymbolNode("foo"), "name")]
+)
+def test_tokens_and_symbols_remain_frozen_and_hashable(value, field):
+    keys = {value}
+    with pytest.raises(FrozenInstanceError):
+        setattr(value, field, "other")
+    assert value in keys
 
 
 def test_empty_input():

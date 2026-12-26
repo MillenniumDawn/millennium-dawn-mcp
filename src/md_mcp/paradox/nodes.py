@@ -18,9 +18,7 @@ from typing import Optional, Union
 from ..util.line_numbers import pos_to_line
 
 
-# A parse creates one Token per word of source. `frozen=True` would make each one several
-# times slower to build, so treat trees as read-only by convention (see ast_cache.py).
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class Token:
     value: str
     start: int
@@ -28,7 +26,7 @@ class Token:
     type: str
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class SymbolNode:
     name: str
 

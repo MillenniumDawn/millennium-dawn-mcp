@@ -25,7 +25,7 @@ most complete, so it's the source of truth.
 the list of top-level child Nodes.
 
 ```python
-@dataclass
+@dataclass(slots=True)
 class Node:
     name: Optional[str]  # e.g. "focus" in `focus = { ... }`
     operator: Optional[str]  # usually "=", sometimes ">=", "<=", "!=", "<", ">"
@@ -39,7 +39,8 @@ class Node:
 `hoiparser.ts` also keeps the operator, value-start, and value-attachment tokens.
 Nothing here reads them, and each one is held for every node, so the port leaves
 them out. That cut the trees for 8 MB of focus source from 246 MB to 184 MB. `slots=True` on
-the node classes later brought it to about 145 MB.
+the node classes later brought it to about 145 MB. `Token` and `SymbolNode` remain
+frozen and can be used as dictionary keys.
 
 `NodeValue` is the tagged union of:
 

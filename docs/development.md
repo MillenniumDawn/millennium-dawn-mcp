@@ -182,7 +182,7 @@ ruff and mypy are enforced. Pre-commit runs ruff on every commit; CI runs
 all three:
 
 ```bash
-ruff check .            # lint (B, E, F, I, RUF, SIM, W)
+ruff check .            # lint (B, D100-D104, E, F, I, RUF, SIM, W)
 ruff format .           # formatter, line length 100
 mypy                    # type-check src/ + tests/
 ```
@@ -193,8 +193,8 @@ Conventions the tools don't cover:
 
 - Type hints required on public function signatures.
 - `from __future__ import annotations` at the top of every module.
-- Docstrings on every public function — at minimum one line explaining the
-  contract.
+- The first line of a docstring explains the contract. Ruff only checks that
+  every public module, class, function and method outside `tests/` has one.
 - `src/md_mcp/server.py` is exempt from line-length checks: tool docstrings
   are the exact MCP descriptions sent to agents, so they stay one-line.
 

@@ -141,6 +141,7 @@ def _validate_args(cpu_budget: int, workers: int, repetitions: int) -> None:
 
 
 def main() -> None:
+    """Warm the caches with one sample, then time the others in alternating order."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mod-root", type=Path, required=True)
     parser.add_argument(

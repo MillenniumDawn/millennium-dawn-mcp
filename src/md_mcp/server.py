@@ -625,11 +625,11 @@ def build_server(settings: Settings):
     )(_bind_tool(generate_gfx_merge, settings.mod_root))
     mcp.tool(
         name="generate_loc_stub",
-        description="Build a localisation YAML stub from [{key, value}, ...]. Use bom_prefix=True for new files.",
+        description="Build a localisation YAML stub from [{key, value}, ...]. Use bom_prefix=True for new files. When not all keys fit, returns the first `returned`; pass the rest in another call.",
     )(_generator(generate_loc_stub))
     mcp.tool(
         name="generate_missing_loc",
-        description="Generate missing English localisation for focus_ids/event_ids or a source file=; target_file= skips existing keys and derives BOM from target existence. Returns bounded text only.",
+        description="Generate missing English localisation for focus_ids/event_ids or a source file=; target_file= skips existing keys and derives BOM from target existence. Large results page: continue at next_offset, and get every page before writing.",
     )(
         _bind_tool(
             generate_missing_loc_tool,
@@ -637,6 +637,7 @@ def build_server(settings: Settings):
             focus_index,
             event_index,
             loc_index,
+            decision_category_index,
         )
     )
     mcp.tool(

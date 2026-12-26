@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..paradox import parse_string
 from ..paradox.nodes import Node
-from ..paradox.schema import extract_decision_records, summarize_fields
+from ..paradox.schema import extract_decision_records, is_ai_only_decision, summarize_fields
 from ..util.encoding import read_text
 from .base import ParsedTxtIndex, ParseResult
 from .definitions import parse_named_blocks_file
@@ -52,13 +52,17 @@ class DecisionIndex(ParsedTxtIndex):
 
 
 def _category_fields(node: Node, text: str) -> dict:
-    return {"parsed": summarize_fields(node, text, "allowed", "visible", "icon")}
+    return {
+        "parsed": summarize_fields(node, text, "allowed", "visible", "icon"),
+        "ai_only": is_ai_only_decision(node),
+    }
 
 
 class DecisionCategoryIndex(ParsedTxtIndex):
     """Category definitions, which live in their own `categories` folder."""
 
     cache_name = "decision_category"
+    cache_version = 2
     subdir = "common/decisions/categories"
     parser_fn = staticmethod(
         partial(parse_named_blocks_file, kind="decision_category", project=_category_fields)

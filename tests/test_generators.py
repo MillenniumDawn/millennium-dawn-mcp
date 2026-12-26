@@ -31,7 +31,7 @@ from md_mcp.paradox.schema import (
     find_event_nodes,
 )
 from md_mcp.tools.resolver_tools import resolve_sprite_tool
-from md_mcp.util.response import BUDGET_BYTES
+from md_mcp.util.response import BUDGET_BYTES, mcp_result_size
 
 
 def test_focus_round_trips_and_extracts_correctly():
@@ -264,7 +264,6 @@ def test_simple_generators_bound_oversized_payloads():
         generate_decision(id="TST_dec", complete_effect=huge),
         generate_idea(id="TST_idea", modifier=huge),
         generate_gfx_entry(name=huge, texturefile="gfx/test.dds"),
-        generate_loc_stub([{"key": "K", "value": huge}]),
     ]
 
     for result in results:
@@ -523,7 +522,31 @@ def test_loc_stub_bom_and_escaping():
     assert "l_english:" in r["txt"]
     assert r"\"" in r["txt"]
     assert r["txt"].encode("utf-8").startswith(b"\xef\xbb\xbf")
-    assert set(r) == {"txt"}
+    assert set(r) == {"ok", "txt"}
+
+
+def test_loc_stub_returns_the_keys_that_fit_and_says_how_to_get_the_rest():
+    keys = [{"key": f"TST_key_{i}", "value": 'A "quoted" value'} for i in range(3000)]
+    expected = "l_english:\n" + "".join(
+        f' {entry["key"]}: "A \\"quoted\\" value"\n' for entry in keys
+    )
+
+    txt, calls, rest = "", 0, keys
+    while rest:
+        page = generate_loc_stub(rest, include_header=not calls)
+        assert mcp_result_size(page) <= BUDGET_BYTES
+        count = page.get("returned", len(rest))
+        assert ("truncated" in page) is (count < len(rest))
+        txt += page["txt"]
+        rest, calls = rest[count:], calls + 1
+
+    assert calls > 1
+    assert txt == expected
+
+
+def test_loc_stub_refuses_a_value_no_response_can_hold():
+    with pytest.raises(ValueError, match=r"keys\[0\]\.value is too long"):
+        generate_loc_stub([{"key": "K", "value": "x" * 120_000}])
 
 
 def test_loc_stub_append_mode_skips_header():

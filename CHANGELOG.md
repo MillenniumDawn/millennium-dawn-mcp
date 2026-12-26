@@ -35,6 +35,14 @@
 
 ### Fixed
 
+- `generate_missing_loc` returns as many keys as fit in one response, and `next_offset` for the
+  rest. Before, a large `limit` gave `returned: 0` next to a full text, or no text at all. Later
+  pages leave out the header and BOM, so joined pages are one valid file.
+- `generate_missing_loc(file=...)` follows `name = X` on ideas and decisions and `desc = X`
+  on decisions. It skips `hidden_ideas` and AI-only decisions and categories. A file with only
+  hidden events is answered as complete instead of refused.
+- `generate_loc_stub` returns the keys that fit and says how many are left. Before, a list of more
+  than about 1,000 keys came back as `ok: true` without any text.
 - Every tool refuses an argument it does not take and lists the ones it does. A misspelt
   argument was dropped without a word before, so `check_encoding(paths=[...])` checked the
   whole mod and `validate(name=...)` ran every validator for five minutes. Issue #471.

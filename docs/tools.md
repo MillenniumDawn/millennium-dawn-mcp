@@ -1590,9 +1590,16 @@ descriptions, and option names are read from the indexed event source. Every
 variants. Hidden events need neither. `[Scripted]` loc calls and literal text,
 such as a quoted title, are skipped.
 Unsupported structured keys are reported as partial output. It returns text only and never writes
-mod files. `complete` is true only when every requested id resolved, all keys
-fit the requested page, and the text was not clipped; otherwise `partial` is
-true with unresolved, read-failure, or truncation details.
+mod files. `complete` is true only when every requested id resolved and `txt`
+holds every missing key; otherwise `partial` is true with unresolved,
+read-failure, or paging details.
+
+`limit` must be positive. `returned` counts the keys in `txt`. While `truncated` is true, continue at
+`offset=next_offset`. Later pages have no header or BOM, so the joined pages are
+one file. Get every page before writing any: a written key is no longer missing,
+so a later offset would skip others. When `limit` asks for more than one response
+holds, `loc_yml_keys` is left out first (`loc_yml_keys_dropped`), then the page
+gets shorter and `txt_truncated` is true.
 
 The additive `file=` route scans supported focus, event, idea, decision, or
 decision-category source files. `target_file=` optionally names a localisation
@@ -1600,6 +1607,10 @@ file; keys already present there are skipped, existing targets produce an
 append-ready body without a header or BOM, and a missing/new target produces a
 new-file header and BOM. Paths are resolved inside configured mod roots. This
 route is read-only and returns bounded text for explicit review and writing.
+Ideas and decisions with `name = X` need `X` and `X_desc` rather than keys of their
+own, and `desc = X` on a decision names its description key. `hidden_ideas` need none.
+A direct `is_ai = yes` in `allowed`, `visible` or `available` excludes the decision
+or the whole category. Nested conditions don't count.
 
 ### `generate_loc_stub(keys: [{key, value}], lang?, include_header?, bom_prefix?) -> dict`
 
@@ -1609,6 +1620,10 @@ Build a localisation YAML stub.
 - **`include_header=True`** — emit the `l_english:` line.
 - **`bom_prefix=True`** — prepend the UTF-8 BOM. Use for **new** files only;
   existing files already have a BOM.
+
+When one response cannot hold every key, `txt` has the first `returned` of `total`
+and `truncated` is true. Pass the rest in another call with
+`include_header=False` and `bom_prefix=False`, and append its `txt`.
 
 ### `check_attribution_labels(content, limit=50, offset=0) -> dict`
 

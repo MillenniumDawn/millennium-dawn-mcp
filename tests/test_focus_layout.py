@@ -24,6 +24,7 @@ from md_mcp.analysis.scope import iter_scope_files
 from md_mcp.config import load as load_settings
 from md_mcp.indexes import FocusIndex
 from md_mcp.util.response import BUDGET_BYTES, enforce_budget, fit_prefix, mcp_result_size
+from tests.support.real_mod import focus_file, reference_only
 from tests.support.stdio import server_parameters
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1] / "src"
@@ -824,11 +825,11 @@ def test_nonfinite_and_malformed_coordinates_are_unresolved(tmp_path):
 
 
 @pytest.mark.integration
-def test_focus_layout_live_stdio_and_brazil_matches_upstream_helper(
+def test_focus_layout_live_stdio_matches_upstream_helper(
     real_mod_root, tmp_path, monkeypatch, record_property
 ):
-    brazil_file = "common/national_focus/05_brazil.txt"
-    no_import_file = "common/national_focus/05_afghanistan.txt"
+    import_file = focus_file(real_mod_root, "05_brazil.txt", imports=True)
+    no_import_file = focus_file(real_mod_root, "05_afghanistan.txt", imports=False)
     cache_dir = tmp_path / "mcp-cache"
     source_root = SOURCE_ROOT
     module_spec = find_spec("md_mcp.analysis.focus_layout")
@@ -881,36 +882,36 @@ def test_focus_layout_live_stdio_and_brazil_matches_upstream_helper(
             no_import_warm = await call_layout(no_import_file)
             no_import_warm_seconds = time.perf_counter() - started
             started = time.perf_counter()
-            brazil_cold = await call_layout(brazil_file, include_positions=True)
-            brazil_cold_seconds = time.perf_counter() - started
+            import_cold = await call_layout(import_file, include_positions=True)
+            import_cold_seconds = time.perf_counter() - started
             started = time.perf_counter()
-            brazil_warm = await call_layout(brazil_file, include_positions=True)
-            brazil_warm_seconds = time.perf_counter() - started
+            import_warm = await call_layout(import_file, include_positions=True)
+            import_warm_seconds = time.perf_counter() - started
             return (
                 no_import_cold,
                 no_import_warm,
-                brazil_cold,
-                brazil_warm,
+                import_cold,
+                import_warm,
                 no_import_cold_seconds,
                 no_import_warm_seconds,
-                brazil_cold_seconds,
-                brazil_warm_seconds,
+                import_cold_seconds,
+                import_warm_seconds,
             )
 
     (
         no_import_cold,
         no_import_warm,
-        brazil_cold,
-        brazil_warm,
+        import_cold,
+        import_warm,
         no_import_cold_seconds,
         no_import_warm_seconds,
-        brazil_cold_seconds,
-        brazil_warm_seconds,
+        import_cold_seconds,
+        import_warm_seconds,
     ) = asyncio.run(probe_stdio())
     assert no_import_cold["files_scanned"] == 1
     assert no_import_warm["files_scanned"] == 1
-    assert brazil_cold["files_scanned"] > 1
-    assert brazil_warm["files_scanned"] == brazil_cold["files_scanned"]
+    assert import_cold["files_scanned"] > 1
+    assert import_warm["files_scanned"] == import_cold["files_scanned"]
 
     settings = load_settings(str(real_mod_root))
     baseline_index = FocusIndex(
@@ -937,54 +938,56 @@ def test_focus_layout_live_stdio_and_brazil_matches_upstream_helper(
     validation_dir = real_mod_root / "tools" / "validation"
     monkeypatch.syspath_prepend(str(validation_dir))
     monkeypatch.setenv("MD_NO_CACHE", "1")
-    upstream_validator = importlib.import_module("validate_focus_tree")
-    validator = upstream_validator.Validator(
-        str(real_mod_root), staged_only=False, workers=1, no_cache=True
-    )
-    upstream_started = time.perf_counter()
-    scans = validator._focus_scans()
-    # A reportable set selects every importing tree, so keep only Brazil's trees.
-    brazil_only = [
-        layout if layout["filepath"] == brazil_file else {**layout, "trees": []}
-        for layout in (scan["layout"] for scan in scans)
-    ]
-    upstream_layout = upstream_validator.analyze_layout(brazil_only)
+    with reference_only("the focus tree validator internals"):
+        upstream_validator = importlib.import_module("validate_focus_tree")
+        validator = upstream_validator.Validator(
+            str(real_mod_root), staged_only=False, workers=1, no_cache=True
+        )
+        upstream_started = time.perf_counter()
+        scans = validator._focus_scans()
+        # A reportable set selects every importing tree, so keep only this file's trees.
+        file_only = [
+            layout if layout["filepath"] == import_file else {**layout, "trees": []}
+            for layout in (scan["layout"] for scan in scans)
+        ]
+        upstream_layout = upstream_validator.analyze_layout(file_only)
+        upstream_overlap_pairs = upstream_layout["counts"]["overlap_pairs"]
     upstream_seconds = time.perf_counter() - upstream_started
 
     same_cell_pairs = sum(
         len(collision["focuses"]) * (len(collision["focuses"]) - 1) // 2
-        for collision in brazil_cold["collisions"]
+        for collision in import_cold["collisions"]
     )
-    mcp_overlap_pairs = same_cell_pairs + brazil_cold["spacing_warnings_total"]
-    upstream_overlap_pairs = upstream_layout["counts"]["overlap_pairs"]
+    mcp_overlap_pairs = same_cell_pairs + import_cold["spacing_warnings_total"]
     assert mcp_overlap_pairs == upstream_overlap_pairs
 
-    geometry = importlib.import_module("focus_geometry")
-    shared_index, dependents, requirements = geometry._shared_index(
-        [scan["layout"] for scan in scans]
-    )
-    upstream_positions = {}
-    for source in (scan["layout"] for scan in scans):
-        if source["filepath"] != brazil_file:
-            continue
-        for tree in source["trees"]:
-            focuses, _missing = geometry._assemble(tree, shared_index, dependents, requirements)
-            by_id: dict[str, list[dict]] = {}
-            for focus in focuses:
-                by_id.setdefault(focus["id"], []).append(focus)
-            tree_positions, _failures = geometry._positions(by_id)
-            for focus_id, position in tree_positions.items():
-                if position is not None:
-                    upstream_positions[(tree["id"], focus_id)] = (
-                        float(position[0]),
-                        float(position[1]),
-                    )
+    with reference_only("the focus geometry internals"):
+        geometry = importlib.import_module("focus_geometry")
+        shared_index, dependents, requirements = geometry._shared_index(
+            [scan["layout"] for scan in scans]
+        )
+        upstream_positions = {}
+        for source in (scan["layout"] for scan in scans):
+            if source["filepath"] != import_file:
+                continue
+            for tree in source["trees"]:
+                focuses, _missing = geometry._assemble(tree, shared_index, dependents, requirements)
+                by_id: dict[str, list[dict]] = {}
+                for focus in focuses:
+                    by_id.setdefault(focus["id"], []).append(focus)
+                tree_positions, _failures = geometry._positions(by_id)
+                for focus_id, position in tree_positions.items():
+                    if position is not None:
+                        upstream_positions[(tree["id"], focus_id)] = (
+                            float(position[0]),
+                            float(position[1]),
+                        )
     mcp_positions = {
         (position["tree"], position["id"]): (
             float(position["x"]),
             float(position["y"]),
         )
-        for position in brazil_cold["positions"]
+        for position in import_cold["positions"]
     }
     assert mcp_positions == upstream_positions
 
@@ -999,18 +1002,18 @@ def test_focus_layout_live_stdio_and_brazil_matches_upstream_helper(
             no_import_cold["files_scanned"],
             no_import_warm["files_scanned"],
         ],
-        "brazil_import_cold_seconds": brazil_cold_seconds,
-        "brazil_import_warm_seconds": brazil_warm_seconds,
-        "brazil_import_parse_count_cold_warm": [
-            brazil_cold["files_scanned"],
-            brazil_warm["files_scanned"],
+        "import_cold_seconds": import_cold_seconds,
+        "import_warm_seconds": import_warm_seconds,
+        "import_parse_count_cold_warm": [
+            import_cold["files_scanned"],
+            import_warm["files_scanned"],
         ],
         "upstream_focus_scan_count": len(scans),
         "upstream_seconds": upstream_seconds,
-        "mcp_brazil_overlap_pairs": mcp_overlap_pairs,
-        "upstream_brazil_overlap_pairs": upstream_overlap_pairs,
-        "mcp_brazil_positions": len(mcp_positions),
-        "upstream_brazil_positions": len(upstream_positions),
+        "mcp_overlap_pairs": mcp_overlap_pairs,
+        "upstream_overlap_pairs": upstream_overlap_pairs,
+        "mcp_positions": len(mcp_positions),
+        "upstream_positions": len(upstream_positions),
     }
     for key, value in metrics.items():
         record_property(key, value)

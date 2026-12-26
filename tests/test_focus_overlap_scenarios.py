@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import types
@@ -15,6 +14,7 @@ from typing import Any, cast
 import pytest
 
 from md_mcp.tools import upstream_analysis, upstream_analysis_shim
+from tests.support.real_mod import copy_tools, focus_file, focus_tag
 
 
 @dataclass
@@ -836,18 +836,22 @@ def test_shim_accepts_leap_and_nonleap_calendar_edges(monkeypatch, tmp_path, val
 
 
 @pytest.mark.integration
-def test_real_poland_report_matches_upstream_helper(real_mod_root: Path, tmp_path: Path):
+def test_real_report_matches_upstream_helper(real_mod_root: Path, tmp_path: Path):
     mod_root = real_mod_root
-    focus_path = mod_root / "common/national_focus/05_poland.txt"
+    file = focus_file(mod_root, "05_poland.txt")
+    tag = focus_tag(mod_root, file)
+    focus_path = mod_root / file
+    first_focus = re.search(rf"^\s*id\s*=\s*({tag}_\w+)", focus_path.read_text("utf-8-sig"), re.M)
+    assert first_focus is not None
+    completed = first_focus.group(1)
     helper = mod_root / "tools/analysis/focus_overlap_report.py"
-    assert focus_path.is_file()
     assert helper.is_file()
     before = focus_path.stat().st_mtime_ns, focus_path.stat().st_size
     result = upstream_analysis.focus_overlap_scenarios_tool(
         mod_root,
-        "common/national_focus/05_poland.txt",
-        "POL",
-        completed=["POL_stay_on_track"],
+        file,
+        tag,
+        completed=[completed],
         date="2006.1.1",
         include_positions=True,
         limit=50,
@@ -861,9 +865,9 @@ def test_real_poland_report_matches_upstream_helper(real_mod_root: Path, tmp_pat
             "--file",
             str(focus_path),
             "--tag",
-            "POL",
+            tag,
             "--completed",
-            "POL_stay_on_track",
+            completed,
             "--date",
             "2006.1.1",
             "--map",
@@ -886,14 +890,10 @@ def test_real_poland_report_matches_upstream_helper(real_mod_root: Path, tmp_pat
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    ("file", "tag"),
-    [
-        ("common/national_focus/05_poland.txt", "POL"),
-        ("common/national_focus/05_usa.txt", "USA"),
-    ],
-)
-def test_real_region_and_adjacent_match_upstream_cli(real_mod_root: Path, file: str, tag: str):
+@pytest.mark.parametrize("preferred", ["05_poland.txt", "05_usa.txt"])
+def test_real_region_and_adjacent_match_upstream_cli(real_mod_root: Path, preferred: str):
+    file = focus_file(real_mod_root, preferred)
+    tag = focus_tag(real_mod_root, file)
     focus_path = real_mod_root / file
     helper = real_mod_root / "tools/analysis/focus_overlap_report.py"
     assert focus_path.is_file()
@@ -940,10 +940,8 @@ def test_real_upstream_helper_applies_offsets_for_the_file_tree(
     if "def file_focus_tree(" not in upstream_script.read_text(encoding="utf-8"):
         pytest.skip("this checkout's helper does not decide has_focus_tree")
     mod_root = tmp_path / "mod"
-    script_dir = mod_root / "tools/analysis"
-    script_dir.mkdir(parents=True)
-    shutil.copyfile(upstream_script, script_dir / upstream_script.name)
-    shutil.copyfile(real_mod_root / "tools/shared_utils.py", mod_root / "tools/shared_utils.py")
+    mod_root.mkdir()
+    copy_tools(real_mod_root, mod_root)
     (mod_root / "focus.txt").write_text(
         "focus_tree = {\n"
         "\tid = test_focus\n"
@@ -972,17 +970,9 @@ def test_real_upstream_helper_applies_offsets_for_the_file_tree(
 
 @pytest.mark.integration
 def test_real_upstream_helper_refuses_quoted_focus_ids(real_mod_root: Path, tmp_path: Path):
-    upstream_root = real_mod_root
-    upstream_script = upstream_root / "tools/analysis/focus_overlap_report.py"
-    upstream_shared = upstream_root / "tools/shared_utils.py"
-    assert upstream_script.is_file()
-    assert upstream_shared.is_file()
     mod_root = tmp_path / "mod"
-    script_dir = mod_root / "tools/analysis"
-    script_dir.mkdir(parents=True)
-    (mod_root / "tools/shared_utils.py").parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(upstream_script, script_dir / upstream_script.name)
-    shutil.copyfile(upstream_shared, mod_root / "tools/shared_utils.py")
+    mod_root.mkdir()
+    copy_tools(real_mod_root, mod_root)
     source = mod_root / "focus.txt"
     source.write_text(
         'focus_tree = {\n focus = { id = "A" x = 0 y = 0 }\n focus = { id = "B" x = 0 y = 0 }\n}\n',
@@ -999,16 +989,9 @@ def test_real_upstream_helper_refuses_quoted_focus_ids(real_mod_root: Path, tmp_
 def test_real_upstream_helper_refuses_compact_focus_definitions(
     real_mod_root: Path, tmp_path: Path
 ):
-    upstream_root = real_mod_root
-    upstream_script = upstream_root / "tools/analysis/focus_overlap_report.py"
-    upstream_shared = upstream_root / "tools/shared_utils.py"
-    assert upstream_script.is_file()
-    assert upstream_shared.is_file()
     mod_root = tmp_path / "mod"
-    script_dir = mod_root / "tools/analysis"
-    script_dir.mkdir(parents=True)
-    shutil.copyfile(upstream_script, script_dir / upstream_script.name)
-    shutil.copyfile(upstream_shared, mod_root / "tools/shared_utils.py")
+    mod_root.mkdir()
+    copy_tools(real_mod_root, mod_root)
     source = mod_root / "focus.txt"
     source.write_text(
         "focus_tree = { focus = { id = A x = 0 y = 0 } focus = { id = B x = 0 y = 0 } }\n",

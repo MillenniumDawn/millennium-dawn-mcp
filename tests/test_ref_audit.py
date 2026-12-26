@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -29,6 +28,7 @@ from md_mcp.indexes import (
 )
 from md_mcp.paradox.nodes import SymbolNode
 from md_mcp.paradox.parser import parse_string
+from tests.support.real_mod import copy_tools, focus_file
 
 # References real fixture content from conftest's fake_mod_root:
 #   events_minimal.txt defines Testns.1 / TestnsNews.42
@@ -352,7 +352,6 @@ def test_duplicate_icons_is_opt_in(audit_mod):
 @pytest.mark.integration
 def test_duplicate_icons_matches_upstream_script_on_fixture(audit_mod, tmp_path, real_mod_root):
     """The upstream script counts repeated identical icon lines after the first."""
-    source_script = real_mod_root / "tools" / "assets" / "duplicate_icon.py"
     root, cache = audit_mod
     source = """focus_tree = {
     focus = {
@@ -372,8 +371,7 @@ def test_duplicate_icons_matches_upstream_script_on_fixture(audit_mod, tmp_path,
     file_name = "TST_icons.txt"
     (root / "common" / "national_focus" / file_name).write_text(source, encoding="utf-8")
     tools_dir = tmp_path / "tools"
-    (tools_dir / "assets").mkdir(parents=True)
-    shutil.copyfile(source_script, tools_dir / "assets" / "duplicate_icon.py")
+    copy_tools(real_mod_root, tmp_path)
     focus_dir = tmp_path / "common" / "national_focus"
     focus_dir.mkdir(parents=True)
     (focus_dir / file_name).write_text(source, encoding="utf-8")
@@ -425,18 +423,18 @@ def _focus_icon_duplicate_occurrences(source: str) -> Counter[str]:
 
 
 @pytest.mark.integration
-def test_usa_focus_duplicate_icons_match_focus_only_oracle(real_mod_root, tmp_path):
+def test_real_focus_duplicate_icons_match_focus_only_oracle(real_mod_root, tmp_path):
     """Compare duplicate icons against an independent focus-only AST projection."""
     root = real_mod_root
-    source = root / "common" / "national_focus" / "05_usa.txt"
-    assert source.is_file()
+    file = focus_file(root, "05_usa.txt")
+    source = root / file
     indexes = _indexes(root, tmp_path)
     groups = []
     offset = 0
     while True:
         result = check_refs(
             root,
-            files=["common/national_focus/05_usa.txt"],
+            files=[file],
             kinds=["duplicate_icons"],
             limit=25,
             offset=offset,

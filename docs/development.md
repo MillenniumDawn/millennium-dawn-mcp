@@ -198,6 +198,22 @@ Conventions the tools don't cover:
 - `src/md_mcp/server.py` is exempt from line-length checks: tool docstrings
   are the exact MCP descriptions sent to agents, so they stay one-line.
 
+## Integration tests against a moving mod
+
+The nightly runs against Millennium-Dawn `main`, so an integration test must fail
+only when the server stops working there, not when the mod changes. Helpers for this
+are in `tests/support/real_mod.py`:
+
+- Pick content by what the test needs. `focus_file`, `focus_tag` and `script_file` take
+  a preferred file and fall back to another that fits when it is renamed or removed.
+- Read expected values from upstream's live definitions. Never copy its lists,
+  arguments or workflow layout into a test.
+- Use `copy_tools` to plant upstream scripts in a temporary mod. A hand-picked list of
+  files breaks when a script gains an import.
+- Wrap a call to an upstream internal that only the test uses in `reference_only`. It
+  skips when that internal changes. Never wrap an API the server uses.
+- Call `note_drift` for a list in this repo that went stale without breaking anything.
+
 ## Performance budgets
 
 The only budget under test is the cold index build: `tests/test_perf.py`
@@ -273,7 +289,8 @@ Two workflows under `.github/workflows/`:
   does not persist checkout credentials. A dependent job with only
   `issues: write` opens or updates a `nightly-failure` issue after integration
   failures or job timeouts. It also runs the parser comparison and the macOS
-  half of `portable-cache` on main.
+  half of `portable-cache` on main. The issue and the run summary name the
+  Millennium-Dawn commit, the failed tests, and any drift that did not fail.
 
 ### Required PR checks
 

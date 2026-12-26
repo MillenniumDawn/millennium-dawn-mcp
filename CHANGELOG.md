@@ -22,6 +22,7 @@
 - `generate_focus`, `generate_decision` and `generate_event` write log lines that name the
   country with `GetTag` instead of `GetName`, matching Millennium Dawn's log convention.
   State events use `GetID`. Operative events keep `GetName`.
+- `find_unreferenced` checks a file of scripted effects or triggers about a third faster.
 - `find_references` labels each match with what it does to the target (adds, removes,
   swaps, changes, checks, fires) and counts them in `by_action` and `by_keyword`.
   `action="removes"` and the like keep only those matches.

@@ -17,7 +17,7 @@ import pytest
 
 from md_mcp.analysis import text_cache
 from md_mcp.analysis.refs import find_references
-from md_mcp.analysis.unreferenced import analyse, find_unreferenced
+from md_mcp.analysis.unreferenced import _has_word, analyse, find_unreferenced
 from md_mcp.indexes import GenericTxtIndex, ScriptedEffectIndex, ScriptedTriggerIndex
 from md_mcp.util.encoding import read_text
 from md_mcp.util.response import BUDGET_BYTES
@@ -595,6 +595,22 @@ def test_scripted_trigger_uses_its_own_index(fake_mod_root):
 
     assert result["unreferenced"] == ["idle_trigger"]
     assert result["referenced"] == 1
+
+
+@pytest.mark.parametrize("extra", ["", "# é"], ids=["ascii", "non_ascii"])
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("my_effect = yes", True),
+        ('"my_effect" = yes', True),
+        ("limit={my_effect=yes}", True),
+        ("my_effect_two = yes", False),
+        ("not_my_effect = yes", False),
+        ("", False),
+    ],
+)
+def test_word_prefilter_finds_whole_words_only(text, found, extra):
+    assert _has_word(text + extra, frozenset({"my_effect"})) is found
 
 
 def test_scripted_name_the_word_scan_cannot_see_still_counts(fake_mod_root):

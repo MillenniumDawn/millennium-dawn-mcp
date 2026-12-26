@@ -35,6 +35,8 @@ MAX_SAMPLES = 3
 SNIPPET_CHARS = 120
 
 _WORD = re.compile(r"\w+")
+# Turns ASCII script into its word runs with `translate` and `split`, twice as fast as a regex.
+_ASCII_NON_WORDS = {code: " " for code in range(128) if not _WORD.match(chr(code))}
 _BRACKETED = re.compile(r"\[(\w+)\]")
 
 # find_idea_references.py scans the whole script trees, not a hand-picked subset.
@@ -482,7 +484,7 @@ def _walk(
                     with os.scandir(pending.pop()) as entries:
                         for entry in entries:
                             path = Path(entry.path)
-                            if path.relative_to(base).as_posix() in shadowed:
+                            if shadowed and path.relative_to(base).as_posix() in shadowed:
                                 continue
                             # Explicit stat propagates classification and disappearance errors.
                             mode = entry.stat(follow_symlinks=False).st_mode
@@ -602,6 +604,13 @@ def _meta_candidates(text: str, names: frozenset[str]) -> Iterator[tuple[int, st
                     yield match.start(1), name
 
 
+def _has_word(text: str, names: frozenset[str]) -> bool:
+    """Whether any of `names` occurs in `text` as a whole word."""
+    if text.isascii():
+        return not names.isdisjoint(text.translate(_ASCII_NON_WORDS).split())
+    return not names.isdisjoint(_WORD.findall(text))
+
+
 def _call_hits(
     text: str,
     names: frozenset[str],
@@ -609,8 +618,15 @@ def _call_hits(
     odd: list[tuple[str, re.Pattern[str]]],
 ) -> Iterator[Hit]:
     """Calls outside comments, and in a string only when quoted, plus tooltip and meta uses."""
-    candidates = [(m.start(1), m[1].strip('"')) for m in _CALL.finditer(text) if m[1] in lookup]
-    candidates.extend((m.start(1), m[1]) for m in _CUSTOM_TOOLTIP.finditer(text) if m[1] in names)
+    candidates: list[tuple[int, str]] = []
+    # `_CALL` matches every assignment, so run it only where one of the names occurs at all.
+    if _has_word(text, names):
+        candidates.extend(
+            (m.start(1), m[1].strip('"')) for m in _CALL.finditer(text) if m[1] in lookup
+        )
+        candidates.extend(
+            (m.start(1), m[1]) for m in _CUSTOM_TOOLTIP.finditer(text) if m[1] in names
+        )
     for name, pattern in odd:
         candidates.extend((m.start(1), name) for m in pattern.finditer(text))
     tokens = _SCRIPT_TOKEN_RE.finditer(text) if candidates else ()

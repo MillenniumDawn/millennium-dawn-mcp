@@ -11,8 +11,10 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from decimal import Decimal
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Iterable, Iterator, Optional, Sequence
 
+from ..indexes.base import FileSig, file_signature
+from ..util.pathing import resolve_scope_file
 from ..util.response import coerce_int, enforce_budget, fit_prefix, paginate
 from .focus_tree import (
     SupportsFilesForTag,
@@ -23,6 +25,11 @@ from .focus_tree import (
     scope_relpath,
 )
 from .scope import iter_scope_files
+
+# Layout records per focus file, valid while its signature holds. The files behind one shared
+# tree overflow the AST cache, so each call parsed them all again. The records of every
+# Millennium Dawn focus file together take about 27 MB.
+_layouts: dict[tuple[Optional[Path], str, Optional[Path]], tuple[FileSig, dict]] = {}
 
 
 def focus_layout(
@@ -319,10 +326,7 @@ def load_tree_instances(
     parse_files = list(dict.fromkeys([*candidate_files, *extra_files]))
     parse_errors: list[dict] = []
     files: list[dict] = []
-    for parsed in iter_scope_files(
-        parse_files, mod_root, vanilla_path, parse_errors, submod_root=submod_root
-    ):
-        files.append(layout_file(parsed.relpath, parsed.root, parsed.text))
+    files.extend(_scope_layouts(parse_files, mod_root, vanilla_path, parse_errors, submod_root))
     if parse_files and not files:
         return enforce_budget(
             {
@@ -340,14 +344,11 @@ def load_tree_instances(
         additional_shared_files = [
             relpath for relpath in shared_files if relpath not in parsed_paths
         ]
-        for parsed in iter_scope_files(
-            additional_shared_files,
-            mod_root,
-            vanilla_path,
-            parse_errors,
-            submod_root=submod_root,
-        ):
-            files.append(layout_file(parsed.relpath, parsed.root, parsed.text))
+        files.extend(
+            _scope_layouts(
+                additional_shared_files, mod_root, vanilla_path, parse_errors, submod_root
+            )
+        )
 
     return {
         "file": file,
@@ -357,6 +358,35 @@ def load_tree_instances(
         "parse_errors": parse_errors,
         "instances": assemble_tree_instances(files),
     }
+
+
+def _scope_layouts(
+    relpaths: Iterable[str],
+    mod_root: Path,
+    vanilla_path: Optional[Path],
+    errors: list[dict],
+    submod_root: Optional[Path],
+) -> Iterator[dict]:
+    """`layout_file` records of each readable file, parsed again only after the file changes.
+
+    The records are shared between calls: treat them as read-only.
+    """
+    for relpath in relpaths:
+        path = resolve_scope_file(relpath, mod_root, vanilla_path, submod_root)
+        # Taken before the parse, so an edit during it is seen by the next call.
+        signature = file_signature(path) if path is not None else None
+        key = (path, relpath, vanilla_path)
+        cached = _layouts.get(key)
+        if cached is not None and cached[0] == signature:
+            yield cached[1]
+            continue
+        for parsed in iter_scope_files(
+            [relpath], mod_root, vanilla_path, errors, submod_root=submod_root
+        ):
+            layout = layout_file(parsed.relpath, parsed.root, parsed.text)
+            if signature is not None:
+                _layouts[key] = (signature, layout)
+            yield layout
 
 
 def _relative_ancestors(focus_ids: set[str], by_id: dict[str, list[dict]]) -> set[str]:

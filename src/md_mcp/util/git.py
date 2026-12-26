@@ -81,18 +81,23 @@ def run_git(
 def read_blobs(specs: Sequence[str], *, cwd: Path, timeout: float) -> dict[str, Optional[bytes]]:
     """Read many `<rev>:<path>` blobs with one `git cat-file --batch`.
 
-    A spec that names no file maps to None. `cat-file` takes one spec per line, so
-    a path holding a newline also maps to None. Raises `GitError` when git fails.
+    A spec that names no file maps to None. Raises `GitError` when git fails.
     """
     blobs: dict[str, Optional[bytes]] = dict.fromkeys(specs)
-    asked = [spec for spec in blobs if "\n" not in spec]
+    asked = [spec for spec in blobs if "\0" not in spec]
     if not asked:
         return blobs
-    request = "".join(f"{spec}\n" for spec in asked).encode("utf-8", "surrogateescape")
-    out = run_git(["cat-file", "--batch"], cwd=cwd, timeout=timeout, input=request)
+    # Only require Git's newer NUL framing for paths the line protocol cannot carry.
+    args = ["cat-file", "--batch"]
+    separator = b"\n"
+    if any("\n" in spec for spec in asked):
+        args.append("-Z")
+        separator = b"\0"
+    request = b"".join(spec.encode("utf-8", "surrogateescape") + separator for spec in asked)
+    out = run_git(args, cwd=cwd, timeout=timeout, input=request)
     pos = 0
     for spec in asked:
-        end = out.find(b"\n", pos)
+        end = out.find(separator, pos)
         if end < 0:
             raise GitError("Git returned fewer objects than requested", ["git", "cat-file"])
         # `<oid> <type> <size>`, or `<spec> missing` with no content after it.

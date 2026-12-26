@@ -573,6 +573,7 @@ def test_with_ids_false_skips_id_diff_for_modified_files(git_repo: Path):
     [
         "events/Has Space_in_name.txt",
         "events/has\twith-tabs.txt",
+        "events/has\nnewline.txt",
         "events/ümlaut.txt",
     ],
 )
@@ -592,6 +593,7 @@ def test_filename_with_special_characters(git_repo: Path, weird: str):
     rec = next(r for r in out["files"] if r["path"] == weird)
     assert rec["status"] == "A"
     assert rec["kind"] == "event"
+    assert rec["added_ids"] == ["TST_evt.1"]
 
 
 # --- classifier paths ------------------------------------------------------
@@ -947,7 +949,7 @@ def test_a_page_reads_every_file_with_one_git_process(git_repo: Path, monkeypatc
         commands.append(argv[1])
         return real_run(argv, **kwargs)
 
-    monkeypatch.setattr(git_mod.subprocess, "run", counting_run)
+    monkeypatch.setattr(subprocess, "run", counting_run)
 
     out = diff_summary(git_repo, base="HEAD~1")
 

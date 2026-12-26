@@ -108,7 +108,7 @@ def test_read_blobs_keeps_each_file_apart(tmp_path):
         "dir/inner.txt": b"inner\n",
     }
     repo = _repo(tmp_path, files)
-    unreadable = ["HEAD:gone file.txt", "HEAD:dir", "HEAD:two\nlines.txt"]
+    unreadable = ["HEAD:two\nlines.txt", "HEAD:dir", "HEAD:gone file.txt"]
     specs = [unreadable[0], *(f"HEAD:{name}" for name in files), *unreadable[1:], "HEAD:empty.txt"]
 
     blobs = read_blobs(specs, cwd=repo, timeout=15)
@@ -122,7 +122,7 @@ def test_read_blobs_without_a_readable_spec_runs_no_git(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("git ran"))
 
     assert read_blobs([], cwd=tmp_path, timeout=1) == {}
-    assert read_blobs(["HEAD:a\nb"], cwd=tmp_path, timeout=1) == {"HEAD:a\nb": None}
+    assert read_blobs(["HEAD:a\0b"], cwd=tmp_path, timeout=1) == {"HEAD:a\0b": None}
 
 
 def test_read_blobs_rejects_short_output(tmp_path, monkeypatch):

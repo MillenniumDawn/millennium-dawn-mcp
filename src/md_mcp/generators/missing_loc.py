@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-import posixpath
 from pathlib import Path
 from typing import Collection, Optional
 
 from ..config import Settings
 from ..content_registry import classify_content_path
-from ..indexes import EventIndex, FocusIndex, LocalisationIndex
+from ..indexes import DecisionCategoryIndex, EventIndex, FocusIndex, LocalisationIndex
 from ..indexes.localisation import _parse_loc_file
 from ..paradox.ast_cache import parse_cached
 from ..paradox.nodes import Node, node_line, symbol_or_str
 from ..paradox.schema import (
     extract_focus_records,
     find_event_nodes,
+    is_ai_only_decision,
     iter_decision_definitions,
     iter_event_definitions,
     iter_idea_definitions,
@@ -31,6 +31,7 @@ def generate_missing_loc_tool(
     focus_index: FocusIndex,
     event_index: EventIndex,
     loc_index: LocalisationIndex,
+    category_index: DecisionCategoryIndex,
     *,
     focus_ids: Optional[list[str]] = None,
     event_ids: Optional[list[str]] = None,
@@ -47,6 +48,8 @@ def generate_missing_loc_tool(
         offset = coerce_int(offset, name="offset", default=0)
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
+    if limit <= 0:
+        return {"ok": False, "error": "limit must be positive"}
     if lang != "en":
         return {
             "ok": False,
@@ -55,7 +58,9 @@ def generate_missing_loc_tool(
     if file:
         if focus_ids or event_ids:
             return {"ok": False, "error": "Use file= or focus_ids=/event_ids=, not both."}
-        return _generate_file_missing_loc(settings, loc_index, file, target_file, limit, offset)
+        return _generate_file_missing_loc(
+            settings, loc_index, category_index, file, target_file, limit, offset
+        )
     if target_file:
         return {"ok": False, "error": "target_file= requires file=."}
     if not focus_ids and not event_ids:
@@ -113,6 +118,7 @@ def generate_missing_loc_tool(
 def _generate_file_missing_loc(
     settings: Settings,
     loc_index: LocalisationIndex,
+    category_index: DecisionCategoryIndex,
     file: str,
     target_file: Optional[str],
     limit: int,
@@ -132,7 +138,9 @@ def _generate_file_missing_loc(
     except Exception as exc:
         return {"ok": False, "error": f"Could not parse source file ({type(exc).__name__})."}
 
-    found = _file_candidates(file, root)
+    roots = roots_for(settings.mod_root, settings.vanilla_path, settings.submod_root)
+    base = next(path.resolve() for path in roots if source.is_relative_to(path.resolve()))
+    found = _file_candidates(source.relative_to(base).as_posix(), root, category_index)
     if found is None:
         return {
             "ok": False,
@@ -166,12 +174,14 @@ def _generate_file_missing_loc(
     )
 
 
-def _file_candidates(file: str, root: Node) -> Optional[tuple[dict[str, str], list[str]]]:
+def _file_candidates(
+    file: str, root: Node, category_index: DecisionCategoryIndex
+) -> Optional[tuple[dict[str, str], list[str]]]:
     """`({key: placeholder}, failures)` for the definitions in `file`, None when it has none.
 
     Hidden events and ideas are definitions too: a file of them is complete without any key.
     """
-    kind = classify_content_path(posixpath.normpath(file.replace("\\", "/")).lower())
+    kind = classify_content_path(file.lower())
     candidates: dict[str, str] = {}
     failures: list[str] = []
     found = False
@@ -189,13 +199,30 @@ def _file_candidates(file: str, root: Node) -> Optional[tuple[dict[str, str], li
             if category != "hidden_ideas":
                 _add_named_keys(node, "idea", candidates)
     elif kind in ("decision", "decision_category"):
-        for node, _category in iter_decision_definitions(root):
-            _add_named_keys(node, "decision", candidates)
-        for node in root.children():
-            if node.name and isinstance(node.value, list):
-                found = True
-                _add_named_keys(node, "category", candidates)
+        found = _add_decision_keys(root, category_index if kind == "decision" else None, candidates)
     return (candidates, failures) if found else None
+
+
+def _add_decision_keys(
+    root: Node, category_index: DecisionCategoryIndex | None, candidates: dict[str, str]
+) -> bool:
+    """Category definitions carry their own gates; decision files inherit them by id."""
+    hidden = set()
+    found = False
+    for node in root.children():
+        if not node.name or not isinstance(node.value, list):
+            continue
+        found = True
+        category = category_index.resolve(node.name) if category_index is not None else None
+        if is_ai_only_decision(node) or (category and category["ai_only"]):
+            hidden.add(node.name)
+        else:
+            _add_named_keys(node, "category", candidates)
+    if category_index is not None:
+        for node, parent in iter_decision_definitions(root):
+            if parent not in hidden and not is_ai_only_decision(node):
+                _add_named_keys(node, "decision", candidates)
+    return found
 
 
 def _add_focus_keys(ident: str, candidates: dict[str, str]) -> None:

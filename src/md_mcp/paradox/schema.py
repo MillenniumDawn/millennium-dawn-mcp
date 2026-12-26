@@ -299,6 +299,16 @@ _DECISION_CATEGORY_KEYWORDS = frozenset(
 )
 
 
+def is_ai_only_decision(node: Node) -> bool:
+    """Match the mod's unconditional AI gate on a decision or its category."""
+    return any(
+        trigger.operator == "=" and symbol_or_str(trigger) == "yes"
+        for field in ("allowed", "visible", "available")
+        for block in node.get_all(field)
+        for trigger in block.get_all("is_ai")
+    )
+
+
 def iter_decision_definitions(root: Node) -> Iterator[tuple[Node, str]]:
     """Yield `(node, category)` for every node satisfying the decision hierarchy.
 

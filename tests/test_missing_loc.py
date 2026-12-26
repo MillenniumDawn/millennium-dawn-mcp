@@ -4,7 +4,7 @@ import pytest
 
 from md_mcp.config import Settings
 from md_mcp.generators import missing_loc
-from md_mcp.indexes import EventIndex, FocusIndex, LocalisationIndex
+from md_mcp.indexes import DecisionCategoryIndex, EventIndex, FocusIndex, LocalisationIndex
 from md_mcp.util.response import BUDGET_BYTES, mcp_result_size
 
 
@@ -21,6 +21,7 @@ def _tool(fake_mod_root, cache_dir):
         FocusIndex(fake_mod_root, cache_dir, None),
         EventIndex(fake_mod_root, cache_dir, None),
         LocalisationIndex(fake_mod_root, cache_dir, None, langs=("en",)),
+        DecisionCategoryIndex(fake_mod_root, cache_dir),
         **kwargs,
     )
 
@@ -91,6 +92,7 @@ def test_file_route_target_metadata_uses_mod_and_submod_only(
         FocusIndex(fake_mod_root, cache_dir, vanilla, submod_root=submod),
         EventIndex(fake_mod_root, cache_dir, vanilla, submod_root=submod),
         LocalisationIndex(fake_mod_root, cache_dir, vanilla, langs=("en",), submod_root=submod),
+        DecisionCategoryIndex(fake_mod_root, cache_dir, vanilla, submod_root=submod),
         file="common/national_focus/target_roots.txt",
         target_file=relative,
     )
@@ -315,6 +317,35 @@ def test_an_event_without_any_key_reports_what_is_missing(fake_mod_root, cache_d
     ]
 
 
+@pytest.mark.parametrize("limit", [0, -1])
+def test_nonpositive_limit_cannot_repeat_a_page(fake_mod_root, cache_dir, limit):
+    tool = _tool(fake_mod_root, cache_dir)
+    for scope in ({"file": "events/test_events.txt"}, {"event_ids": ["TestnsNews.42"]}):
+        assert tool(**scope, limit=limit) == {"ok": False, "error": "limit must be positive"}
+
+
+def test_ai_only_decisions_and_categories_need_no_keys(fake_mod_root, cache_dir):
+    decisions = fake_mod_root / "common/decisions"
+    categories = decisions / "categories"
+    categories.mkdir(exist_ok=True)
+    (categories / "hidden.txt").write_text("hidden = { allowed = { is_ai = yes } }")
+    (decisions / "gates.txt").write_text(
+        "hidden = { inherited = { cost = 1 } }\n"
+        "shown = { direct = { visible = { is_ai = yes } } "
+        "ai = { available = { is_ai = yes } } "
+        "human = { visible = { NOT = { is_ai = yes } } } }"
+    )
+    tool = _tool(fake_mod_root, cache_dir)
+    assert tool(file="common/decisions/categories/hidden.txt")["total"] == 0
+    result = tool(file="common/decisions/gates.txt")
+    assert [item["key"] for item in result["loc_yml_keys"]] == [
+        "human",
+        "human_desc",
+        "shown",
+        "shown_desc",
+    ]
+
+
 def test_file_kind_ignores_folders_above_the_mod(tmp_path, cache_dir):
     mod = tmp_path / "events" / "mod"
     source = mod / "common" / "decisions" / "d.txt"
@@ -322,6 +353,7 @@ def test_file_kind_ignores_folders_above_the_mod(tmp_path, cache_dir):
     source.write_text("TST_cat = { TST_d = { cost = 1 } }", encoding="utf-8")
     result = _tool(mod, cache_dir)(file="common/decisions/d.txt")
     assert "TST_d" in result["txt"]
+    assert _tool(mod, cache_dir)(file=str(source))["txt"] == result["txt"]
 
 
 def test_file_route_rejects_invalid_target_path(fake_mod_root, cache_dir):

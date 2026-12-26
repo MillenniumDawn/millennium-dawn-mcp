@@ -648,6 +648,7 @@ def build_server(settings: Settings):
             focus_index,
             event_index,
             loc_index,
+            decision_category_index,
         )
     )
     mcp.tool(

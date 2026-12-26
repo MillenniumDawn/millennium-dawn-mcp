@@ -1582,7 +1582,7 @@ mod files. `complete` is true only when every requested id resolved and `txt`
 holds every missing key; otherwise `partial` is true with unresolved,
 read-failure, or paging details.
 
-`returned` counts the keys in `txt`. While `truncated` is true, continue at
+`limit` must be positive. `returned` counts the keys in `txt`. While `truncated` is true, continue at
 `offset=next_offset`. Later pages have no header or BOM, so the joined pages are
 one file. Get every page before writing any: a written key is no longer missing,
 so a later offset would skip others. When `limit` asks for more than one response
@@ -1597,6 +1597,8 @@ new-file header and BOM. Paths are resolved inside configured mod roots. This
 route is read-only and returns bounded text for explicit review and writing.
 Ideas and decisions with `name = X` need `X` and `X_desc` rather than keys of their
 own, and `desc = X` on a decision names its description key. `hidden_ideas` need none.
+A direct `is_ai = yes` in `allowed`, `visible` or `available` excludes the decision
+or the whole category. Nested conditions don't count.
 
 ### `generate_loc_stub(keys: [{key, value}], lang?, include_header?, bom_prefix?) -> dict`
 

@@ -765,7 +765,6 @@ _OVERLAP_API = (
     "iter_focus_blocks",
     "parse_date",
     "parse_focus_file",
-    "parse_region",
     "read_script",
     "resolve_positions",
     "resolve_visibility",
@@ -783,11 +782,13 @@ def _focus_overlap_scenarios(mod_root: Path, payload: dict) -> dict:
 
 
 def _overlap_report(mod_root: Path, payload: dict) -> dict:
+    date, region = payload["date"], payload["region"]
     module = _load_helper(
-        mod_root / "tools" / "analysis" / "focus_overlap_report.py", "focus overlap", _OVERLAP_API
+        mod_root / "tools" / "analysis" / "focus_overlap_report.py",
+        "focus overlap",
+        (*_OVERLAP_API, "parse_region") if region else _OVERLAP_API,
     )
     source = Path(payload["file"])
-    date, region = payload["date"], payload["region"]
     scenario = module.Scenario(
         tag=payload["tag"],
         completed=frozenset(payload["completed"]),

@@ -303,6 +303,12 @@ def test_shim_region_and_adjacent_filters(monkeypatch, tmp_path):
     assert inverted["positions_total"] == 0
     assert inverted["positions"] == []
 
+    del module.parse_region
+    assert overlap(include_positions=True) == default
+    unsupported = overlap(region="0,1,0,1")
+    assert unsupported["ok"] is False and unsupported["unsupported"] is True
+    assert unsupported["error"] == "Upstream focus overlap API is missing: parse_region"
+
 
 def test_shim_gives_the_file_tree_to_helpers_that_read_it(monkeypatch, tmp_path):
     root = tmp_path / "mod"

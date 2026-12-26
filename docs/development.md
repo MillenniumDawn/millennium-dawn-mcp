@@ -263,9 +263,11 @@ are smaller than real data.
 
 Two workflows under `.github/workflows/`:
 
-- **`ci.yml`** (every PR + push to main): ruff check, ruff format check, and
-  mypy on 3.14; `pytest -q -n auto` on a 3.14/3.15 matrix. Integration tests
-  (including the perf budget) skip there — no `MD_MOD_ROOT` on the runner.
+- **`ci.yml`** (every PR + push to main): `lint` runs ruff check, ruff format
+  check, mypy and actionlint, then installs the server without dev extras and
+  starts it; `test` runs `pytest -q -n auto` on a 3.14/3.15 matrix, with the
+  coverage gates on 3.14. Integration tests (including the perf budget) skip
+  there — no `MD_MOD_ROOT` on the runner.
 - **`nightly.yml`** (cron + manual dispatch): sparse-clones Millennium-Dawn
   main (~380 MB instead of the 8 GB full tree) and runs every fast validator
   through `pytest -m integration`. This is the validator-coupling drift check
@@ -277,18 +279,22 @@ Two workflows under `.github/workflows/`:
 
 ### Required PR checks
 
-[Required PR checks](../.github/rulesets/required-ci.json) is an importable
-GitHub branch ruleset. In **Settings > Rules > Rulesets**, import the JSON as
-an additional ruleset. Keep the existing review and push rules. Committing the
-file does not apply it to GitHub.
+[Required PR checks](../.github/rulesets/required-ci.json) describes the GitHub
+ruleset. Committing the file does not change GitHub settings. When switching
+from individual checks, land outstanding PRs that lack `CI result` first. Verify
+`CI result` passed on the migration PR. In **Settings > Rules > Rulesets**, edit
+**Required PR checks** to replace the old checks with `CI result` from GitHub
+Actions. Adding a second ruleset would still require the old checks. Leave the
+review and push rules in place.
 
-The ruleset requires the GitHub Actions jobs listed in the JSON. The Ubuntu
-26.04 trial and nightly integration are not merge gates. If a required job is
-renamed, confirm the new check name on a PR before updating the live ruleset.
+`CI result` requires successful lint, Python tests and Windows cache checks.
+Update both its `needs` list and its verdict when changing jobs. The Ubuntu
+26.04 trial and nightly integration are not merge gates.
 
-`portable-cache (macos-latest)` runs only when a PR touches the code or tests it
-covers, and otherwise reports as skipped, which counts as passed. GitHub cancels
-it when no macOS runner is free; rerun it then.
+`portable-cache (macos-latest)` may skip only when lint reports that the PR is
+out of scope. In scope, a failed job blocks merging but a cancelled job does
+not. GitHub sometimes cancels a job when no runner is free. The verdict cannot
+distinguish cancellation reasons. Nightly runs the same tests on main.
 
 ### Parser comparison
 

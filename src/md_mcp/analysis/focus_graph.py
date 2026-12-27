@@ -33,6 +33,7 @@ small and load-bearing for review.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -247,130 +248,162 @@ def _path_entry(
     if real is None:
         return {"focus": requested, "found": False}
 
-    def cost_of(fid: str) -> float:
-        return _read_cost(by_id[fid].get("cost"))[0]
+    chosen, unresolved, expanded = _expand_prerequisites(real, by_id)
+    pruned = _prune_unneeded(chosen, real, by_id)
 
-    closure_cache: dict[str, tuple[frozenset, float]] = {}
+    chain = _completion_order(chosen, by_id)
+    entry: dict = {
+        "focus": real,
+        "found": True,
+        # Bounded greedy closure + prune — approximate by construction.
+        "estimate_approximate": True,
+        "estimated_focus_count": len(chosen),
+        "estimated_days": round(sum(_cost_of(f, by_id) for f in chosen) * _DAYS_PER_COST, 1),
+        "chain": chain[:100],
+        "chain_truncated": len(chain) > 100,
+        "ai_will_do": by_id[real].get("ai_will_do"),
+    }
+    reliability = []
+    if chosen & cycle_ids:
+        reliability.append("prerequisite cycle in closure; see top-level cycles")
+    if not expanded:
+        reliability.append("expansion budget stopped early; closure may be incomplete")
+    if not pruned:
+        reliability.append("pruning budget stopped early; estimate may be larger than needed")
+    if reliability:
+        entry["estimate_unreliable"] = "; ".join(reliability)
+    if mutex_conflicts := _mutex_conflicts(chosen, by_id):
+        entry["mutex_conflicts"] = mutex_conflicts
+    # Pruning may have dropped the focus that owns an unresolved group.
+    if unresolved := [group for group in unresolved if group["focus"] in chosen]:
+        entry["unresolved_prereq_groups"] = unresolved
+    prereqs = {m for f in chosen for group in by_id[f]["prerequisites"] for m in group}
+    if dangling := prereqs - by_id.keys():
+        entry["dangling_prereqs"] = sorted(dangling)
+    if defaulted := sum(1 for f in chosen if _read_cost(by_id[f].get("cost"))[1]):
+        entry["cost_defaulted_count"] = defaulted
+    return entry
 
-    def closure_of(fid: str, visiting: frozenset = frozenset()) -> tuple[frozenset, float]:
-        """Cheapest standalone closure: each OR group takes its cheapest member closure."""
-        if fid in closure_cache:
-            return closure_cache[fid]
-        if fid in visiting:
-            # Cycle: count self only; the entry is flagged unreliable below.
-            return frozenset({fid}), cost_of(fid)
-        closure = {fid}
-        for group in by_id[fid]["prerequisites"]:
-            if closure.intersection(group):
-                continue
-            options = [closure_of(m, visiting | {fid}) for m in group if m in by_id]
-            if options:
-                # min keeps the first-declared member on a cost tie.
-                closure |= min(options, key=lambda option: option[1])[0]
-        result = (frozenset(closure), sum(cost_of(item) for item in closure))
-        closure_cache[fid] = result
-        return result
 
-    def _closure_clashes(cs: frozenset, against: set) -> bool:
-        """True if adding cs would put two mutually exclusive focuses in the plan."""
-        for a in cs:
-            for b in by_id[a]["mutually_exclusive"]:
-                if a != b and (b in cs or b in against):
-                    return True
-        for s in against:
-            for b in by_id[s]["mutually_exclusive"]:
-                if b in cs:
-                    return True
-        return False
+def _cost_of(fid: str, by_id: dict[str, dict]) -> float:
+    return _read_cost(by_id[fid].get("cost"))[0]
 
-    chosen: set[str] = {real}
-    decided: set[tuple[str, int]] = set()  # (focus id, group index) already handled
+
+def _cheapest_closure(
+    fid: str,
+    by_id: dict[str, dict],
+    cache: dict[str, tuple[frozenset, float]],
+    visiting: frozenset = frozenset(),
+) -> tuple[frozenset, float]:
+    """`fid` plus the cheapest member closure of each OR group, and what they all cost."""
+    if fid in cache:
+        return cache[fid]
+    if fid in visiting:
+        # Cycle: count self only; the entry is flagged unreliable.
+        return frozenset({fid}), _cost_of(fid, by_id)
+    closure = {fid}
+    for group in by_id[fid]["prerequisites"]:
+        if closure.intersection(group):
+            continue
+        options = [
+            _cheapest_closure(m, by_id, cache, visiting | {fid}) for m in group if m in by_id
+        ]
+        if options:
+            # min keeps the first-declared member on a cost tie.
+            closure |= min(options, key=lambda option: option[1])[0]
+    cache[fid] = frozenset(closure), sum(_cost_of(item, by_id) for item in closure)
+    return cache[fid]
+
+
+def _closure_clashes(closure: frozenset, chosen: set, by_id: dict[str, dict]) -> bool:
+    """True if adding `closure` would put two mutually exclusive focuses in the plan."""
+    return any(
+        a != b and (b in closure or b in chosen)
+        for a in closure
+        for b in by_id[a]["mutually_exclusive"]
+    ) or any(b in closure for a in chosen for b in by_id[a]["mutually_exclusive"])
+
+
+def _expand_prerequisites(real: str, by_id: dict[str, dict]) -> tuple[set[str], list[dict], bool]:
+    """Add closures to `{real}` until every prerequisite group is met.
+
+    Returns the chosen focuses, the groups with no known member, and whether it
+    finished within the round budget.
+    """
+    chosen = {real}
     unresolved: list[dict] = []
-    reliability: list[str] = []
+    decided: set[tuple[str, int]] = set()  # (focus id, group index) already handled
+    closures: dict[str, tuple[frozenset, float]] = {}
     rounds = 0
-    while True:
-        pending: list[tuple[str, int, list[str]]] = []
-        for owner in sorted(chosen):
-            for gi, group in enumerate(by_id[owner]["prerequisites"]):
-                if (owner, gi) in decided or (set(group) & chosen):
-                    continue
-                pending.append((owner, gi, group))
-        if not pending:
-            break
+    while pending := [
+        (owner, index, group)
+        for owner in sorted(chosen)
+        for index, group in enumerate(by_id[owner]["prerequisites"])
+        if (owner, index) not in decided and chosen.isdisjoint(group)
+    ]:
+        if rounds == _MAX_EXPANSION_ROUNDS:
+            return chosen, unresolved, False
         rounds += 1
-        if rounds > _MAX_EXPANSION_ROUNDS:
-            reliability.append("expansion budget stopped early; closure may be incomplete")
-            break
-        for owner, gi, group in pending:
-            if set(group) & chosen:
+        for owner, index, group in pending:
+            if not chosen.isdisjoint(group):
                 continue  # satisfied by an earlier addition this round
-            resolvable = [m for m in group if m in by_id]
-            if not resolvable:
-                decided.add((owner, gi))
+            decided.add((owner, index))
+            known = [m for m in group if m in by_id]
+            if not known:
                 unresolved.append({"focus": owner, "group": sorted(set(group))})
                 continue
-
-            # Rank: cheapest standalone closure, then widest coverage of the
-            # round's still-pending groups (shared ancestors), then id, for
-            # deterministic ties. Precomputed tuples; the id is unique so the
-            # sort never compares the closures themselves.
+            # Cheapest standalone closure first, then widest coverage of the round's
+            # pending groups (shared ancestors), then id, for deterministic ties. The
+            # id is unique, so the sort never compares the closures themselves.
             scored: list[tuple[float, int, str, frozenset]] = []
-            for m in resolvable:
-                cs, ccost = closure_of(m)
-                covers = sum(1 for _o, _gi, g2 in pending if set(g2) & cs)
-                scored.append((ccost, -covers, m, cs))
-            scored.sort()
+            for m in known:
+                closure, cost = _cheapest_closure(m, by_id, closures)
+                covers = sum(1 for *_, other in pending if not closure.isdisjoint(other))
+                scored.append((cost, -covers, m, closure))
+            ranked = [closure for *_, closure in sorted(scored)]
+            # When every candidate clashes with the plan, keep the best-ranked one and
+            # let the final mutex scan report it.
+            chosen |= next((c for c in ranked if not _closure_clashes(c, chosen, by_id)), ranked[0])
+    return chosen, unresolved, True
 
-            pick_cs: Optional[frozenset] = None
-            for _ccost, _covers, _m, cs in scored:
-                if not _closure_clashes(cs, chosen):
-                    pick_cs = cs
-                    break
-            if pick_cs is None:
-                # Every candidate clashes with the plan; keep the best-ranked
-                # (cheapest) one and let the final mutex scan report it.
-                pick_cs = scored[0][3]
-            chosen |= set(pick_cs)
-            decided.add((owner, gi))
 
-    def _needed_solely(cand: str, pool: set) -> bool:
-        """True if some other member of pool is only satisfied by cand right now."""
-        for owner in pool:
-            if owner == cand:
-                continue
-            for group in by_id[owner]["prerequisites"]:
-                if set(group) & pool == {cand}:
-                    return True
-        return False
+def _prune_unneeded(chosen: set[str], real: str, by_id: dict[str, dict]) -> bool:
+    """Drop from `chosen`, costliest first, every focus but `real` that no other one needs.
 
-    for pass_no in range(_MAX_PRUNE_PASSES):
-        progress = False
-        for cand in sorted(chosen - {real}, key=lambda f2: (-cost_of(f2), f2)):
-            if not _needed_solely(cand, chosen):
-                chosen.discard(cand)
-                progress = True
-        if not progress:
-            break
-        if pass_no == _MAX_PRUNE_PASSES - 1:
-            reliability.append("pruning budget stopped early; estimate may be larger than needed")
+    Returns whether it finished within the pass budget.
+    """
+    for _ in range(_MAX_PRUNE_PASSES):
+        before = len(chosen)
+        for candidate in sorted(chosen - {real}, key=lambda f: (-_cost_of(f, by_id), f)):
+            if not _needed_solely(candidate, chosen, by_id):
+                chosen.discard(candidate)
+        if len(chosen) == before:
+            return True
+    return False
 
-    dangling = {
-        m for f2 in chosen for group in by_id[f2]["prerequisites"] for m in group if m not in by_id
+
+def _needed_solely(candidate: str, chosen: set[str], by_id: dict[str, dict]) -> bool:
+    """True if `candidate` is the only chosen member of another focus's prerequisite group."""
+    return any(
+        chosen.intersection(group) == {candidate}
+        for owner in chosen
+        if owner != candidate
+        for group in by_id[owner]["prerequisites"]
+    )
+
+
+def _mutex_conflicts(chosen: set[str], by_id: dict[str, dict]) -> list[dict]:
+    pairs = {
+        (min(a, b), max(a, b))
+        for a in chosen
+        for b in by_id[a]["mutually_exclusive"]
+        if b in chosen and a != b
     }
-    unresolved = [u for u in unresolved if u["focus"] in chosen]
-    mutex_conflicts = [
-        {"focus": lo, "mutually_exclusive_with": hi}
-        for lo, hi in sorted(
-            {
-                tuple(sorted((a, b)))
-                for a in chosen
-                for b in by_id[a]["mutually_exclusive"]
-                if b in chosen and a != b
-            }
-        )
-    ]
+    return [{"focus": lo, "mutually_exclusive_with": hi} for lo, hi in sorted(pairs)]
 
-    # Completion order: prereq depth within the chosen set, ties by id.
+
+def _completion_order(chosen: Collection[str], by_id: dict[str, dict]) -> list[str]:
+    """`chosen` by prerequisite depth within the set, ties by id."""
     depth: dict[str, int] = {}
 
     def depth_of(fid: str, visiting: frozenset) -> int:
@@ -381,38 +414,11 @@ def _path_entry(
         parents = [
             m for group in by_id[fid]["prerequisites"] for m in group if m in chosen and m != fid
         ]
-        d = 1 + max((depth_of(p, visiting | {fid}) for p in parents), default=-1)
-        depth[fid] = d
-        return d
+        depth[fid] = 1 + max((depth_of(p, visiting | {fid}) for p in parents), default=-1)
+        return depth[fid]
 
-    chain = sorted(chosen, key=lambda f: (depth_of(f, frozenset()), f))
-
-    defaulted = sum(1 for f in chosen if _read_cost(by_id[f].get("cost"))[1])
-    entry: dict = {
-        "focus": real,
-        "found": True,
-        # Bounded greedy closure + prune — approximate by construction.
-        "estimate_approximate": True,
-        "estimated_focus_count": len(chosen),
-        "estimated_days": round(sum(cost_of(f) for f in chosen) * _DAYS_PER_COST, 1),
-        "chain": chain[:100],
-        "chain_truncated": len(chain) > 100,
-        "ai_will_do": by_id[real].get("ai_will_do"),
-    }
-    if chosen & cycle_ids:
-        # The closure includes a prereq cycle; the estimate cannot be trusted.
-        reliability.insert(0, "prerequisite cycle in closure; see top-level cycles")
-    if reliability:
-        entry["estimate_unreliable"] = "; ".join(reliability)
-    if mutex_conflicts:
-        entry["mutex_conflicts"] = mutex_conflicts
-    if unresolved:
-        entry["unresolved_prereq_groups"] = unresolved
-    if dangling:
-        entry["dangling_prereqs"] = sorted(dangling)
-    if defaulted:
-        entry["cost_defaulted_count"] = defaulted
-    return entry
+    # In a cycle, depth depends on which focus is visited first.
+    return sorted(sorted(chosen), key=lambda f: depth_of(f, frozenset()))
 
 
 def _find_cycles(graph: dict[str, list[str]]) -> list[list[str]]:

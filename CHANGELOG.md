@@ -37,6 +37,8 @@
 
 ### Fixed
 
+- `focus_graph(detail="paths")` lists the `chain` of a focus with a prerequisite cycle in the
+  same order every time. Before, the order could change when the server restarted.
 - `generate_missing_loc` returns as many keys as fit in one response, and `next_offset` for the
   rest. Before, a large `limit` gave `returned: 0` next to a full text, or no text at all. Later
   pages leave out the header and BOM, so joined pages are one valid file.

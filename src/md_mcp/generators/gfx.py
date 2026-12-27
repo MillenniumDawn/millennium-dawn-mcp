@@ -226,7 +226,8 @@ def generate_gfx_merge(
         if not new_trunc:
             txt += "}\n"
 
-    result = {
+    page_keys = ("changed", "scan_duplicates", "orphaned", "deduped", "conflicts", "new")
+    result: dict = {
         "ok": True,
         "gfx_file": gfx_file,
         "exists": exists,
@@ -246,23 +247,11 @@ def generate_gfx_merge(
         "conflicts": cf_s,
         "scan_duplicates": sd_s,
         "truncated": new_trunc or ch_trunc or or_trunc or du_trunc or cf_trunc or sd_trunc,
-        "returned": len(new_s) + len(ch_s) + len(or_s) + len(du_s) + len(cf_s) + len(sd_s),
     }
+    result["returned"] = sum(len(result[key]) for key in page_keys)
     if include_file:
         result["file_txt"] = merged["txt"]
-    return enforce_budget(
-        result,
-        heavy_keys=(
-            "file_txt",
-            "changed",
-            "scan_duplicates",
-            "orphaned",
-            "deduped",
-            "conflicts",
-            "new",
-            "txt",
-        ),
-    )
+    return enforce_budget(result, heavy_keys=("file_txt", *page_keys, "txt"), page_keys=page_keys)
 
 
 def merge_gfx_text(

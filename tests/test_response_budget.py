@@ -104,6 +104,23 @@ def test_enforce_budget_resets_counters_of_a_dropped_key():
     assert out["other_returned"] == 3
 
 
+def test_enforce_budget_recounts_pages_before_deciding_what_else_to_drop():
+    result = {"first": ["x" * 5000], "second": ["keep"], "returned": 2, "truncated": False}
+    expected = {
+        "first_dropped": 1,
+        "second": ["keep"],
+        "returned": 1,
+        "truncated": True,
+        "size_truncated": True,
+    }
+
+    out = enforce_budget(result, budget=_byte_size(expected), page_keys=("first", "second"))
+
+    assert out == expected
+    assert result["returned"] == 2
+    assert result["truncated"] is False
+
+
 def test_enforce_budget_keeps_empty_pages_when_another_list_overflows():
     result = {"items": [], "items_returned": 0, "items_truncated": False, "errors": ["x" * 5000]}
     out = enforce_budget(result, budget=1000, heavy_keys=("items", "errors"))

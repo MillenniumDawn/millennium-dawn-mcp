@@ -87,15 +87,19 @@ sliced, truncated, total = paginate(matches, offset=0, limit=100)
 return {"total": total, "returned": len(sliced), "truncated": truncated, "matches": sliced}
 ```
 
-### `enforce_budget(result, *, budget=BUDGET_BYTES, heavy_keys=())`
+### `enforce_budget(result, *, budget=BUDGET_BYTES, heavy_keys=(), page_keys=())`
 
 If the SDK-serialized MCP result exceeds `budget`, drop keys from `heavy_keys`
-in order until it fits. Empty lists keep their existing counters and are not dropped.
+in order until it fits. Empty lists and dictionaries keep their existing counters.
 Each dropped key gets a `<key>_dropped: <original_count>`
 sibling and the result is tagged `size_truncated=True`. If the result has
 `<key>_returned` or `<key>_truncated`, they become `0` and `True`.
-Wrappers with other pagination metadata should update `returned` and `truncated` after
-a payload is dropped, then check the corrected response against the same budget.
+
+Pass `page_keys` for the lists counted by `returned`. Dropping one sets
+`truncated=True` and updates `returned` (and its alias `count`, if present)
+before the next size check. If `heavy_keys` is empty, `page_keys` also gives
+the drop order. For a dropped page with `returned=0`, retry the same offset
+with a smaller `limit`.
 
 ```python
 return enforce_budget(

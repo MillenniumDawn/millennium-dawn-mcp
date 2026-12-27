@@ -91,7 +91,7 @@ def find_focuses_tool(
         "truncated": truncated,
         "matches": matches,
     }
-    return enforce_budget(result, heavy_keys=("matches", "partial_errors"))
+    return enforce_budget(result, heavy_keys=("matches", "partial_errors"), page_keys=("matches",))
 
 
 def _all_records(focus_index: FocusIndex):
@@ -134,7 +134,7 @@ def find_indexed_tool(
         if "country_file" in rec:
             match["country_file"] = rec["country_file"]
         matches.append(match)
-    result = enforce_budget(
+    return enforce_budget(
         {
             "ok": True,
             "query": query,
@@ -143,12 +143,8 @@ def find_indexed_tool(
             "truncated": truncated,
             "matches": matches,
         },
-        heavy_keys=("matches",),
+        page_keys=("matches",),
     )
-    if result.get("matches_dropped") is not None:
-        result["returned"] = 0
-        result["truncated"] = True
-    return result
 
 
 def _filter_deep(

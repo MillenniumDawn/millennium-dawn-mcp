@@ -338,7 +338,7 @@ def _run_parsed_script(
             "issues": issues[:limit],
         }
     )
-    return enforce_budget(result, heavy_keys=("issues",))
+    return enforce_budget(result, page_keys=("issues",))
 
 
 def _discover_mod_files(mod_root: Path, submod_root: Optional[Path]) -> list[str]:

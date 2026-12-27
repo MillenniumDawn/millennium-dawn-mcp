@@ -82,14 +82,16 @@ def enforce_budget(
     *,
     budget: int = BUDGET_BYTES,
     heavy_keys: Sequence[str] = (),
+    page_keys: Sequence[str] = (),
 ) -> dict:
     """If the emitted MCP result exceeds `budget` bytes, drop heavy keys.
 
-    Drops in `heavy_keys` order until the result fits, keeping empty lists and dicts.
-    Replaces each dropped key with `<key>_dropped: <original_count>` and sets
-    `size_truncated=True` on the result. A dropped key's `<key>_returned` and
-    `<key>_truncated` counters, when present, become 0 and True. This is a safety net — tools should
-    still apply their own paginate/detail defaults so they never reach here.
+    Drop in `heavy_keys` order (default: `page_keys`), keeping empty lists and dicts.
+    Each drop sets `<key>_dropped` and `size_truncated`, and resets that key's
+    `<key>_returned` and `<key>_truncated` counters when present.
+
+    `page_keys` names the lists counted by `returned` and its optional alias `count`.
+    Dropping one sets `truncated` and recounts the remaining lists before measuring again.
 
     The caller's input dict is never mutated: when over budget, drops are applied
     to a shallow copy that is returned.
@@ -110,7 +112,7 @@ def enforce_budget(
     # in the over-budget case.
     result = dict(result)
 
-    for k in heavy_keys:
+    for k in heavy_keys or page_keys:
         if k not in result:
             continue
         v = result[k]
@@ -123,6 +125,11 @@ def enforce_budget(
             result[f"{k}_returned"] = 0
         if f"{k}_truncated" in result:
             result[f"{k}_truncated"] = True
+        if k in page_keys:
+            result["returned"] = sum(len(result[key]) for key in page_keys if key in result)
+            if "count" in result:
+                result["count"] = result["returned"]
+            result["truncated"] = True
         result["size_truncated"] = True
         if mcp_result_size(result) <= budget:
             return result

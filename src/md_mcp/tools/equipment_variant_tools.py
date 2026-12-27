@@ -99,7 +99,7 @@ class EquipmentVariantChecker:
                 "truncated": truncated,
                 "issues": page,
             },
-            heavy_keys=("issues",),
+            page_keys=("issues",),
         )
 
     def _module_for_current_equipment(self) -> ModuleType:

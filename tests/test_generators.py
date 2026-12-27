@@ -1243,6 +1243,24 @@ def test_generate_gfx_merge_include_file_drops_when_over_budget(tmp_path):
     assert r.get("size_truncated") is True
     assert "file_txt" not in r
     assert r["file_txt_dropped"] >= 1
+    assert r["returned"] == 1
+    assert r["truncated"] is False
+
+
+def test_generate_gfx_merge_counts_only_lists_kept_under_budget(tmp_path):
+    existing = "spriteTypes = {\n" + _render("GFX_old", "x" * BUDGET_BYTES) + "}\n"
+    _plant_merge_mod(tmp_path, textures=["old", "new"], gfx_body=existing)
+
+    result = generate_gfx_merge(
+        tmp_path, texture_dir="gfx/icons", gfx_file="interface/icons.gfx", prefix="GFX_"
+    )
+
+    assert result["changed_total"] == result["changed_dropped"] == 1
+    assert "changed" not in result
+    assert result["new"] == ["GFX_new"]
+    assert result["returned"] == 1
+    assert result["truncated"] is True
+    assert mcp_result_size(result) <= BUDGET_BYTES
 
 
 def test_generate_gfx_merge_txt_is_bounded_by_limit(tmp_path):

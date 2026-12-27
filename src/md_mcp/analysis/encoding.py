@@ -122,7 +122,7 @@ def check_encoding(
         result["unreadable"] = unreadable
         if not checked:
             result["error"] = "None of the requested files could be read."
-    output = enforce_budget(
+    return enforce_budget(
         {
             **result,
             "ok": not unreadable or checked > 0,
@@ -137,7 +137,5 @@ def check_encoding(
             },
         },
         heavy_keys=("violations", "missing", "unreadable"),
+        page_keys=("violations",),
     )
-    if "violations_dropped" in output:
-        output.update(returned=0, truncated=True)
-    return output

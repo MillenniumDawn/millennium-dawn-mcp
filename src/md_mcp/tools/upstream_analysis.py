@@ -106,14 +106,7 @@ def tick_audit_tool(
         },
         timeout=_TICK_TIMEOUT,
     )
-    bounded = enforce_budget(result, heavy_keys=("tree", "rows", "hooks"))
-    if "hooks_dropped" in bounded and bounded["hooks_dropped"] != 0:
-        bounded["returned"] = 0
-        bounded["truncated"] = True
-    if "rows_dropped" in bounded and bounded["rows_dropped"] != 0:
-        bounded["returned"] = 0
-        bounded["truncated"] = True
-    return enforce_budget(bounded, heavy_keys=())
+    return enforce_budget(result, heavy_keys=("tree", "rows", "hooks"), page_keys=("rows", "hooks"))
 
 
 def tick_spot_check_tool(
@@ -147,13 +140,9 @@ def tick_spot_check_tool(
         },
         timeout=_TICK_SPOT_TIMEOUT,
     )
-    result = enforce_budget(result, heavy_keys=("findings", "diagnostics", "assumptions"))
-    dropped = result.get("findings_dropped")
-    if dropped is not None:
-        # Findings page with unprefixed counters, which enforce_budget cannot see.
-        result["returned"] = 0
-        result["truncated"] = bool(result.get("total", dropped))
-    return enforce_budget(result, heavy_keys=("findings", "diagnostics", "assumptions"))
+    return enforce_budget(
+        result, heavy_keys=("findings", "diagnostics", "assumptions"), page_keys=("findings",)
+    )
 
 
 def estimate_gdp_tool(mod_root: Path, tag: str) -> dict:
@@ -468,11 +457,7 @@ def rename_focus_ids_tool(
         return enforce_budget(result, heavy_keys=("mapping", "files"))
     if "text" in result:
         return bounded_text(result, result.pop("text"), offset=offset)
-    bounded = enforce_budget(result, heavy_keys=("mapping", "files"))
-    if bounded.get("files_dropped") is not None:
-        bounded["returned"] = 0
-        bounded["truncated"] = bool(bounded.get("total"))
-    return enforce_budget(bounded, heavy_keys=())
+    return enforce_budget(result, heavy_keys=("mapping", "files"), page_keys=("files",))
 
 
 def _focus_source_path(

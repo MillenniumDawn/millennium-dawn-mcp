@@ -57,12 +57,17 @@ line-length = 100
 target-version = "py314"
 
 [tool.ruff.lint]
-select = ["B", "E", "F", "I", "RUF", "SIM", "UP006", "W"]
+# D100 to D104 ask every public module, class, function and package for a docstring.
+select = [
+    "B", "D100", "D101", "D102", "D103", "D104", "E", "F", "I", "RUF", "SIM", "UP006", "W",
+]
 ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tool docstrings are the exact MCP descriptions sent to agents; keep them one-line.
 "src/md_mcp/server.py" = ["E501"]
+# A test's name says what it tests.
+"tests/**" = ["D"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["md_mcp"]

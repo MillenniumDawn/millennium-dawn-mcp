@@ -35,7 +35,7 @@ MAX_SAMPLES = 3
 SNIPPET_CHARS = 120
 
 _WORD = re.compile(r"\w+")
-# Turns ASCII script into its word runs with `translate` and `split`, twice as fast as a regex.
+# Turns ASCII text into its word runs with `translate` and `split`, twice as fast as a regex.
 _ASCII_NON_WORDS = {code: " " for code in range(128) if not _WORD.match(chr(code))}
 _BRACKETED = re.compile(r"\[(\w+)\]")
 
@@ -607,10 +607,16 @@ def _meta_candidates(text: str, names: frozenset[str]) -> Iterator[tuple[int, st
 
 
 def _has_word(text: str, names: frozenset[str]) -> bool:
-    """Whether any of `names` occurs in `text` as a whole word."""
-    if text.isascii():
-        return not names.isdisjoint(text.translate(_ASCII_NON_WORDS).split())
-    return not names.isdisjoint(_WORD.findall(text))
+    """Whether any of `names` may occur in `text` as a whole word.
+
+    A non-ASCII letter ends a word here, so `éname` also counts as `name`. Callers
+    match the whole word themselves.
+    """
+    if not text.isascii():
+        if not all(map(str.isascii, names)):
+            return not names.isdisjoint(_WORD.findall(text))
+        text = text.encode("ascii", "replace").decode("ascii")
+    return not names.isdisjoint(text.translate(_ASCII_NON_WORDS).split())
 
 
 def _call_hits(

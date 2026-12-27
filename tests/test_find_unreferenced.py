@@ -613,6 +613,20 @@ def test_word_prefilter_finds_whole_words_only(text, found, extra):
     assert _has_word(text + extra, frozenset({"my_effect"})) is found
 
 
+def test_word_prefilter_finds_a_non_ascii_name():
+    assert _has_word("é_effect = yes", frozenset({"é_effect"}))
+    assert not _has_word("e_effect = yes", frozenset({"é_effect"}))
+
+
+def test_name_glued_to_a_non_ascii_letter_is_not_a_reference(fake_mod_root):
+    _write(fake_mod_root, "common/scripted_effects/fx.txt", "a_effect = {\n}\nb_effect = {\n}\n")
+    _write(fake_mod_root, "events/call.txt", "éa_effect = yes\nb_effect = yes\n")
+
+    result = _run(fake_mod_root, "scripted_effect", "common/scripted_effects/fx.txt")
+
+    assert result["unreferenced"] == ["a_effect"]
+
+
 def test_scripted_name_the_word_scan_cannot_see_still_counts(fake_mod_root):
     _write(
         fake_mod_root,

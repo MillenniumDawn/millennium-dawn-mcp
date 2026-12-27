@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import re
 from pathlib import Path
@@ -786,6 +787,26 @@ def test_record_without_the_primary_key_is_kept_out_of_the_key_map(tmp_path, cac
     index = _KeylessIndex(_one_file_mod(tmp_path), cache_dir, include_vanilla=False)
 
     assert index.list_keys() == ["TST_keyed"]
+
+
+def test_rebuild_pauses_the_garbage_collector_and_restores_it(tmp_path, cache_dir, monkeypatch):
+    collecting: list[bool] = []
+
+    def parse(abs_path: str, relpath: str, close_blocks_at_eof: bool = False) -> list[dict]:
+        collecting.append(gc.isenabled())
+        return [{"id": relpath}]
+
+    monkeypatch.setattr(_KeylessIndex, "parser_fn", staticmethod(parse))
+    root = _one_file_mod(tmp_path)
+    assert gc.isenabled()
+
+    _KeylessIndex(root, cache_dir, include_vanilla=False).ensure_fresh()
+    assert collecting == [False]
+    assert gc.isenabled()
+
+    with pytest.raises(NotImplementedError):
+        _NoParserIndex(root, cache_dir, include_vanilla=False).ensure_fresh()
+    assert gc.isenabled(), "a failed rebuild must turn collection back on"
 
 
 def test_parse_files_routes_the_vanilla_root_flag_per_file(tmp_path):

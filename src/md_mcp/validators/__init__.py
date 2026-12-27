@@ -1,3 +1,5 @@
+"""Discover and run the mod's validators, plus the constants the lint and validate tools share."""
+
 from .runner import ValidatorInfo, ValidatorRunner, available_validators, count_severities
 
 # Whole-mod cross-reference scans, minutes not seconds. Excluded from run-all

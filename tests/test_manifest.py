@@ -43,7 +43,9 @@ def _build_indexes(fake_mod_root, cache_dir):
 
 def test_manifest_default_returns_counts_only(fake_mod_root, cache_dir):
     """No include= argument → counts + tiny samples, no full lists."""
-    result = list_country_content("TST", fake_mod_root, **_build_indexes(fake_mod_root, cache_dir))
+    result = list_country_content(
+        "TST", fake_mod_root, indexes=_build_indexes(fake_mod_root, cache_dir)
+    )
     assert result["ok"]
     assert result["tag"] == "TST"
     assert "counts" in result
@@ -59,7 +61,7 @@ def test_manifest_include_specific_categories(fake_mod_root, cache_dir):
         "TST",
         fake_mod_root,
         include=["focuses", "decisions", "ideas"],
-        **_build_indexes(fake_mod_root, cache_dir),
+        indexes=_build_indexes(fake_mod_root, cache_dir),
     )
     assert result["tag"] == "TST"
     assert "TST_root" in result["focuses"]
@@ -75,7 +77,7 @@ def test_manifest_include_wildcard(fake_mod_root, cache_dir):
         "TST",
         fake_mod_root,
         include=["*"],
-        **_build_indexes(fake_mod_root, cache_dir),
+        indexes=_build_indexes(fake_mod_root, cache_dir),
     )
     assert "focuses" in result
     assert "decisions" in result
@@ -88,7 +90,7 @@ def test_manifest_rejects_unknown_include_categories(fake_mod_root, cache_dir):
         "TST",
         fake_mod_root,
         include=["focuses", "focus"],
-        **_build_indexes(fake_mod_root, cache_dir),
+        indexes=_build_indexes(fake_mod_root, cache_dir),
     )
     assert result["ok"] is False
     assert "['focus']" in result["error"]
@@ -96,7 +98,9 @@ def test_manifest_rejects_unknown_include_categories(fake_mod_root, cache_dir):
 
 
 def test_manifest_bounds_unknown_include_error(fake_mod_root):
-    result = list_country_content("TST", fake_mod_root, include=["*", "x" * BUDGET_BYTES])
+    result = list_country_content(
+        "TST", fake_mod_root, indexes={}, include=["*", "x" * BUDGET_BYTES]
+    )
     assert result["ok"] is False
     assert mcp_result_size(result) <= BUDGET_BYTES
     assert "focuses" in result["error"]
@@ -109,7 +113,7 @@ def test_manifest_limit_per_category(fake_mod_root, cache_dir):
         fake_mod_root,
         include=["focuses"],
         limit_per_category=1,
-        **_build_indexes(fake_mod_root, cache_dir),
+        indexes=_build_indexes(fake_mod_root, cache_dir),
     )
     assert len(result["focuses"]) == 1
     assert result.get("focuses_truncated") is True
@@ -188,8 +192,7 @@ def test_manifest_uses_explicit_country_file_mapping_for_long_names(fake_mod_roo
     result = list_country_content(
         "TST",
         fake_mod_root,
-        country_tag_index=tags,
-        event_index=cast(EventIndex, event_adapter),
+        indexes={"country_tag_index": tags, "event_index": cast(EventIndex, event_adapter)},
         include=["events", "event_files", "history_files"],
     )
 
@@ -218,7 +221,9 @@ def test_history_tag_separator_is_independent_of_country_long_name(fake_mod_root
     result = list_country_content(
         "PER",
         fake_mod_root,
-        country_tag_index=CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False),
+        indexes={
+            "country_tag_index": CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False)
+        },
         include=["history_files"],
     )
 
@@ -233,13 +238,17 @@ def test_manifest_includes_definition_categories(fake_mod_root, cache_dir):
     result = list_country_content(
         "TST",
         fake_mod_root,
-        country_tag_index=CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False),
-        character_index=CharacterIndex(fake_mod_root, cache_dir, include_vanilla=False),
-        trait_index=TraitIndex(fake_mod_root, cache_dir, include_vanilla=False),
-        scripted_effect_index=ScriptedEffectIndex(fake_mod_root, cache_dir, include_vanilla=False),
-        scripted_trigger_index=ScriptedTriggerIndex(
-            fake_mod_root, cache_dir, include_vanilla=False
-        ),
+        indexes={
+            "country_tag_index": CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False),
+            "character_index": CharacterIndex(fake_mod_root, cache_dir, include_vanilla=False),
+            "trait_index": TraitIndex(fake_mod_root, cache_dir, include_vanilla=False),
+            "scripted_effect_index": ScriptedEffectIndex(
+                fake_mod_root, cache_dir, include_vanilla=False
+            ),
+            "scripted_trigger_index": ScriptedTriggerIndex(
+                fake_mod_root, cache_dir, include_vanilla=False
+            ),
+        },
         include=["country_tags", "characters", "character_files", "traits"],
     )
     assert result["country_tags"] == ["TST"]
@@ -257,7 +266,7 @@ def test_manifest_counts_scanned_and_indexed_mio_file_once(fake_mod_root, cache_
     result = list_country_content(
         "TST",
         fake_mod_root,
-        registry_indexes={"mio_index": MioIndex(fake_mod_root, cache_dir)},
+        indexes={"mio_index": MioIndex(fake_mod_root, cache_dir)},
         include=["mios", "mio_files"],
     )
 
@@ -275,7 +284,7 @@ def test_manifest_loc_files_cover_every_language(tmp_path):
     write_loc(root, "localisation/english/MD_focus_USA_I_english.yml", "l_english", "K", "v")
     index = LocalisationIndex(root, tmp_path / "cache", None, langs=("en",))
 
-    result = list_country_content("USA", root, loc_index=index, include=["loc_files"])
+    result = list_country_content("USA", root, indexes={"loc_index": index}, include=["loc_files"])
 
     assert result["loc_files"] == [
         "localisation/english/MD_focus_USA_l_english.yml",
@@ -311,7 +320,9 @@ def test_history_files_are_empty_for_a_tag_the_index_does_not_know(fake_mod_root
     result = list_country_content(
         "ZZZ",
         fake_mod_root,
-        country_tag_index=CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False),
+        indexes={
+            "country_tag_index": CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False)
+        },
         include=["history_files"],
     )
 
@@ -352,8 +363,7 @@ def test_manifest_matches_numbered_and_suffixed_country_event_files(
     result = list_country_content(
         "TST",
         fake_mod_root,
-        country_tag_index=tags,
-        event_index=events,
+        indexes={"country_tag_index": tags, "event_index": events},
         include=["events", "event_files"],
     )
 
@@ -368,7 +378,10 @@ def test_manifest_does_not_match_a_longer_country_name(fake_mod_root, cache_dir)
     tags = CountryTagIndex(fake_mod_root, cache_dir, include_vanilla=False)
 
     result = list_country_content(
-        "TST", fake_mod_root, country_tag_index=tags, event_index=events, include=["events"]
+        "TST",
+        fake_mod_root,
+        indexes={"country_tag_index": tags, "event_index": events},
+        include=["events"],
     )
 
     assert "tr.1" not in result["events"]

@@ -57,6 +57,7 @@ def _parse_root(
 def parse_country_tag_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> Optional[list[dict]]:
+    """One record per `TAG = "countries/..."` line, or None if the file cannot be read or parsed."""
     parsed = _parse_root(abs_path, relpath, close_blocks_at_eof)
     if isinstance(parsed, ParseResult):
         return None
@@ -104,6 +105,7 @@ def _wrapped_records(
 def parse_trait_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> Optional[list[dict]]:
+    """One record per leader trait, or None when the file cannot be read or parsed."""
     parsed = _parse_root(abs_path, relpath, close_blocks_at_eof)
     if isinstance(parsed, ParseResult):
         return None
@@ -135,12 +137,14 @@ def _parse_scripted_file(
 def parse_scripted_effect_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> ParseResult:
+    """One record per scripted effect, inside or outside a `scripted_effects` block."""
     return _parse_scripted_file(abs_path, relpath, close_blocks_at_eof, kind="scripted_effect")
 
 
 def parse_scripted_trigger_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> ParseResult:
+    """One record per scripted trigger, inside or outside a `scripted_triggers` block."""
     return _parse_scripted_file(abs_path, relpath, close_blocks_at_eof, kind="scripted_trigger")
 
 
@@ -176,6 +180,7 @@ def parse_named_blocks_file(
 def parse_on_action_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> ParseResult:
+    """One record per on-action inside `on_actions`."""
     return parse_named_blocks_file(
         abs_path, relpath, close_blocks_at_eof, kind="on_action", wrapper="on_actions"
     )
@@ -184,6 +189,7 @@ def parse_on_action_file(
 def parse_technology_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> ParseResult:
+    """One record per technology inside `technologies`."""
     return parse_named_blocks_file(
         abs_path, relpath, close_blocks_at_eof, kind="technology", wrapper="technologies"
     )
@@ -192,12 +198,14 @@ def parse_technology_file(
 def parse_dynamic_modifier_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> ParseResult:
+    """One record per dynamic modifier."""
     return parse_named_blocks_file(abs_path, relpath, close_blocks_at_eof, kind="dynamic_modifier")
 
 
 def parse_modifier_definition_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> ParseResult:
+    """One record per modifier definition."""
     return parse_named_blocks_file(
         abs_path, relpath, close_blocks_at_eof, kind="modifier_definition"
     )
@@ -206,6 +214,7 @@ def parse_modifier_definition_file(
 def parse_country_history_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> ParseResult:
+    """One record for the tag named by the filename, as in `USA - United States.txt`."""
     parsed = _parse_root(abs_path, relpath, close_blocks_at_eof)
     if isinstance(parsed, ParseResult):
         return parsed
@@ -227,6 +236,7 @@ def parse_country_history_file(
 def parse_unit_history_file(
     abs_path: str, relpath: str, close_blocks_at_eof: bool = False
 ) -> ParseResult:
+    """One `oob` record for the file and one `division_template` record per template."""
     parsed = _parse_root(abs_path, relpath, close_blocks_at_eof)
     if isinstance(parsed, ParseResult):
         return parsed

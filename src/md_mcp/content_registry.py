@@ -38,6 +38,13 @@ from .paradox.schema import EVENT_KINDS
 
 @dataclass(frozen=True)
 class ContentType:
+    """One kind of mod content and how each tool treats it.
+
+    `CONTENT_TYPES` lists them; `build_registry_views` turns the fields into the
+    lookups the tools read. The first type whose `path_prefixes` match a path owns it,
+    so a narrower prefix must come before a broader one.
+    """
+
     name: str
     path_prefixes: tuple[str, ...] = ()
     index_attribute: str | None = None
@@ -306,10 +313,12 @@ REFERENCE_KIND_ALIASES = {
 
 
 def classify_content_path(path: str) -> str:
+    """Name of the content type that owns a mod-relative path, or `other`."""
     return classify_registered_path(path, CONTENT_TYPES)
 
 
 def classify_registered_path(path: str, content_types: tuple[ContentType, ...]) -> str:
+    """`classify_content_path` over an explicit registry. The first matching type wins."""
     normalized = path.replace("\\", "/")
     for item in content_types:
         if any(normalized.startswith(prefix) for prefix in item.path_prefixes):

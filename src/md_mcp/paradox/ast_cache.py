@@ -2,7 +2,7 @@
 
 `resolve_focus`, `focus_graph`, `check_refs`, the scope walkers and the `md://`
 resources all need the parsed AST of the same big files (`05_usa.txt` is 1.5 MB and
-takes ~850 ms to parse). Without a shared cache a single agent turn pays that cost
+takes a few hundred ms to parse). Without a shared cache a single agent turn pays that cost
 three or four times. `parse_cached` makes every repeat read a dict lookup.
 
 Invalidation is stat-based, like the persistent indexes: the key is
@@ -20,9 +20,9 @@ cross-mode reuse). The root is stored under whatever prefix the first caller use
 Failed parses are never cached, so every failure re-raises with the caller's own prefix.
 * The cache holds at most `MD_MCP_AST_CACHE_SIZE` files (default 32) and at most
   `MD_MCP_AST_CACHE_BYTES` of source text (default 8 MB, measured in characters).
-  An AST is roughly 23x its source size (`05_usa.txt`: 1.5 MB of text, ~29 MB of
+  An AST is roughly 18x its source size (`05_usa.txt`: 1.5 MB of text, ~24 MB of
   nodes), so the byte bound is what keeps a scope walk over hundreds of files from
-  pinning a gigabyte of trees: 8 MB of source pinned ~184 MB on the real mod. A
+  pinning a gigabyte of trees: 8 MB of source pins ~145 MB on the real mod. A
   file larger than the byte bound is parsed but not cached, and an edited file
   replaces its own stale entry rather than sitting beside it.
 """

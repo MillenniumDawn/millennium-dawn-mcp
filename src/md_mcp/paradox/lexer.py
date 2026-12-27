@@ -24,7 +24,6 @@ from .nodes import Token
 #
 # Deliberate divergences from `hoiparser.ts`: leading-`+` decimals, acute-initial
 # symbols, unsigned hex. Details and vanilla examples in docs/parser.md.
-#
 SYMBOL_PATTERN = (
     r"-\[\??[\w:\._@\-\^\/\u00A0-\u024F|][\w:\._@\-\?\^\/\u00A0-\u024F|]*\]"
     r"|(?:(?!0x[0-9a-fA-F])\d+|(?:\d+\.)?)"
@@ -53,6 +52,8 @@ _TOKEN_REGEX = re.compile(
 
 
 class LexError(Exception):
+    """Text the tokenizer or parser cannot accept, with its 1-based line and column."""
+
     def __init__(self, message: str, line: int, column: int, snippet: str):
         super().__init__(f"{message} at ({line}, {column}): {snippet}")
         self.line = line
@@ -86,25 +87,31 @@ class Tokenizer:
             if match is None:
                 self.throw("Invalid token")
 
-            self._pos = match.end()
             name = match.lastgroup
             if name is None:  # pragma: no cover — every alternative is a named group
                 self.throw("Invalid token")
-            value = match.group(name)
+            start, end = match.span(name)
+            self._pos = end
             if name != "comment":
-                return Token(value=value, start=self._pos - len(value), end=self._pos, type=name)
+                return Token(self._input[start:end], start, end, name)
 
     def peek(self) -> Token:
-        if self._pending is None:
-            self._pending = self._advance()
-        return self._pending
+        """Return the next token without consuming it."""
+        token = self._pending
+        if token is None:
+            token = self._pending = self._advance()
+        return token
 
     def next(self) -> Token:
-        token = self.peek()
+        """Consume and return the next token."""
+        token = self._pending
+        if token is None:
+            return self._advance()
         self._pending = None
         return token
 
     def throw(self, message: str, prev: bool = False) -> NoReturn:
+        """Raise `LexError` at the current position, or at the start of the last token read."""
         pos = self._prev_pos if prev else self._pos
         starts = self._line_starts
         if starts is None:

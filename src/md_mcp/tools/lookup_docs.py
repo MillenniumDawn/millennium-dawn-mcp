@@ -1,3 +1,5 @@
+"""Look up the mod's script documentation and its `.claude` docs, rules and skills."""
+
 from __future__ import annotations
 
 import difflib
@@ -46,6 +48,11 @@ def lookup_docs_tool(
     content_offset: int | float | str | None = None,
     content_limit: int | float | str | None = None,
 ) -> dict:
+    """List the entries of a documentation `kind`, or return the one named by `key`.
+
+    `limit` and `offset` page the list. `content_offset` and `content_limit` page the
+    text of a single long entry.
+    """
     normalized_kind = kind.lower() if isinstance(kind, str) else kind
     result_context = {"kind": kind}
     if key is not None:

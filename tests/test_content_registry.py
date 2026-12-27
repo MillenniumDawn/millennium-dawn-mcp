@@ -143,7 +143,7 @@ def test_synthetic_content_entry_routes_consumers_and_fixture_builder(tmp_path, 
     manifest_out = manifest.list_country_content(
         "TST",
         mod,
-        registry_indexes={"synthetic_index": SyntheticIndex()},
+        indexes={"synthetic_index": SyntheticIndex()},
         include=["synthetic_ids", "synthetic_files"],
     )
     assert manifest_out["synthetic_ids"] == ["TST_synthetic_id"]
@@ -175,13 +175,15 @@ def test_synthetic_content_entry_routes_consumers_and_fixture_builder(tmp_path, 
     cache = tmp_path / "cache"
     audit = check_refs(
         mod,
-        focus_index=FocusIndex(mod, cache),
-        event_index=EventIndex(mod, cache, None, include_vanilla=False),
-        idea_index=IdeaIndex(mod, cache, include_vanilla=False),
-        gfx_index=GfxIndex(mod, cache, None),
-        loc_index=LocalisationIndex(mod, cache, None),
-        decision_index=DecisionIndex(mod, cache, None, include_vanilla=False),
-        registry_indexes={"synthetic_index": UnresolvedSyntheticIndex()},
+        indexes={
+            "focus_index": FocusIndex(mod, cache),
+            "event_index": EventIndex(mod, cache, None, include_vanilla=False),
+            "idea_index": IdeaIndex(mod, cache, include_vanilla=False),
+            "gfx_index": GfxIndex(mod, cache, None),
+            "loc_index": LocalisationIndex(mod, cache, None),
+            "decision_index": DecisionIndex(mod, cache, None, include_vanilla=False),
+            "synthetic_index": UnresolvedSyntheticIndex(),
+        },
         files=["common/synthetic/audit.txt"],
         kinds=["synthetic"],
     )
@@ -189,13 +191,15 @@ def test_synthetic_content_entry_routes_consumers_and_fixture_builder(tmp_path, 
     assert audit["unresolved"][0]["ref"] == "MISSING_id"
     default_audit = check_refs(
         mod,
-        focus_index=FocusIndex(mod, cache),
-        event_index=EventIndex(mod, cache, None, include_vanilla=False),
-        idea_index=IdeaIndex(mod, cache, include_vanilla=False),
-        gfx_index=GfxIndex(mod, cache, None),
-        loc_index=LocalisationIndex(mod, cache, None),
-        decision_index=DecisionIndex(mod, cache, None, include_vanilla=False),
-        registry_indexes={"synthetic_index": UnresolvedSyntheticIndex()},
+        indexes={
+            "focus_index": FocusIndex(mod, cache),
+            "event_index": EventIndex(mod, cache, None, include_vanilla=False),
+            "idea_index": IdeaIndex(mod, cache, include_vanilla=False),
+            "gfx_index": GfxIndex(mod, cache, None),
+            "loc_index": LocalisationIndex(mod, cache, None),
+            "decision_index": DecisionIndex(mod, cache, None, include_vanilla=False),
+            "synthetic_index": UnresolvedSyntheticIndex(),
+        },
         files=["common/synthetic/audit.txt"],
     )
     assert "synthetic" not in default_audit["kinds_checked"]

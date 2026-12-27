@@ -620,10 +620,7 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
     ),
     "focus_overlap_scenarios": (
         {"file": "common/national_focus/test.txt", "tag": "TST"},
-        {
-            "ok": False,
-            "error": "This Millennium-Dawn checkout has no focus overlap analysis helper.",
-        },
+        {"ok": False, "unsupported": True},
     ),
     # The fake mod is not a git repository.
     "diff_summary": ({}, {"ok": False, "error": "git diff failed — is this a git repo?"}),

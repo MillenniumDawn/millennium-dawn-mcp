@@ -15,7 +15,6 @@ Two layers, matching the validator-wrapper convention:
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -27,6 +26,7 @@ from md_mcp.tools.lint_fixers import (
     fix_lint_tool,
 )
 from md_mcp.util.response import BUDGET_BYTES, MAX_TEXT_BYTES
+from tests.support.real_mod import copy_tools
 
 LINTING = "tools/linting"
 
@@ -745,21 +745,6 @@ def test_cleanup_or_truncation_clips_txt(tmp_path):
 # Integration: real upstream fixer cores, fixtures with known violations
 # ---------------------------------------------------------------------------
 
-_UPSTREAM_FILES = [
-    # shared_utils loads this file while importing validate_style.
-    Path("validation_config.json"),
-    Path("tools") / "shared_utils.py",
-    Path("tools") / "cleanup_or.py",
-    Path("tools") / "linting" / "fix_styling.py",
-    Path("tools") / "linting" / "fix_loc_yaml.py",
-    Path("tools") / "linting" / "check_common_mistakes.py",
-    Path("tools") / "linting" / "check_changelog.py",
-    # fix_styling imports validate_style, which imports validator_common.
-    Path("tools") / "validation" / "validate_style.py",
-    Path("tools") / "validation" / "validator_common.py",
-    Path("tools") / "validation" / "disk_cache.py",
-]
-
 _STYLING_VIOLATIONS = 'focus = {\n\tid = "TEST"\n    # === bad comment ===\n\ta = b   c =  d\n}\n'
 _STYLING_FIXED = 'focus = {\n\tid = "TEST"\n    # === bad comment ===\n\ta = b c = d\n}\n'
 
@@ -799,11 +784,7 @@ def upstream_root(tmp_path, real_mod_root) -> Path:
     written under mod_root, and newer shared_utils loads validation_config.json
     during imports. The real tree must never be touched.
     """
-    for rel in _UPSTREAM_FILES:
-        src = real_mod_root / rel
-        dst = tmp_path / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(src, dst)
+    copy_tools(real_mod_root, tmp_path)
     return tmp_path
 
 

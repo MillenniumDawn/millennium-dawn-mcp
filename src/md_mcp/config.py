@@ -22,6 +22,8 @@ VALIDATOR_MODES = {"isolated", "in_process", "subprocess"}  # subprocess = alias
 
 @dataclass
 class Settings:
+    """Resolved server configuration, built once at startup by `load`."""
+
     mod_root: Path
     vanilla_path: Optional[Path]
     cache_dir: Path

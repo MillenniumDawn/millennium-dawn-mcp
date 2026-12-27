@@ -6,6 +6,8 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
+from tests.support.real_mod import copy_tools
+
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "upstream"
 
 ISSUE_CLASS = """
@@ -163,12 +165,12 @@ def plant_focus_scenario(mod_root: Path, real_mod_root: Optional[Path] = None) -
     The small stand-ins in `tests/fixtures/upstream` by default, or the real
     scripts copied from `real_mod_root`, to check the stand-ins against them.
     """
-    if real_mod_root is None:
-        report = FIXTURES / "focus_overlap_report.py"
-        shared = FIXTURES / "focus_shared_utils.py"
-    else:
-        report = real_mod_root / "tools" / "analysis" / "focus_overlap_report.py"
-        shared = real_mod_root / "tools" / "shared_utils.py"
+    if real_mod_root is not None:
+        mod_root.mkdir(parents=True, exist_ok=True)
+        copy_tools(real_mod_root, mod_root)
+        return
+    report = FIXTURES / "focus_overlap_report.py"
+    shared = FIXTURES / "focus_shared_utils.py"
     (mod_root / "tools" / "analysis").mkdir(parents=True, exist_ok=True)
     shutil.copy(report, mod_root / "tools" / "analysis" / "focus_overlap_report.py")
     shutil.copy(shared, mod_root / "tools" / "shared_utils.py")

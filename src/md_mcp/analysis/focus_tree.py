@@ -25,7 +25,9 @@ class SupportsFilesForTag(Protocol):
 
     # Protocol method declaration: `...` is the abstract body, not a stub.
     # pi-lens-ignore: no-ellipsis-body
-    def files_for_tag(self, tag: str) -> list[str]: ...
+    def files_for_tag(self, tag: str) -> list[str]:
+        """Sorted files that define a focus of the country `tag`."""
+        ...
 
 
 def available_shared_files(

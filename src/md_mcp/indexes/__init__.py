@@ -1,3 +1,5 @@
+"""Cached indexes of the mod's definitions, one per content type."""
+
 from .ai_strategy import AiStrategyIndex
 from .base import GenericTxtIndex, IndexCache, file_signature
 from .character import CharacterIndex, TraitIndex

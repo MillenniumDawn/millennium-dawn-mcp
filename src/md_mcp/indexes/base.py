@@ -40,14 +40,18 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class FileSig:
+    """The mtime and size that decide whether a cached file is still current."""
+
     mtime_ns: int
     size: int
 
     def to_json(self) -> list:
+        """The `[mtime_ns, size]` pair stored in a manifest."""
         return [self.mtime_ns, self.size]
 
     @classmethod
     def from_json(cls, data: list) -> "FileSig":
+        """Read a stored pair. Raises ValueError for any other shape."""
         try:
             mtime_ns, size = data[0], data[1]
         except (TypeError, IndexError, KeyError) as e:
@@ -67,6 +71,7 @@ class ParseResult:
 
     @classmethod
     def failed(cls, stage: str, exc: Exception) -> "ParseResult":
+        """A failure in `stage` (`read` or `parse`), with the message cut to 200 characters."""
         return cls(None, f"{stage} failed: {exc}"[:200])
 
 
@@ -74,6 +79,7 @@ FILE_NOT_FOUND = ParseResult(None, "file not found")
 
 
 def file_signature(path: Path) -> FileSig | None:
+    """Stat a file, or return None when it no longer exists."""
     try:
         st = path.stat()
     except FileNotFoundError:
@@ -83,6 +89,8 @@ def file_signature(path: Path) -> FileSig | None:
 
 @dataclass
 class Staleness:
+    """How the files on disk differ from the ones a manifest describes."""
+
     stale: list[str]  # known files whose mtime/size moved
     removed: list[str]  # known files now missing
     added: list[str]  # new files not in the manifest
@@ -90,6 +98,7 @@ class Staleness:
 
 
 def compute_staleness(manifest: dict[str, FileSig], current: dict[str, FileSig]) -> Staleness:
+    """Sort every known and current path into stale, removed, added or unchanged."""
     stale: list[str] = []
     removed: list[str] = []
     unchanged: list[str] = []
@@ -162,6 +171,7 @@ class IndexCache:
     # ----- manifest ---------------------------------------------------------
 
     def load_manifest(self) -> dict[str, FileSig] | None:
+        """Read the stored signatures, or None when they are missing or corrupt."""
         if not self.manifest_path.exists():
             return None
         try:
@@ -176,6 +186,7 @@ class IndexCache:
             return None
 
     def save_manifest(self, sigs: dict[str, FileSig]) -> None:
+        """Store the signatures the cached data was built from."""
         self.dir.mkdir(parents=True, exist_ok=True)
         payload = {path: sig.to_json() for path, sig in sigs.items()}
         _atomic_write_text(self.manifest_path, json.dumps(payload))
@@ -183,6 +194,7 @@ class IndexCache:
     # ----- data (monolithic) ------------------------------------------------
 
     def load_data(self) -> dict | None:
+        """Read the single-file payload, or None when it is missing or not JSON."""
         if not self.data_path.exists():
             return None
         try:
@@ -194,12 +206,14 @@ class IndexCache:
             return None
 
     def save_data(self, payload: dict) -> None:
+        """Store the single-file payload."""
         self.dir.mkdir(parents=True, exist_ok=True)
         _atomic_write_text(self.data_path, json.dumps(payload))
 
     # ----- data (sharded, one shard per contributing file) -------------------
 
     def shard_path(self, relpath: str) -> Path:
+        """Where the shard of one content file is stored."""
         return self.shard_dir / shard_filename(relpath)
 
     def load_shard(self, relpath: str) -> tuple[list[dict] | None, str | None] | None:
@@ -229,6 +243,7 @@ class IndexCache:
         return records, error
 
     def save_shard(self, relpath: str, records: list[dict] | None, error: str | None) -> None:
+        """Write one file's records, or its parse error with `records=None`."""
         self.shard_dir.mkdir(parents=True, exist_ok=True)
         payload: dict[str, Any] = {"relpath": relpath, "records": records}
         if error is not None:
@@ -236,6 +251,7 @@ class IndexCache:
         _atomic_write_text(self.shard_path(relpath), json.dumps(payload))
 
     def delete_shard(self, relpath: str) -> None:
+        """Remove one file's shard, if it exists."""
         with contextlib.suppress(OSError):
             self.shard_path(relpath).unlink()
 
@@ -348,6 +364,7 @@ class RebuildPlan:
 
     @property
     def should_save(self) -> bool:
+        """Whether the persistent cache no longer matches what is on disk."""
         return bool(self.to_parse or self.staleness.removed or not self.baseline)
 
 
@@ -503,22 +520,27 @@ class GenericTxtIndex:
     # ---------- public API ----------
 
     def resolve(self, key: Any) -> "Optional[dict]":
+        """The winning record for `key`, or None. Refreshes the index first."""
         self.ensure_fresh()
         return self._by_key.get(key)
 
     def key_count(self) -> int:
+        """How many distinct keys the index holds. Refreshes it first."""
         self.ensure_fresh()
         return len(self._by_key)
 
     def list_keys(self) -> list[Any]:
+        """Every key, sorted. Refreshes the index first."""
         self.ensure_fresh()
         return sorted(self._by_key.keys())
 
     def list_files(self) -> list[str]:
+        """Every mod-relative file that parsed, sorted. Refreshes the index first."""
         self.ensure_fresh()
         return sorted(self._by_file.keys())
 
     def records_for_file(self, relpath: str) -> list[dict]:
+        """Every record a file defines, including ones another file shadows."""
         self.ensure_fresh()
         return self._by_file.get(relpath, [])
 
@@ -573,6 +595,7 @@ class GenericTxtIndex:
         return sorted(set(result), key=str)
 
     def parse_errors(self) -> list[dict]:
+        """`[{file, error}]` for files that could not be read or parsed, sorted by file."""
         self.ensure_fresh()
         return [
             {"file": relpath, "error": error}
@@ -592,6 +615,7 @@ class GenericTxtIndex:
         return self._duplicates
 
     def ensure_fresh(self) -> None:
+        """Load the index, or reparse the files that changed since the last check."""
         # Cold callers share a load that finishes after they enter. A warm caller
         # that already observed a due check does not: that load may have
         # snapshotted disk first. Readers skip an in-flight refresh without
@@ -1069,6 +1093,7 @@ class StaleCheck:
         self._last_check: float = 0.0
 
     def should_check(self) -> bool:
+        """Whether the TTL has passed. Returning True restarts it."""
         now = time.monotonic()
         if now - self._last_check < self.ttl:
             return False
@@ -1076,6 +1101,7 @@ class StaleCheck:
         return True
 
     def force_next(self) -> None:
+        """Make the next `should_check` return True."""
         self._last_check = 0.0
 
 

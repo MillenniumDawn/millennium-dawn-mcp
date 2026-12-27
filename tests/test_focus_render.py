@@ -20,6 +20,8 @@ from md_mcp.analysis.focus_render import (
 )
 from md_mcp.analysis.focus_scenario import EVALUATOR
 from md_mcp.indexes import FocusIndex, GfxIndex, LocalisationIndex
+from md_mcp.paradox.nodes import symbol_or_str
+from md_mcp.paradox.parser import parse_string
 from md_mcp.util.response import BUDGET_BYTES
 from tests.support.mod import git, init_repo, make_mod_root
 from tests.support.upstream import plant_focus_scenario
@@ -1073,18 +1075,40 @@ def test_the_hint_names_only_files_that_exist(mod: Path, tmp_path: Path) -> None
 @pytest.mark.integration
 def test_real_mod_offsets_come_from_the_mod_evaluator(real_mod_root: Path, tmp_path: Path) -> None:
     cache = tmp_path / "cache"
-    result = render_focus_tree(
-        real_mod_root,
-        cache,
+    indexes = (
         FocusIndex(real_mod_root, cache),
         GfxIndex(real_mod_root, cache),
         LocalisationIndex(real_mod_root, cache),
-        tree="georgia_focus",
-        focus_ids=["USoE001"],
-        margin=0,
-        format="html",
     )
+    # A country's own tag is the one offset condition that needs no game state.
+    shifted: dict[str, str] = {}
+    for path in sorted((real_mod_root / "common/national_focus").glob("*.txt")):
+        for block in parse_string(path.read_text(encoding="utf-8-sig")).children():
+            for focus in (block, *block.children()):
+                focus_id = symbol_or_str(focus.get("id"))
+                for offset in focus.get_all("offset"):
+                    trigger = offset.get("trigger")
+                    conditions = trigger.children() if trigger else []
+                    if focus_id and [node.name for node in conditions] == ["tag"]:
+                        shifted.setdefault(str(symbol_or_str(conditions[0])), focus_id)
+    if not shifted:
+        pytest.skip("no focus in this checkout is offset for one country")
 
-    assert result["ok"] is True
-    assert result["offsets"]["evaluator"] == EVALUATOR
-    assert result["offsets"]["applied"] >= 1
+    applied = 0
+    for tag, focus_id in list(shifted.items())[:10]:
+        result = render_focus_tree(
+            real_mod_root,
+            cache,
+            *indexes,
+            tag=tag,
+            focus_ids=[focus_id],
+            margin=0,
+            format="html",
+        )
+        # Not every country with an offset has a tree that imports the focus.
+        if result["ok"]:
+            assert result["offsets"]["evaluator"] == EVALUATOR
+            applied = result["offsets"]["applied"]
+        if applied:
+            break
+    assert applied, shifted

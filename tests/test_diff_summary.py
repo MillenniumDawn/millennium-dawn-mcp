@@ -289,21 +289,35 @@ def test_deleted_file_reports_base_ids_as_removed(
     assert "id_diff" not in rec
 
 
-def _stub_deleted_event(monkeypatch: pytest.MonkeyPatch, base_text: Any) -> list[tuple[str, str]]:
-    """Report `events/deleted.txt` as deleted; `_read_at` returns `base_text`."""
-    reads: list[tuple[str, str]] = []
+def _stub_deleted_event(monkeypatch: pytest.MonkeyPatch, base_text: Any) -> list[str]:
+    """Report `events/deleted.txt` as deleted; every read returns `base_text`."""
+    reads: list[str] = []
 
-    def fake_read_at(_root: Path, rev: str, path: str) -> Any:
-        reads.append((rev, path))
-        return base_text
+    def fake_read_texts(_root: Path, specs: list[str]) -> dict[str, Any]:
+        reads.extend(specs)
+        return dict.fromkeys(specs, base_text)
 
     monkeypatch.setattr(
         diff_summary_mod,
         "_git_diff_files",
         lambda *_args: [{"status": "D", "old_path": "", "new_path": "events/deleted.txt"}],
     )
-    monkeypatch.setattr(diff_summary_mod, "_read_at", fake_read_at)
+    monkeypatch.setattr(diff_summary_mod, "_read_texts", fake_read_texts)
     return reads
+
+
+def _stub_git(monkeypatch: pytest.MonkeyPatch, status: str, read: Any) -> None:
+    """`git diff` reports FOCUS_FILE with `status`; `git cat-file` runs `read(argv, input)`."""
+
+    def run(argv, **kwargs):
+        if argv[1] == "diff":
+            out = f"{status}\x00{FOCUS_FILE}\x00".encode()
+            return subprocess.CompletedProcess(argv, 0, stdout=out, stderr=b"")
+        assert argv == ["git", "cat-file", "--batch"]
+        return read(argv, kwargs["input"])
+
+    stub = types.SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+    monkeypatch.setattr(git_mod, "subprocess", stub)
 
 
 def test_deleted_file_reads_only_base_never_head(monkeypatch: pytest.MonkeyPatch):
@@ -311,7 +325,7 @@ def test_deleted_file_reads_only_base_never_head(monkeypatch: pytest.MonkeyPatch
 
     out = diff_summary(Path("."), base="HEAD~1")
     [rec] = out["files"]
-    assert reads == [("HEAD~1", "events/deleted.txt")]
+    assert reads == ["HEAD~1:events/deleted.txt"]
     assert rec["removed_ids"] == ["TST.1"]
 
 
@@ -329,11 +343,11 @@ def test_deleted_empty_file_reports_no_ids(monkeypatch: pytest.MonkeyPatch):
 def test_deleted_file_base_read_failure_surfaces_as_base_error(monkeypatch: pytest.MonkeyPatch):
     from md_mcp.analysis.diff_summary import _GitReadError
 
-    _stub_deleted_event(monkeypatch, _GitReadError("git show failed"))
+    _stub_deleted_event(monkeypatch, _GitReadError("git cat-file failed"))
 
     out = diff_summary(Path("."), base="HEAD~1")
     [rec] = out["files"]
-    assert rec["id_diff"] == {"base_error": "git show failed"}
+    assert rec["id_diff"] == {"base_error": "git cat-file failed"}
     assert "removed_ids" not in rec
 
 
@@ -477,13 +491,13 @@ def test_offset_pages_files_and_reads_only_the_page(git_repo: Path, monkeypatch)
         _write(git_repo, f, f"country_event = {{ id = TST_{f[7]}.evt }}")
     _add_and_commit(git_repo, *files, message="five events")
     reads: list[str] = []
-    real_read = diff_summary_mod._read_at
+    real_read = diff_summary_mod._read_texts
 
-    def recording_read(root: Path, rev: str, path: str):
-        reads.append(path)
-        return real_read(root, rev, path)
+    def recording_read(root: Path, specs: list[str]):
+        reads.extend(specs)
+        return real_read(root, specs)
 
-    monkeypatch.setattr(diff_summary_mod, "_read_at", recording_read)
+    monkeypatch.setattr(diff_summary_mod, "_read_texts", recording_read)
 
     pages = [diff_summary(git_repo, base="HEAD~1", limit=2, offset=n) for n in (0, 2, 4)]
 
@@ -494,7 +508,7 @@ def test_offset_pages_files_and_reads_only_the_page(git_repo: Path, monkeypatch)
         [f"TST_{name}.evt"] for name in "ABCDE"
     ]
     assert all(p["total_files"] == 5 and p["counts_by_kind"] == {"event": 5} for p in pages)
-    assert sorted(reads) == files
+    assert reads == [f"HEAD:{f}" for f in files]
 
 
 def test_page_dropped_for_budget_is_reported_truncated(git_repo: Path):
@@ -559,6 +573,7 @@ def test_with_ids_false_skips_id_diff_for_modified_files(git_repo: Path):
     [
         "events/Has Space_in_name.txt",
         "events/has\twith-tabs.txt",
+        "events/has\nnewline.txt",
         "events/ümlaut.txt",
     ],
 )
@@ -578,6 +593,7 @@ def test_filename_with_special_characters(git_repo: Path, weird: str):
     rec = next(r for r in out["files"] if r["path"] == weird)
     assert rec["status"] == "A"
     assert rec["kind"] == "event"
+    assert rec["added_ids"] == ["TST_evt.1"]
 
 
 # --- classifier paths ------------------------------------------------------
@@ -711,49 +727,16 @@ def test_parser_failure_surfaces_in_id_diff_without_false_ids(git_repo: Path):
     assert "parser failure" in rec["id_diff"]["error"]
 
 
-def test_git_show_failure_on_real_path_surfaces_as_head_error(
-    git_repo: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """A `git show HEAD:<path>` failure must surface as `id_diff.head_error`
-    and must not produce false `added_ids`. We simulate the failure without
-    faking a parser error."""
+def test_git_read_failure_surfaces_as_head_error(monkeypatch: pytest.MonkeyPatch):
+    """A failed read must surface as `id_diff.head_error`, never as false IDs."""
 
-    _write(git_repo, FOCUS_FILE, _focus_body("TST_root"))
-    _add_and_commit(git_repo, FOCUS_FILE, message="add focus")
+    def fail(argv, _input):
+        return subprocess.CompletedProcess(argv, 128, stdout=b"", stderr=b"fatal: bad object\n")
 
-    class _StubSubprocess:
-        TimeoutExpired = subprocess.TimeoutExpired
-        CalledProcessError = subprocess.CalledProcessError
+    _stub_git(monkeypatch, "A", fail)
 
-        @staticmethod
-        def run(*args, **kwargs):
-            argv = list(args[0]) if args else []
-            if argv and argv[0] == "git" and len(argv) >= 2 and argv[1] == "show":
-                return subprocess.CompletedProcess(
-                    args=argv,
-                    returncode=128,
-                    stderr="fatal: bad object 0000\n",
-                )
-            return subprocess.CompletedProcess(
-                args=argv,
-                returncode=0,
-                stdout=f"A\x00{FOCUS_FILE}\x00".encode(),
-                stderr=b"",
-            )
-
-    stub = types.SimpleNamespace(
-        run=_StubSubprocess.run,
-        TimeoutExpired=subprocess.TimeoutExpired,
-        CalledProcessError=subprocess.CalledProcessError,
-    )
-    monkeypatch.setattr(git_mod, "subprocess", stub)
-
-    out = diff_summary(git_repo, base="HEAD~1")
-    assert out["ok"] is True
-    rec = next(r for r in out["files"] if r["path"] == FOCUS_FILE)
-    # Stub makes `git show HEAD:<path>` always fail, so head_error must
-    # surface and no IDs may be claimed.
-    assert "head_error" in rec["id_diff"]
+    [rec] = diff_summary(Path("."), base="HEAD~1")["files"]
+    assert rec["id_diff"] == {"head_error": "git cat-file failed"}
     assert "added_ids" not in rec
     assert "removed_ids" not in rec
 
@@ -789,51 +772,20 @@ def test_git_diff_failure_with_unknown_repo_surfaces(
     assert "unknown revision" in out["error_msg"]
 
 
-def test_base_show_failure_surfaces_without_false_ids(
-    git_repo: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """A non-addition whose base blob cannot be read must carry
-    `id_diff.base_error`, not compare against empty text and claim every HEAD
-    ID was added."""
-    _write(git_repo, FOCUS_FILE, _focus_body("TST_root"))
-    _add_and_commit(git_repo, FOCUS_FILE, message="base focus")
-    head_body = _focus_body("TST_root", "TST_new")
-    _write(git_repo, FOCUS_FILE, head_body)
-    _add_and_commit(git_repo, FOCUS_FILE, message="modify focus")
+def test_base_missing_file_surfaces_without_false_ids(monkeypatch: pytest.MonkeyPatch):
+    """A non-addition whose base blob cannot be read must carry `id_diff.base_error`,
+    not compare against empty text and claim every HEAD ID was added."""
+    head = _focus_body("TST_root", "TST_new").encode()
 
-    class _StubSubprocess:
-        TimeoutExpired = subprocess.TimeoutExpired
+    def read(argv, request):
+        assert request == f"HEAD~1:{FOCUS_FILE}\nHEAD:{FOCUS_FILE}\n".encode()
+        out = f"HEAD~1:{FOCUS_FILE} missing\n".encode() + b"abc blob %d\n%s\n" % (len(head), head)
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr=b"")
 
-        @staticmethod
-        def run(*args, **kwargs):
-            argv = list(args[0]) if args else []
-            if len(argv) >= 2 and argv[1] == "diff":
-                return subprocess.CompletedProcess(
-                    args=argv,
-                    returncode=0,
-                    stdout=f"M\x00{FOCUS_FILE}\x00".encode(),
-                    stderr=b"",
-                )
-            if len(argv) >= 2 and argv[1] == "show":
-                if argv[-1].startswith("HEAD:"):
-                    return subprocess.CompletedProcess(
-                        args=argv, returncode=0, stdout=head_body.encode(), stderr=b""
-                    )
-                return subprocess.CompletedProcess(
-                    args=argv,
-                    returncode=128,
-                    stdout="",
-                    stderr=f"fatal: path '{FOCUS_FILE}' does not exist in 'HEAD~1'\n",
-                )
-            raise AssertionError(f"unexpected git argv: {argv}")
+    _stub_git(monkeypatch, "M", read)
 
-    stub = types.SimpleNamespace(run=_StubSubprocess.run, TimeoutExpired=subprocess.TimeoutExpired)
-    monkeypatch.setattr(git_mod, "subprocess", stub)
-
-    out = diff_summary(git_repo, base="HEAD~1")
-    rec = out["files"][0]
-    assert rec["status"] == "M"
-    assert rec["id_diff"]["base_error"] == "git show failed"
+    [rec] = diff_summary(Path("."), base="HEAD~1")["files"]
+    assert rec["id_diff"] == {"base_error": "file not found at this revision"}
     assert "added_ids" not in rec
     assert "removed_ids" not in rec
 
@@ -934,37 +886,17 @@ def test_subprocess_timeout_via_real_TimeoutExpired(
     assert "timed out" in out["error"]
 
 
-def test_git_show_timeout_via_real_TimeoutExpired(git_repo: Path, monkeypatch: pytest.MonkeyPatch):
-    """First call (`git diff`) succeeds and reports a modify; second call
-    (`git show HEAD:<path>`) raises the real `subprocess.TimeoutExpired`.
-    The catch arm on the show path must surface head_error."""
-    _write(git_repo, FOCUS_FILE, _focus_body("TST_root"))
-    _add_and_commit(git_repo, FOCUS_FILE, message="add focus")
+def test_git_read_timeout_surfaces_on_both_sides(monkeypatch: pytest.MonkeyPatch):
+    def hang(argv, _input):
+        raise subprocess.TimeoutExpired(cmd=argv, timeout=30.0)
 
-    class _StubSubprocess:
-        TimeoutExpired = subprocess.TimeoutExpired
+    _stub_git(monkeypatch, "M", hang)
 
-        @staticmethod
-        def run(*args, **kwargs):
-            argv = list(args[0]) if args else []
-            if argv and argv[0] == "git" and len(argv) >= 2 and argv[1] == "show":
-                raise subprocess.TimeoutExpired(cmd=argv[:1], timeout=15.0)
-            return subprocess.CompletedProcess(
-                args=argv,
-                returncode=0,
-                stdout=f"M\x00{FOCUS_FILE}\x00".encode(),
-                stderr=b"",
-            )
-
-    stub = types.SimpleNamespace(run=_StubSubprocess.run, TimeoutExpired=subprocess.TimeoutExpired)
-    monkeypatch.setattr(git_mod, "subprocess", stub)
-
-    out = diff_summary(git_repo, base="HEAD~1")
+    out = diff_summary(Path("."), base="HEAD~1")
     assert out["ok"] is True
-    rec = out["files"][0]
-    assert rec["status"] == "M"
-    assert "head_error" in rec["id_diff"]
-    assert "timed out" in rec["id_diff"]["head_error"]
+    [rec] = out["files"]
+    timed_out = "git cat-file timed out after 30s"
+    assert rec["id_diff"] == {"base_error": timed_out, "head_error": timed_out}
     assert "added_ids" not in rec
     assert "removed_ids" not in rec
 
@@ -981,87 +913,50 @@ def test__validate_rev_rejects_options_and_control_chars():
         assert _validate_rev("rev", good) == good
 
 
-def test_read_at_rejects_invalid_revision_without_running_git(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """`_read_at` must keep its own revision guard even when called directly."""
-    from md_mcp.analysis.diff_summary import _GitReadError, _read_at
+def test_git_missing_for_reads_is_reported(monkeypatch: pytest.MonkeyPatch):
+    def missing(_argv, _input):
+        raise FileNotFoundError("git")
 
-    class _StubSubprocess:
-        TimeoutExpired = subprocess.TimeoutExpired
-
-        @staticmethod
-        def run(*args, **kwargs):
-            raise AssertionError("git must not run for an invalid revision")
-
-    stub = types.SimpleNamespace(run=_StubSubprocess.run, TimeoutExpired=subprocess.TimeoutExpired)
-    monkeypatch.setattr(git_mod, "subprocess", stub)
-
-    result = _read_at(Path("."), "--bad", "events/file.txt")
-    assert isinstance(result, _GitReadError)
-    assert "starts with '-'" in result.error
-
-
-def test_read_at_reports_git_not_found(monkeypatch: pytest.MonkeyPatch):
-    from md_mcp.analysis.diff_summary import _GitReadError, _read_at
-
-    class _StubSubprocess:
-        TimeoutExpired = subprocess.TimeoutExpired
-
-        @staticmethod
-        def run(*args, **kwargs):
-            raise FileNotFoundError("git")
-
-    stub = types.SimpleNamespace(run=_StubSubprocess.run, TimeoutExpired=subprocess.TimeoutExpired)
-    monkeypatch.setattr(git_mod, "subprocess", stub)
-
-    result = _read_at(Path("."), "HEAD", "events/file.txt")
-    assert isinstance(result, _GitReadError)
-    assert result.error == "git not found on PATH"
-
-
-def test_read_at_strips_bom_and_one_trailing_newline(monkeypatch: pytest.MonkeyPatch):
-    from md_mcp.analysis.diff_summary import _read_at
-
-    seen: list[list[str]] = []
-
-    class _StubSubprocess:
-        TimeoutExpired = subprocess.TimeoutExpired
-
-        @staticmethod
-        def run(*args, **kwargs):
-            seen.append(list(args[0]))
-            return subprocess.CompletedProcess(
-                args=list(args[0]) if args else [],
-                returncode=0,
-                stdout="\ufefffocus_tree = {}\n".encode(),
-                stderr=b"",
-            )
-
-    stub = types.SimpleNamespace(run=_StubSubprocess.run, TimeoutExpired=subprocess.TimeoutExpired)
-    monkeypatch.setattr(git_mod, "subprocess", stub)
-
-    assert _read_at(Path("."), "HEAD", "events/file.txt") == "focus_tree = {}"
-    assert seen == [["git", "show", "--end-of-options", "HEAD:events/file.txt"]]
-
-
-def test_id_diff_reads_crlf_blobs(monkeypatch: pytest.MonkeyPatch):
-    """Git output is read as bytes, so CRLF blobs reach the parser untranslated."""
-
-    def run(argv, **kwargs):
-        if argv[1] == "diff":
-            stdout = f"M\x00{FOCUS_FILE}\x00"
-        elif argv[-1].startswith("HEAD:"):
-            stdout = _focus_body("TST_root", "TST_new").replace("\n", "\r\n")
-        else:
-            stdout = _focus_body("TST_root").replace("\n", "\r\n")
-        return subprocess.CompletedProcess(argv, 0, stdout=stdout.encode(), stderr=b"")
-
-    monkeypatch.setattr(git_mod, "subprocess", types.SimpleNamespace(run=run))
+    _stub_git(monkeypatch, "A", missing)
 
     [rec] = diff_summary(Path("."), base="HEAD~1")["files"]
+    assert rec["id_diff"] == {"head_error": "git not found on PATH"}
+
+
+def test_id_diff_reads_bom_and_crlf_blobs(git_repo: Path):
+    """Blobs are read as bytes, so a BOM or CRLF line endings must not hide IDs."""
+    path = git_repo / FOCUS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for ids in (("TST_root",), ("TST_root", "TST_new")):
+        path.write_bytes(b"\xef\xbb\xbf" + _focus_body(*ids).replace("\n", "\r\n").encode())
+        _add_and_commit(git_repo, FOCUS_FILE, message="focus")
+
+    [rec] = diff_summary(git_repo, base="HEAD~1")["files"]
     assert rec["added_ids"] == ["TST_new"]
     assert "removed_ids" not in rec
+
+
+def test_a_page_reads_every_file_with_one_git_process(git_repo: Path, monkeypatch):
+    files = [f"events/{name}_events.txt" for name in "ABC"]
+    for body in ("country_event = { id = old.1 }", "country_event = { id = new.1 }"):
+        for f in files:
+            _write(git_repo, f, body)
+        _add_and_commit(git_repo, *files, message="events")
+    commands: list[str] = []
+    real_run = subprocess.run
+
+    def counting_run(argv, **kwargs):
+        commands.append(argv[1])
+        return real_run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", counting_run)
+
+    out = diff_summary(git_repo, base="HEAD~1")
+
+    assert commands == ["diff", "cat-file"]
+    assert [(r["added_ids"], r["removed_ids"]) for r in out["files"]] == [
+        (["new.1"], ["old.1"])
+    ] * 3
 
 
 def test_git_diff_places_base_after_end_of_options(monkeypatch: pytest.MonkeyPatch):

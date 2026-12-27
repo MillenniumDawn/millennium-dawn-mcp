@@ -15,6 +15,7 @@ from pydantic_core import to_json
 from md_mcp.tools.standardize_tools import _load_standardize_api
 from md_mcp.util.response import BUDGET_BYTES, enforce_budget
 from tests.support.mcp_protocol import mcp_result_size, tool_payload
+from tests.support.real_mod import busiest_tooltip, focus_file, focus_tag
 from tests.support.stdio import server_parameters
 
 
@@ -44,19 +45,21 @@ def test_enforce_budget_caps_actual_mcp_result_with_nested_unicode_and_duplicate
 
 @pytest.mark.integration
 def test_focus_graph_stdio_result_uses_sdk_serialization_budget(real_mod_root, tmp_path) -> None:
+    tag = focus_tag(real_mod_root, focus_file(real_mod_root, "05_israel.txt"))
+
     async def call_tool():
         async with (
             stdio_client(server_parameters(real_mod_root, tmp_path / "cache")) as (read, write),
             ClientSession(read, write, read_timeout_seconds=600.0) as session,
         ):
             await session.initialize()
-            return await session.call_tool("focus_graph", {"tag": "ISR", "detail": "summary"})
+            return await session.call_tool("focus_graph", {"tag": tag, "detail": "summary"})
 
     result = asyncio.run(call_tool())
     payload = tool_payload(result)
 
     assert payload["ok"] is True
-    assert payload["tag"] == "ISR"
+    assert payload["tag"] == tag
     assert isinstance(result.content[0], TextContent)
     assert result.content[0].text == to_json(payload, fallback=str).decode("utf-8")
     assert len(result.content[0].text.encode("utf-8")) <= BUDGET_BYTES
@@ -67,6 +70,10 @@ def test_focus_graph_stdio_result_uses_sdk_serialization_budget(real_mod_root, t
 
 @pytest.mark.integration
 def test_large_pages_keep_usable_results_over_stdio(real_mod_root, tmp_path) -> None:
+    path = focus_file(real_mod_root, "05_usa.txt")
+    tag = focus_tag(real_mod_root, path)
+    tooltip = busiest_tooltip(real_mod_root)
+
     async def probe():
         async with (
             stdio_client(server_parameters(real_mod_root, tmp_path / "cache")) as (read, write),
@@ -83,7 +90,6 @@ def test_large_pages_keep_usable_results_over_stdio(real_mod_root, tmp_path) -> 
                 assert mcp_result_size(payload) <= BUDGET_BYTES
                 return payload
 
-            path = "common/national_focus/05_italy.txt"
             source = (real_mod_root / path).read_bytes().decode("utf-8-sig")
             api = _load_standardize_api(real_mod_root)
             expected = api.standardize_text("focus", source, str(real_mod_root))
@@ -101,11 +107,11 @@ def test_large_pages_keep_usable_results_over_stdio(real_mod_root, tmp_path) -> 
             assert "".join(pages) == (source if expected is None else expected)
 
             for detail in ("ids", "full"):
-                graph = await call("focus_graph", tag="ISR", detail=detail)
+                graph = await call("focus_graph", tag=tag, detail=detail)
                 assert graph["nodes_returned"] == len(graph["nodes"]) > 0
                 assert graph["edges_returned"] == len(graph["edges"])
                 assert graph["edges_truncated"]
-            layout = await call("focus_layout", tag="SOV", include_positions=True, limit=100_000)
+            layout = await call("focus_layout", tag=tag, include_positions=True, limit=100_000)
             assert (
                 0
                 < layout["positions_returned"]
@@ -114,7 +120,7 @@ def test_large_pages_keep_usable_results_over_stdio(real_mod_root, tmp_path) -> 
             )
             for tool, key, args in (
                 ("lookup_docs", "entries", {"kind": "modifier"}),
-                ("find_references", "matches", {"kind": "loc", "target": "TT_IF_THEY_ACCEPT"}),
+                ("find_references", "matches", {"kind": "loc", "target": tooltip}),
             ):
                 first = await call(tool, limit=100_000, **args)
                 assert first["truncated"] and first["returned"] == len(first[key]) > 0

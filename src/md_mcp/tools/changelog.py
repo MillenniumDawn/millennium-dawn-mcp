@@ -6,7 +6,7 @@ import difflib
 import re
 from pathlib import Path
 
-from ..analysis.diff_summary import GIT_TIMEOUT_SHOW, branch_changes
+from ..analysis.diff_summary import GIT_TIMEOUT_READ, branch_changes
 from ..content_registry import classify_content_path
 from ..util.git import GitError, run_git
 from ..util.response import enforce_budget, fit_prefix, paginate
@@ -58,11 +58,11 @@ def _classify_changes(changes: list[dict[str, str]]) -> tuple[int, bool, list[di
 
 def _read_changelog(root: Path, rev: str) -> list[str]:
     listing = run_git(
-        ["ls-tree", "--end-of-options", rev, "--", _CHANGELOG], cwd=root, timeout=GIT_TIMEOUT_SHOW
+        ["ls-tree", "--end-of-options", rev, "--", _CHANGELOG], cwd=root, timeout=GIT_TIMEOUT_READ
     )
     if not listing:
         return []
-    raw = run_git(["cat-file", "blob", f"{rev}:{_CHANGELOG}"], cwd=root, timeout=GIT_TIMEOUT_SHOW)
+    raw = run_git(["cat-file", "blob", f"{rev}:{_CHANGELOG}"], cwd=root, timeout=GIT_TIMEOUT_READ)
     return raw.decode("utf-8").splitlines(keepends=True)
 
 

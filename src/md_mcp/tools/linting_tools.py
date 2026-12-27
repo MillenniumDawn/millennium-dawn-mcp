@@ -448,6 +448,176 @@ _ALL_CHECKS: tuple[str, ...] = (
 _EXPLICIT_CHECKS: tuple[str, ...] = ("tick_spot_check",)
 
 
+def _lint_spot_check(mod_root: Path, submod_root: Optional[Path], paths: list[str]) -> dict:
+    """Run the tick spot check and shape its findings like the other lint checks."""
+    result = tick_spot_check_tool(mod_root, paths, submod_root=submod_root)
+    if not result.get("ok"):
+        return result
+    issues: list[dict] = []
+    for finding in result.get("findings", []):
+        severity = str(finding.get("severity", "medium")).casefold()
+        lint_severity = (
+            "error"
+            if severity in {"critical", "high", "error"}
+            else "info"
+            if severity in {"low", "info"}
+            else "warning"
+        )
+        issues.append(
+            {
+                "file": finding.get("file", ""),
+                "line": finding.get("line"),
+                "message": finding.get("message", "Tick spot-check finding"),
+                "severity": lint_severity,
+            }
+        )
+    for diagnostic in result.get("diagnostics", []):
+        if diagnostic.get("suppressed"):
+            continue
+        fatal = bool(diagnostic.get("fatal"))
+        issues.append(
+            {
+                "file": diagnostic.get("file", ""),
+                "line": diagnostic.get("line"),
+                "message": diagnostic.get("message", "Tick spot-check diagnostic"),
+                "severity": "error" if fatal else "warning",
+            }
+        )
+    return {
+        "ok": True,
+        "total": sum(result.get("severity_counts", {}).values()),
+        "issues": issues,
+        "severity_counts": result.get("severity_counts", {}),
+        "diagnostics_summary": result.get("diagnostics_summary", {}),
+        "exit_code": 0,
+    }
+
+
+def _unless_empty(files: Optional[list[str]], run: Callable[[], dict]) -> dict:
+    """Run a check, or report it skipped when its scope is known to hold no files."""
+    if files is not None and not files:
+        return {
+            "ok": True,
+            "total": 0,
+            "issues": [],
+            "exit_code": 0,
+            "skipped": "no files in scope",
+        }
+    return run()
+
+
+def _plan_validators(
+    mod_root: Path,
+    submod_root: Optional[Path],
+    shared_runner: Optional[ValidatorRunner],
+    validators: Optional[Sequence[str]],
+    *,
+    style_in_scope: bool,
+    relevant: Optional[list[str]],
+    removed_variants: bool,
+) -> tuple[Optional[ValidatorRunner], list[str], list[dict]]:
+    """Expand the `validators` request into `(runner, names, setup_entries)`.
+
+    Unknown names and a failed discovery become `ok: false` entries, so one bad
+    name does not abort the whole run.
+    """
+    # `None` and `[]` differ intentionally: omission keeps style enforcement
+    # for script scopes, while an explicit empty list disables all validators.
+    if validators is None:
+        validator_request = ["style"] if style_in_scope else []
+    else:
+        validator_request = list(validators)
+    names: list[str] = []
+    setup_entries: list[dict] = []
+    runner: Optional[ValidatorRunner] = None
+    if validator_request:
+        try:
+            runner = shared_runner or ValidatorRunner(mod_root, submod_root=submod_root)
+            available = {v.name for v in runner.list()}
+        except Exception as e:
+            failed_name = "validator:style" if validators is None else "validator:setup"
+            setup_entries.append(
+                {
+                    "name": failed_name,
+                    "ok": False,
+                    "error": f"Failed to discover validators: {e}",
+                }
+            )
+            runner = None
+        else:
+            if validators is None:
+                if "style" in available:
+                    names = ["style"]
+                else:
+                    setup_entries.append(
+                        {
+                            "name": "validator:style",
+                            "ok": False,
+                            "error": "Default style validator is unavailable",
+                        }
+                    )
+            else:
+                expanded: set = set()
+                for v in validator_request:
+                    if v == "*":
+                        expanded |= available - SLOW_VALIDATORS - IMPLICIT_RUN_ALL_EXCLUDED
+                    elif v != "auto":
+                        expanded.add(v)
+                unknown_validators = sorted(expanded - available)
+                for v in unknown_validators:
+                    setup_entries.append(
+                        {
+                            "name": f"validator:{v}",
+                            "ok": False,
+                            "error": (
+                                f"Unknown validator '{v}'. "
+                                f"Valid: {sorted(available)} plus 'auto' and '*'"
+                            ),
+                        }
+                    )
+                expanded -= set(unknown_validators)
+                if "auto" in validator_request:
+                    expanded |= set(select_validators(relevant, available, mod_root=mod_root))
+                    if removed_variants and "equipment_variants" in available:
+                        expanded.add("equipment_variants")
+                names = sorted(expanded)
+    return runner, names, setup_entries
+
+
+def _check_summary(name: str, result: dict) -> dict:
+    """One check's `per_check` entry, without its issues."""
+    summary = {
+        "name": name,
+        "ok": bool(result.get("ok")),
+        "total": result.get("total", 0),
+        "exit_code": result.get("exit_code"),
+    }
+    for key in ("diagnostics_summary", "skipped"):
+        if result.get(key):
+            summary[key] = result[key]
+    if not result.get("ok"):
+        summary["error"] = result.get("error")
+        if result.get("stderr_tail"):
+            summary["stderr_tail"] = result["stderr_tail"]
+    return summary
+
+
+def _omitted_by_severity(name: str, result: dict, issues: list[dict]) -> dict[str, int]:
+    """Findings a check counted but left out of its capped `issues`."""
+    if isinstance(result.get("severity_counts"), dict):
+        returned = count_severities(issues)
+        return {
+            severity: missing
+            for severity, total in result["severity_counts"].items()
+            if (missing := int(total) - returned.get(severity, 0)) > 0
+        }
+    omitted = int(result.get("total", len(issues))) - len(issues)
+    if omitted <= 0:
+        return {}
+    # These checks report no per-severity counts, but each has one fixed severity.
+    return {"warning" if name == "common_mistakes" else "error": omitted}
+
+
 def lint_tool(
     mod_root: Path,
     *,
@@ -563,69 +733,16 @@ def lint_tool(
         else None
     )
 
-    # Expand the validators request up front; unknown names land as isolated
-    # ok:false entries instead of aborting the whole run.
-    # `None` and `[]` differ intentionally: omission keeps style enforcement
-    # for script scopes, while an explicit empty list disables all validators.
-    if validators is None:
-        style_in_scope = script_files is None or bool(script_files)
-        validator_request = ["style"] if style_in_scope else []
-    else:
-        validator_request = list(validators)
-    validator_names: list[str] = []
-    validator_setup_entries: list[dict] = []
-    runner: Optional[ValidatorRunner] = None
-    if validator_request:
-        try:
-            runner = validator_runner or ValidatorRunner(mod_root, submod_root=submod_root)
-            available = {v.name for v in runner.list()}
-        except Exception as e:
-            failed_name = "validator:style" if validators is None else "validator:setup"
-            validator_setup_entries.append(
-                {
-                    "name": failed_name,
-                    "ok": False,
-                    "error": f"Failed to discover validators: {e}",
-                }
-            )
-            runner = None
-        else:
-            if validators is None:
-                if "style" in available:
-                    validator_names = ["style"]
-                else:
-                    validator_setup_entries.append(
-                        {
-                            "name": "validator:style",
-                            "ok": False,
-                            "error": "Default style validator is unavailable",
-                        }
-                    )
-            else:
-                expanded: set = set()
-                for v in validator_request:
-                    if v == "*":
-                        expanded |= available - SLOW_VALIDATORS - IMPLICIT_RUN_ALL_EXCLUDED
-                    elif v != "auto":
-                        expanded.add(v)
-                unknown_validators = sorted(expanded - available)
-                for v in unknown_validators:
-                    validator_setup_entries.append(
-                        {
-                            "name": f"validator:{v}",
-                            "ok": False,
-                            "error": (
-                                f"Unknown validator '{v}'. "
-                                f"Valid: {sorted(available)} plus 'auto' and '*'"
-                            ),
-                        }
-                    )
-                expanded -= set(unknown_validators)
-                if "auto" in validator_request:
-                    expanded |= set(select_validators(relevant, available, mod_root=mod_root))
-                    if removed_variant_paths and "equipment_variants" in available:
-                        expanded.add("equipment_variants")
-                validator_names = sorted(expanded)
+    style_in_scope = script_files is None or bool(script_files)
+    runner, validator_names, validator_setup_entries = _plan_validators(
+        mod_root,
+        submod_root,
+        validator_runner,
+        validators,
+        style_in_scope=style_in_scope,
+        relevant=relevant,
+        removed_variants=bool(removed_variant_paths),
+    )
 
     if present_relevant is not None:
         mod_files: Optional[list[str]] = [f for f in present_relevant if f.endswith(".mod")]
@@ -639,65 +756,8 @@ def lint_tool(
         mod_files = None
         loc_files = None
 
-    def _skipped() -> dict:
-        return {
-            "ok": True,
-            "total": 0,
-            "issues": [],
-            "exit_code": 0,
-            "skipped": "no files in scope",
-        }
-
-    def _maybe(files_list: Optional[list[str]], runner: Callable[[], dict]) -> dict:
-        if files_list is not None and not files_list:
-            return _skipped()
-        return runner()
-
-    def _lint_spot_check(paths: list[str]) -> dict:
-        result = tick_spot_check_tool(mod_root, paths, submod_root=submod_root)
-        if not result.get("ok"):
-            return result
-        issues: list[dict] = []
-        for finding in result.get("findings", []):
-            severity = str(finding.get("severity", "medium")).casefold()
-            lint_severity = (
-                "error"
-                if severity in {"critical", "high", "error"}
-                else "info"
-                if severity in {"low", "info"}
-                else "warning"
-            )
-            issues.append(
-                {
-                    "file": finding.get("file", ""),
-                    "line": finding.get("line"),
-                    "message": finding.get("message", "Tick spot-check finding"),
-                    "severity": lint_severity,
-                }
-            )
-        for diagnostic in result.get("diagnostics", []):
-            if diagnostic.get("suppressed"):
-                continue
-            fatal = bool(diagnostic.get("fatal"))
-            issues.append(
-                {
-                    "file": diagnostic.get("file", ""),
-                    "line": diagnostic.get("line"),
-                    "message": diagnostic.get("message", "Tick spot-check diagnostic"),
-                    "severity": "error" if fatal else "warning",
-                }
-            )
-        return {
-            "ok": True,
-            "total": sum(result.get("severity_counts", {}).values()),
-            "issues": issues,
-            "severity_counts": result.get("severity_counts", {}),
-            "diagnostics_summary": result.get("diagnostics_summary", {}),
-            "exit_code": 0,
-        }
-
     runners: dict[str, Callable[[], dict]] = {
-        "common_mistakes": lambda: _maybe(
+        "common_mistakes": lambda: _unless_empty(
             script_files,
             lambda: lint_common_mistakes_tool(
                 mod_root,
@@ -706,24 +766,24 @@ def lint_tool(
                 submod_root=submod_root,
             ),
         ),
-        "mod_encoding": lambda: _maybe(
+        "mod_encoding": lambda: _unless_empty(
             mod_files,
             lambda: lint_mod_encoding_tool(mod_root, files=mod_files, submod_root=submod_root),
         ),
-        "loc_encoding": lambda: _maybe(
+        "loc_encoding": lambda: _unless_empty(
             loc_files,
             lambda: lint_loc_encoding_tool(mod_root, files=loc_files, submod_root=submod_root),
         ),
-        "changelog": lambda: _maybe(
+        "changelog": lambda: _unless_empty(
             ["Changelog.txt"]
             if present_relevant is None
             or any(path.casefold() == "changelog.txt" for path in present_relevant)
             else [],
             lambda: lint_changelog_tool(mod_root, submod_root=submod_root),
         ),
-        "tick_spot_check": lambda: _maybe(
+        "tick_spot_check": lambda: _unless_empty(
             (spot_files := [path for path in (present_relevant or []) if path.endswith(".txt")]),
-            lambda: _lint_spot_check(spot_files),
+            lambda: _lint_spot_check(mod_root, submod_root, spot_files),
         ),
     }
 
@@ -734,41 +794,16 @@ def lint_tool(
 
     for name in selected:
         result = runners[name]()
-        check_summary = {
-            "name": name,
-            "ok": bool(result.get("ok")),
-            "total": result.get("total", 0),
-            "exit_code": result.get("exit_code"),
-        }
-        if result.get("diagnostics_summary"):
-            check_summary["diagnostics_summary"] = result["diagnostics_summary"]
-        if result.get("skipped"):
-            check_summary["skipped"] = result["skipped"]
+        per_check.append(_check_summary(name, result))
         if not result.get("ok"):
-            check_summary["error"] = result.get("error")
-            if result.get("stderr_tail"):
-                check_summary["stderr_tail"] = result["stderr_tail"]
-        else:
-            issues = result.get("issues", []) or []
-            omitted = max(0, int(result.get("total", len(issues))) - len(issues))
-            if isinstance(result.get("severity_counts"), dict):
-                returned_counts = count_severities(issues)
-                for severity, total in result["severity_counts"].items():
-                    missing = max(0, int(total) - returned_counts.get(severity, 0))
-                    if missing:
-                        omitted_by_severity[severity] = (
-                            omitted_by_severity.get(severity, 0) + missing
-                        )
-            elif omitted:
-                # Encoding wrappers cap their per-check diagnostic arrays. Their
-                # findings have a fixed severity, so preserve complete totals.
-                severity = "warning" if name == "common_mistakes" else "error"
-                omitted_by_severity[severity] = omitted_by_severity.get(severity, 0) + omitted
-            # Tag each issue with which check produced it (helps the agent).
-            for i in issues:
-                i.setdefault("check", name)
-            all_issues.extend(issues)
-        per_check.append(check_summary)
+            continue
+        issues = result.get("issues", []) or []
+        for severity, count in _omitted_by_severity(name, result, issues).items():
+            omitted_by_severity[severity] = omitted_by_severity.get(severity, 0) + count
+        # Tag each issue with which check produced it (helps the agent).
+        for i in issues:
+            i.setdefault("check", name)
+        all_issues.extend(issues)
 
     per_check.extend(validator_setup_entries)
     validators_ran = False

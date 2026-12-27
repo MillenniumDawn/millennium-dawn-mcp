@@ -32,6 +32,8 @@ def _parse_idea_file(abs_path: str, relpath: str, close_blocks_at_eof: bool = Fa
 
 
 class IdeaIndex(ParsedTxtIndex):
+    """Ideas by id, with their category and the slot block around them, if any."""
+
     # v4: ideas holding only allowed_civil_war/on_add/on_remove now recognized; caches rebuild.
     cache_version = 5
     cache_name = "idea"

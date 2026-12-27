@@ -67,8 +67,8 @@ The arrows are import direction. Lower modules don't know about higher ones.
   and lets `resolve_*` callers compose without paying a re-scan.
 - **Indexes never invoke tools.** They depend only on `paradox/` and `util/`.
   This keeps the index layer testable without spinning up MCPServer.
-- **Generators never invoke validators or indexes.** They take their args at
-  face value and emit script. Validation of the *result* is the agent's job
+- **Generators never invoke validators.** They take their args at face value and
+  emit script. Only `generate_missing_loc` reads indexes, to find the missing keys. Validation of the *result* is the agent's job
   via a follow-up `validate` call.
 
 ## Configuration flow
@@ -109,17 +109,18 @@ See [`indexes.md`](./indexes.md) for the full design.
 re-read the same large file within one agent turn (`resolve_focus`,
 `find_focuses` deep filters, `focus_graph`, `focus_layout`, `check_refs(tag=)`
 via `analysis/scope.py`, and every `md://` resource that locates a block) parse
-it once. `05_usa.txt` is 1.5 MB and costs ~700-850 ms to parse; a repeat read is
+it once. `05_usa.txt` is 1.5 MB and takes a few hundred ms to parse; a repeat read is
 a dict lookup.
 
-- **Key**: `(str(path), st_mtime_ns, st_size)` from `os.stat`. Editing a file
+- **Key**: `(str(path), st_mtime_ns, st_size, close_blocks_at_eof)`, with the mtime
+  and size from `os.stat`. Editing a file
   changes the key, so the next call misses and re-parses; the stale entry ages
   out of the LRU. If `stat` fails the call falls through to a plain read and
   raises the `OSError` as before.
 - **Capacity**: 32 files (`MD_MCP_AST_CACHE_SIZE`, `0` disables) and 8 MB of
   source text (`MD_MCP_AST_CACHE_BYTES`), whichever bound is hit first. An AST
-  is roughly 23x its source size, so the byte bound caps resident trees at about
-  184 MB even when a scope walk streams hundreds of files through the cache.
+  is roughly 18x its source size, so the byte bound caps resident trees at about
+  145 MB even when a scope walk streams hundreds of files through the cache.
   A file larger than the byte bound is parsed but not cached.
 - **Errors are not cached.** A `ParseError` propagates and the next call
   re-parses. `error_prefix` only decorates error messages and is not part of the
@@ -130,6 +131,10 @@ a dict lookup.
   the cache checks its file signature again under the lock. A parse of an old
   version cannot evict a newer version that finished first.
 - Tests call `ast_cache.clear()` (an autouse fixture in `tests/conftest.py`).
+- `focus_layout` and `suggest_focus_position` also keep each focus file's layout
+  records (`_layouts` in `analysis/focus_layout.py`), checked by the same stat.
+  The files behind one shared tree overflow this cache, while the records of every
+  Millennium Dawn focus file together take about 27 MB.
 
 This is separate from the persistent per-index caches below: those store
 extracted records on disk across processes, the AST cache holds full trees in
@@ -171,4 +176,4 @@ the loop.
 
 ## Where each subsystem lives
 
-The package map is in [`CLAUDE.md`](../CLAUDE.md#repo-layout).
+The package map is in [`AGENTS.md`](../AGENTS.md#repo-layout).

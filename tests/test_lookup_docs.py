@@ -11,7 +11,10 @@ from md_mcp.tools.lookup_docs import lookup_docs_tool
 from md_mcp.util.response import BUDGET_BYTES
 from tests.support.mcp_protocol import mcp_result_size, tool_payload
 from tests.support.mod import in_process_settings
+from tests.support.real_mod import script_file
 from tests.support.stdio import server_parameters
+
+_GUIDE = ".claude/docs/validation-pipeline.md"
 
 
 def _write_docs(mod_root, kind: str, content: str) -> None:
@@ -702,6 +705,7 @@ def test_lookup_docs_real_mcp_stdio(real_mod_root, cache_dir) -> None:
     from mcp.client.stdio import stdio_client
 
     server_params = server_parameters(real_mod_root, cache_dir)
+    guide = real_mod_root / script_file(real_mod_root, _GUIDE)
 
     async def go():
         async with (
@@ -743,12 +747,12 @@ def test_lookup_docs_real_mcp_stdio(real_mod_root, cache_dir) -> None:
             )
             guide_chunks = []
             content_offset = 0
-            for _ in range(100):
+            for _ in range(guide.stat().st_size // 4_000 + 1):
                 guide_page = await session.call_tool(
                     "lookup_docs",
                     {
                         "kind": "doc",
-                        "key": "validation-pipeline",
+                        "key": guide.stem,
                         "content_offset": content_offset,
                         "content_limit": 4_000,
                     },
@@ -761,7 +765,7 @@ def test_lookup_docs_real_mcp_stdio(real_mod_root, cache_dir) -> None:
                     break
                 content_offset = guide_entry["content_next_offset"]
             else:
-                pytest.fail("validation-pipeline protocol continuation exceeded 100 pages")
+                pytest.fail("guide protocol continuation did not terminate")
             return exact, windowed, "".join(guide_chunks)
 
     exact, windowed, guide_content = asyncio.run(go())
@@ -774,7 +778,7 @@ def test_lookup_docs_real_mcp_stdio(real_mod_root, cache_dir) -> None:
     assert entry["content_offset"] == 5
     assert entry["content_total"] == len(payload["entries"][0]["content"])
     assert entry["content"] == payload["entries"][0]["content"][5:45]
-    reference = (real_mod_root / ".claude/docs/validation-pipeline.md").read_text(encoding="utf-8")
+    reference = guide.read_text(encoding="utf-8")
     assert guide_content == reference
 
 
@@ -802,18 +806,18 @@ def test_lookup_docs_real_checkout(real_mod_root, cache_dir) -> None:
 
 
 @pytest.mark.integration
-def test_lookup_docs_real_validation_pipeline_guide(real_mod_root, cache_dir) -> None:
-    """Probe the real .claude/docs/validation-pipeline.md guide through lookup_docs."""
+def test_lookup_docs_real_guide(real_mod_root, cache_dir) -> None:
+    """Page a real .claude/docs guide through lookup_docs."""
     settings = in_process_settings(real_mod_root, cache_dir)
-    reference = (real_mod_root / ".claude/docs/validation-pipeline.md").read_text(encoding="utf-8")
-    assert "validator" in reference.lower()
+    guide = real_mod_root / script_file(real_mod_root, _GUIDE)
+    reference = guide.read_text(encoding="utf-8")
 
     # Page the guide in character windows and reconstruct it without gaps.
     chunks = []
     offset = 0
-    for _ in range(50):
+    for _ in range(len(reference) // 1_000 + 1):
         page = lookup_docs_tool(
-            settings, "doc", key="validation-pipeline", content_offset=offset, content_limit=1_000
+            settings, "doc", key=guide.stem, content_offset=offset, content_limit=1_000
         )
         assert page["ok"] is True
         assert len(json.dumps(page, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
@@ -828,7 +832,7 @@ def test_lookup_docs_real_validation_pipeline_guide(real_mod_root, cache_dir) ->
             break
         offset = entry["content_next_offset"]
     else:
-        pytest.fail("content window continuation did not terminate within 50 pages")
+        pytest.fail("content window continuation did not terminate")
 
     assert "".join(chunks) == reference
 

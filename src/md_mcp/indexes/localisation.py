@@ -209,6 +209,11 @@ class LocalisationIndex(GenericTxtIndex):
         return _file_lang_suffix(path) in self._indexed_suffixes
 
     def resolve(self, key: str, lang: str = "en") -> Optional[dict]:
+        """The entry for `key` in `lang` (ISO code), falling back to English.
+
+        The returned `lang` says which language answered. A language that is not indexed
+        is read by an on-demand scan. An unknown code returns None.
+        """
         suffix = LANG_ISO_TO_SUFFIX.get(lang.lower())
         if suffix is None:
             return None
@@ -225,6 +230,7 @@ class LocalisationIndex(GenericTxtIndex):
         return None
 
     def key_count(self) -> int:
+        """Entries over every indexed language, so a key translated twice counts twice."""
         self.ensure_fresh()
         return sum(language in self._indexed_suffixes for language, _ in self._by_key)
 

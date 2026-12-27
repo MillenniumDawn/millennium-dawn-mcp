@@ -14,20 +14,37 @@
 
 ### Changed
 
+- Parsed trees use slots to reduce memory use. Tokens and symbols remain immutable and hashable.
 - Installation now requires Python 3.14 or newer. Python 3.10 through 3.13 are no longer supported.
+- `diff_summary` reads every file on a page with one git process instead of two per file.
+  A 200-file page on Millennium Dawn took 5.8 seconds, down from 12.4.
 - `resolve_loc` takes `keys`, a list, and answers them all in one call with their values,
   files and lines, plus the keys it could not find. Large batches page with `offset`.
+- `suggest_focus_position` and `focus_layout` no longer parse unchanged focus files again on every
+  call. On Millennium Dawn's shared EU tree, every suggestion after the first takes 0.3 seconds
+  instead of 7.
 - `transform_content` takes `path`, a mod `.txt` file, in place of `content`, so paging a
   long result no longer resends the whole file with every call.
+- `rename_focus_ids` plans a rename on Millennium Dawn in about 2 seconds instead of 6. Files that
+  name none of the renamed focuses are no longer checked line by line.
 - `generate_focus`, `generate_decision` and `generate_event` write log lines that name the
   country with `GetTag` instead of `GetName`, matching Millennium Dawn's log convention.
   State events use `GetID`. Operative events keep `GetName`.
+- `find_unreferenced` checks a file of scripted effects or triggers about a third faster.
 - `find_references` labels each match with what it does to the target (adds, removes,
   swaps, changes, checks, fires) and counts them in `by_action` and `by_keyword`.
   `action="removes"` and the like keep only those matches.
 
 ### Fixed
 
+- `generate_missing_loc` returns as many keys as fit in one response, and `next_offset` for the
+  rest. Before, a large `limit` gave `returned: 0` next to a full text, or no text at all. Later
+  pages leave out the header and BOM, so joined pages are one valid file.
+- `generate_missing_loc(file=...)` follows `name = X` on ideas and decisions and `desc = X`
+  on decisions. It skips `hidden_ideas` and AI-only decisions and categories. A file with only
+  hidden events is answered as complete instead of refused.
+- `generate_loc_stub` returns the keys that fit and says how many are left. Before, a list of more
+  than about 1,000 keys came back as `ok: true` without any text.
 - Every tool refuses an argument it does not take and lists the ones it does. A misspelt
   argument was dropped without a word before, so `check_encoding(paths=[...])` checked the
   whole mod and `validate(name=...)` ran every validator for five minutes. Issue #471.

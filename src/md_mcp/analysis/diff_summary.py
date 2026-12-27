@@ -14,7 +14,7 @@ Safety notes (see issue #32):
     so even a malicious value cannot be reinterpreted as a git flag.
   - Rename records carry both the old and new path so the base-revision ID
     comparison reads the correct file.
-  - `git show`, `git diff`, and parser failures are surfaced per-file rather
+  - `git cat-file`, `git diff`, and parser failures are surfaced per-file rather
     than collapsed into empty text or silent exception swallowing.
   - Subprocesses are bounded by `GIT_TIMEOUT_*` so a hung git cannot wedge the
     agent tool loop.
@@ -35,13 +35,13 @@ from ..paradox.schema import (
     extract_focus_records,
     extract_idea_records,
 )
-from ..util.git import GitError, run_git
+from ..util.git import GitError, read_blobs, run_git
 from ..util.response import coerce_int, enforce_budget
 
 # 30s for `git diff` (commits, rename detection, multi-file scans).
-# 15s for `git show` (single-object reads).
+# 30s for `git cat-file --batch` (every file a page compares, in one call).
 GIT_TIMEOUT_DIFF = 30.0
-GIT_TIMEOUT_SHOW = 15.0
+GIT_TIMEOUT_READ = 30.0
 
 # Cap stderr from git subprocesses so a noisy failure doesn't bloat responses.
 GIT_ERR_MAX_BYTES = 4_000
@@ -64,7 +64,7 @@ class _GitRevError(ValueError):
 
 
 class _GitReadError:
-    """Failure record returned by `_read_at` when git can't satisfy a request."""
+    """Failure record returned by `_read_texts` when git can't satisfy a request."""
 
     __slots__ = ("error", "error_msg")
 
@@ -154,7 +154,7 @@ def diff_summary(
         counts[kind] = counts.get(kind, 0) + 1
 
     page = matched[offset : offset + limit]
-    files = [_file_record(git_root, base, rec, kind, with_ids) for rec, kind in page]
+    files = _file_records(git_root, base, page, with_ids)
     result = enforce_budget(
         {
             "ok": True,
@@ -174,59 +174,57 @@ def diff_summary(
     return result
 
 
-def _file_record(git_root: Path, base: str, rec: dict[str, str], kind: str, with_ids: bool) -> dict:
-    """One returned file, with its added/removed IDs when the kind has an extractor."""
-    status = rec["status"]
-    old_path = rec.get("old_path", "")
-    new_path = rec["new_path"]
-    record: dict[str, Any] = {"path": new_path, "status": status, "kind": kind}
-    if old_path and old_path != new_path:
-        record["old_path"] = old_path
-    content = CONTENT_BY_NAME.get(kind)
-    if not (with_ids and content and content.diff_extractor):
-        return record
+def _file_records(
+    git_root: Path, base: str, page: list[tuple[dict[str, str], str]], with_ids: bool
+) -> list[dict]:
+    """The returned files, with added/removed IDs for each kind that has an extractor."""
+    compared: list[Optional[tuple[Optional[str], Optional[str]]]] = []
+    for rec, kind in page:
+        content = CONTENT_BY_NAME.get(kind)
+        if not (with_ids and content and content.diff_extractor):
+            compared.append(None)
+            continue
+        base_path, head_path = _compared_paths(rec)
+        compared.append(
+            (
+                None if base_path is None else f"{base}:{base_path}",
+                None if head_path is None else f"HEAD:{head_path}",
+            )
+        )
+    specs = [spec for pair in compared if pair for spec in pair if spec is not None]
+    texts = _read_texts(git_root, specs) if specs else {}
 
-    id_block: dict[str, Any] = {}
-    base_err: Optional[str] = None
-    head_err: Optional[str] = None
-    head_text: str = ""
-    base_text: str = ""
+    records = []
+    for (rec, kind), pair in zip(page, compared, strict=True):
+        record: dict[str, Any] = {"path": rec["new_path"], "status": rec["status"], "kind": kind}
+        old_path = rec.get("old_path", "")
+        if old_path and old_path != rec["new_path"]:
+            record["old_path"] = old_path
+        if pair:
+            # A side where the file does not exist has no IDs.
+            base_text, head_text = ("" if spec is None else texts[spec] for spec in pair)
+            record.update(_id_changes(base_text, head_text, kind))
+        records.append(record)
+    return records
 
-    # A deleted file is gone at HEAD; treat it as empty so every base ID is removed.
-    head_text_r = "" if status == "D" else _read_at(git_root, "HEAD", new_path)
-    if isinstance(head_text_r, _GitReadError):
-        head_err = head_text_r.error
-    else:
-        head_text = head_text_r
 
-    if head_err is None and status != "A":
-        # For renames/copies, compare against the OLD path at base.
-        compare_path = old_path if status in ("R", "C") else new_path
-        base_text_r = _read_at(git_root, base, compare_path)
-        if isinstance(base_text_r, _GitReadError):
-            base_err = base_text_r.error
-        else:
-            base_text = base_text_r
-
-    if base_err is None and head_err is None:
-        try:
-            added, removed = _diff_ids(base_text, head_text, kind)
-        except (RuntimeError, ValueError, TypeError, KeyError) as exc:
-            id_block["error"] = f"parser failure: {exc.__class__.__name__}: {exc}"
-        else:
-            if added:
-                record["added_ids"] = added
-            if removed:
-                record["removed_ids"] = removed
-    else:
-        if base_err:
-            id_block["base_error"] = base_err
-        if head_err:
-            id_block["head_error"] = head_err
-
-    if id_block:
-        record["id_diff"] = id_block
-    return record
+def _id_changes(
+    base_text: Union[str, _GitReadError], head_text: Union[str, _GitReadError], kind: str
+) -> dict[str, Any]:
+    """`added_ids` / `removed_ids` between two texts, or `id_diff` errors and no IDs."""
+    errors = {
+        name: text.error
+        for name, text in (("base_error", base_text), ("head_error", head_text))
+        if isinstance(text, _GitReadError)
+    }
+    if isinstance(base_text, _GitReadError) or isinstance(head_text, _GitReadError):
+        return {"id_diff": errors}
+    try:
+        added, removed = _diff_ids(base_text, head_text, kind)
+    except (RuntimeError, ValueError, TypeError, KeyError) as exc:
+        return {"id_diff": {"error": f"parser failure: {exc.__class__.__name__}: {exc}"}}
+    changes = {"added_ids": added, "removed_ids": removed}
+    return {name: ids for name, ids in changes.items() if ids}
 
 
 def branch_changes(root: Path, base: str) -> list[dict[str, str]] | dict:
@@ -307,39 +305,33 @@ def _parse_name_status_z(raw: str) -> list[dict[str, str]]:
     return records
 
 
-def _read_at(mod_root: Path, rev: str, path: str) -> Union[str, _GitReadError]:
-    """Return the contents of `path` at git revision `rev`.
+def _compared_paths(rec: dict[str, str]) -> tuple[Optional[str], Optional[str]]:
+    """The base and HEAD paths whose IDs are compared; None where the file does not exist."""
+    status, new_path = rec["status"], rec["new_path"]
+    base_path = rec["old_path"] if status in ("R", "C") else new_path
+    return (None if status == "A" else base_path, None if status == "D" else new_path)
 
-    Returns the text on success, or a `_GitReadError` on failure. An empty
-    string is valid content for an empty file; missing files are represented by
-    `_GitReadError`, not by an empty string.
 
-    The revision and path are validated and passed after `--end-of-options`
-    so neither can be reinterpreted as a git option.
+def _read_texts(root: Path, specs: list[str]) -> dict[str, Union[str, _GitReadError]]:
+    """Decode every `<rev>:<path>` in `specs`, or say why it could not be read.
+
+    A missing file is a `_GitReadError`, never an empty string: empty text would
+    read as every ID on the other side having been added or removed.
     """
     try:
-        rev = _validate_rev("rev", rev)
-    except _GitRevError as exc:
-        return _GitReadError(str(exc))
-
-    try:
-        raw = run_git(
-            ["show", "--end-of-options", f"{rev}:{path}"],
-            cwd=mod_root,
-            timeout=GIT_TIMEOUT_SHOW,
-        )
+        blobs = read_blobs(specs, cwd=root, timeout=GIT_TIMEOUT_READ)
     except GitError as exc:
         if exc.exit_code is None:
-            return _GitReadError(_no_exit_error("show", exc, GIT_TIMEOUT_SHOW))
-        return _GitReadError("git show failed", _truncate_err(exc.detail))
-    text = raw.decode("utf-8", "replace")
-    # git emits a trailing newline after `show` that we don't want lingering
-    # in the parser input.
-    if text.endswith("\n"):
-        text = text[:-1]
-    if text.startswith("\ufeff"):
-        text = text[1:]
-    return text
+            failure = _GitReadError(_no_exit_error("cat-file", exc, GIT_TIMEOUT_READ))
+        else:
+            failure = _GitReadError("git cat-file failed", _truncate_err(exc.detail))
+        return dict.fromkeys(specs, failure)
+    return {
+        spec: _GitReadError("file not found at this revision")
+        if raw is None
+        else raw.decode("utf-8-sig", "replace")
+        for spec, raw in blobs.items()
+    }
 
 
 def _diff_ids(base_text: str, head_text: str, kind: str) -> tuple[list[str], list[str]]:

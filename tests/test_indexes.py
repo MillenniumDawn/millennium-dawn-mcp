@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,7 @@ from md_mcp.indexes.base import (
     signatures_for,
 )
 from md_mcp.indexes.localisation import _parse_loc_worker
+from tests.support.real_mod import script_file
 
 _DUP_IDEA = "ideas = {\n\tcountry = {\n\t\tTST_dup = { picture = generic_idea }\n\t}\n}\n"
 _DUP_IDEA_3WAY = "ideas = {\n\tcountry = {\n\t\tTST_dup3 = { picture = generic_idea }\n\t}\n}\n"
@@ -639,34 +641,38 @@ def test_focus_index_against_real_mod(real_mod_root, cache_dir):
 def test_loc_index_against_real_mod(real_mod_root, cache_dir):
     li = LocalisationIndex(real_mod_root, cache_dir)
     li.ensure_fresh()
-    assert "TT_IF_THEY_ACCEPT" in li.list_keys("en")
+    file = real_mod_root / script_file(real_mod_root, "localisation/english/0_energy_l_english.yml")
+    keys = set(re.findall(r'^ ([\w.]+):\d* "', file.read_text(encoding="utf-8-sig"), re.M))
+    assert keys and keys <= set(li.list_keys("en"))
 
 
 @pytest.mark.integration
 def test_idea_index_reads_block_only_lifecycle_ideas(real_mod_root, cache_dir):
-    """Real block-only ideas (EUU_monitor, ITA_mafia) are indexed; temp cache."""
+    """Every idea file's records point at their definitions; temp cache."""
     idx = IdeaIndex(real_mod_root, cache_dir, include_vanilla=False)
     idx.ensure_fresh()
 
-    real_cases = {
-        "EUU_monitor": "common/ideas/00_eu_ideas.txt",
-        "ITA_mafia": "common/ideas/99_ITA_ideas.txt",
-    }
     from md_mcp.paradox import parse_string
     from md_mcp.paradox.nodes import node_line
     from md_mcp.paradox.schema import find_idea_nodes
     from md_mcp.util.encoding import read_text
     from md_mcp.util.line_numbers import line_starts
 
-    for idea_id, relpath in real_cases.items():
-        rec = idx.resolve(idea_id)
-        assert rec is not None, idea_id
-        assert rec["file"] == relpath
+    lifecycle = {"allowed_civil_war", "on_add", "on_remove"}
+    block_only = 0
+    for relpath in idx.list_files():
         text = read_text(str(real_mod_root / relpath))
-        # find_idea_nodes must anchor to a node whose line matches the record.
-        node = find_idea_nodes(parse_string(text), idea_id)[0]
-        assert node.name == idea_id
-        assert node_line(node, line_starts(text)) == rec["line"]
+        root = parse_string(text)
+        starts = line_starts(text)
+        for rec in idx.records_for_file(relpath):
+            nodes = find_idea_nodes(root, rec["id"])
+            assert rec["line"] in [node_line(node, starts) for node in nodes], rec
+            block_only += any(
+                {child.name for child in node.children()} & lifecycle
+                and all(isinstance(child.value, list) for child in node.children())
+                for node in nodes
+            )
+    assert block_only
 
     # The lifecycle property names must not surface as idea IDs.
     keys = idx.list_keys()
@@ -928,10 +934,9 @@ def test_real_mod_negated_variable_effect_index(real_mod_root, cache_dir):
     if not path.exists() or "-[?ukr_btr60_amount]" not in path.read_text(encoding="utf-8-sig"):
         pytest.skip("checkout does not contain the UKR expression")
     index = ScriptedEffectIndex(real_mod_root, cache_dir, include_vanilla=False)
-    result = index.resolve("UKR_add_political_tension")
-    assert result is not None
-    assert result.get("file") == "common/scripted_effects/99_UKR_scripted_effects.txt"
-    assert not any(error["file"] == result["file"] for error in index.parse_errors())
+    relpath = path.relative_to(real_mod_root).as_posix()
+    assert index.records_for_file(relpath)
+    assert not any(error["file"] == relpath for error in index.parse_errors())
 
 
 @pytest.mark.parametrize("old_version", [3, 4])

@@ -14,8 +14,11 @@ Public entry point:
 
 from __future__ import annotations
 
+import gc
 import re
+import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 from .lexer import LexError, Tokenizer
 from .nodes import Node, SymbolNode, Token
@@ -25,10 +28,38 @@ class ParseError(Exception):
     """Raised when input is not valid paradox script. Wraps LexError for the public API."""
 
 
-_TAIL_SEP_RE = re.compile(r"^[,;]$")
-_NAME_OR_BRACE_BREAK_RE = re.compile(r"^[,;}]$")
+_SEPARATORS = (",", ";")
+_NAME_BREAKS = (",", ";", "}")
 _STRING_ESC_DQUOTE = re.compile(r'\\"')
 _STRING_ESC_BSLASH = re.compile(r"\\\\")
+
+
+_gc_lock = threading.Lock()
+_gc_pauses = 0
+_gc_was_enabled = False
+
+
+@contextmanager
+def _gc_paused() -> Iterator[None]:
+    """Hold off the cyclic garbage collector while a tree is built.
+
+    A tree has no reference cycles, so collections during a parse free nothing,
+    yet they took about half the parse time. Parses overlap across threads, so
+    only the last one to finish turns the collector back on.
+    """
+    global _gc_pauses, _gc_was_enabled
+    with _gc_lock:
+        if _gc_pauses == 0:
+            _gc_was_enabled = gc.isenabled()
+            gc.disable()
+        _gc_pauses += 1
+    try:
+        yield
+    finally:
+        with _gc_lock:
+            _gc_pauses -= 1
+            if _gc_pauses == 0 and _gc_was_enabled:
+                gc.enable()
 
 
 def parse_string(text: str, error_prefix: str = "", *, close_blocks_at_eof: bool = False) -> Node:
@@ -36,7 +67,8 @@ def parse_string(text: str, error_prefix: str = "", *, close_blocks_at_eof: bool
 
     The root node has name=None, operator=None, and value=list[Node] holding top-level entries.
     """
-    return Node(value=list(_iter_file_nodes(text, error_prefix, close_blocks_at_eof, False)))
+    with _gc_paused():
+        return Node(value=list(_iter_file_nodes(text, error_prefix, close_blocks_at_eof, False)))
 
 
 def iter_top_level_nodes(
@@ -61,6 +93,8 @@ def _iter_file_nodes(
 def _unescape_string(quoted: str) -> str:
     """Strip surrounding quotes and resolve `\\"` and `\\\\` escapes."""
     inner = quoted[1:-1]
+    if "\\" not in inner:
+        return inner
     inner = _STRING_ESC_DQUOTE.sub('"', inner)
     inner = _STRING_ESC_BSLASH.sub("\\\\", inner)
     return inner
@@ -72,9 +106,9 @@ def _parse_node(tokens: Tokenizer, close_blocks_at_eof: bool, skip_children: boo
         tokens.throw("Expect name to be symbol, string or number", prev=True)
 
     next_token = tokens.peek()
-    if next_token.type != "operator" or _NAME_OR_BRACE_BREAK_RE.match(next_token.value):
+    if next_token.type != "operator" or next_token.value in _NAME_BREAKS:
         # Bare keyword (e.g. inside an enum-style block): consume any trailing , or ;
-        while _TAIL_SEP_RE.match(next_token.value):
+        while next_token.value in _SEPARATORS:
             tokens.next()
             next_token = tokens.peek()
 
@@ -96,7 +130,7 @@ def _parse_node(tokens: Tokenizer, close_blocks_at_eof: bool, skip_children: boo
 
     # Skip trailing separators.
     tail = tokens.peek()
-    while _TAIL_SEP_RE.match(tail.value):
+    while tail.value in _SEPARATORS:
         tokens.next()
         tail = tokens.peek()
 

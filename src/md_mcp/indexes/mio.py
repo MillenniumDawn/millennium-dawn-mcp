@@ -34,6 +34,8 @@ def _mio_fields(node: Node, text: str) -> dict:
 
 
 class MioIndex(ParsedTxtIndex):
+    """Military industrial organizations by id, with their include, gates and trait changes."""
+
     cache_name = "mio"
     subdir = "common/military_industrial_organization/organizations"
     parser_fn = staticmethod(partial(parse_named_blocks_file, kind="mio", project=_mio_fields))

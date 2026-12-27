@@ -8,6 +8,7 @@ import pytest
 
 from md_mcp.validators import ValidatorRunner
 from md_mcp.validators.attribution import IssueAttributor
+from tests.support.real_mod import script_file
 
 pytestmark = pytest.mark.integration
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -47,15 +48,15 @@ def _compare_scope(root: Path, validator: str, target: str) -> list[dict]:
 
 
 @pytest.mark.parametrize(
-    ("validator", "target"),
+    ("validator", "preferred"),
     [
         ("events", "events/Algeria.txt"),
         ("focus_tree", "common/national_focus/05_algeria.txt"),
         ("localisation", "localisation/english/MD_focus_ALG_l_english.yml"),
     ],
 )
-def test_real_mod_scope_matches_full_run(real_mod_root, validator, target):
-    _compare_scope(real_mod_root, validator, target)
+def test_real_mod_scope_matches_full_run(real_mod_root, validator, preferred):
+    _compare_scope(real_mod_root, validator, script_file(real_mod_root, preferred))
 
 
 @pytest.mark.parametrize(

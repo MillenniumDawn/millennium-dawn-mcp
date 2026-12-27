@@ -63,6 +63,13 @@ def focus_graph(
     include_edges: bool = True,
     include_nodes: bool = True,
 ) -> dict:
+    """Prerequisite and mutual-exclusion graph of a tag's focuses.
+
+    `detail` sets the size of the answer: `summary` gives counts, roots, cycles and
+    dangling ids, `ids` and `full` add nodes and edges, and `paths` adds prerequisite
+    chains with estimated days for `focus_ids`. `node_limit` and `edge_limit` cap the
+    lists. Files that cannot be read or parsed are left out of the graph.
+    """
     if detail not in _VALID_DETAIL:
         return {
             "ok": False,

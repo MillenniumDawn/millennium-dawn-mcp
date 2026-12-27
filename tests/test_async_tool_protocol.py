@@ -3,7 +3,6 @@
 import asyncio
 import json
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -11,6 +10,8 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.types import TextContent
+
+from tests.support.real_mod import copy_tools
 
 
 async def _probe_concurrent_stdio(
@@ -186,15 +187,8 @@ async def _probe_slow_lint_stdio(mod_root: Path, cache_dir: Path, slow_started: 
 @pytest.mark.integration
 def test_focus_overlap_stdio_budget_and_no_write(real_mod_root: Path, tmp_path: Path) -> None:
     mod_root = tmp_path / "mod"
-    helper_dir = mod_root / "tools" / "analysis"
-    helper_dir.mkdir(parents=True)
-    shutil.copyfile(
-        real_mod_root / "tools" / "analysis" / "focus_overlap_report.py",
-        helper_dir / "focus_overlap_report.py",
-    )
-    shutil.copyfile(
-        real_mod_root / "tools" / "shared_utils.py", mod_root / "tools" / "shared_utils.py"
-    )
+    mod_root.mkdir()
+    copy_tools(real_mod_root, mod_root)
     source = mod_root / "common" / "national_focus" / "long_adjacent.txt"
     source.parent.mkdir(parents=True)
     focus_ids = [f"F{index:03d}" + "X" * 1000 for index in range(150)]

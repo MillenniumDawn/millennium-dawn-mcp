@@ -18,23 +18,27 @@ from typing import Optional, Union
 from ..util.line_numbers import pos_to_line
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Token:
+    """A lexed token. `start` and `end` are `str` offsets, not line numbers."""
+
     value: str
     start: int
     end: int
     type: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SymbolNode:
+    """An unquoted value, kept apart from a quoted `str`."""
+
     name: str
 
 
 NodeValue = Union[None, str, int, float, SymbolNode, list]
 
 
-@dataclass
+@dataclass(slots=True)
 class Node:
     """A parsed `name = value` pair or block element.
 

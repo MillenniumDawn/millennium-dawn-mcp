@@ -148,6 +148,7 @@ class MdMcpServer(MCPServer):
     """
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        """Run a tool, or raise ToolError naming the arguments it does not take."""
         tool = next((tool for tool in await self.list_tools() if tool.name == name), None)
         if tool is not None:
             known = tool.input_schema.get("properties", {})
@@ -192,8 +193,6 @@ def build_server(settings: Settings):
     modifier_definition_index = indexes["modifier_definition_index"]
     country_history_index = indexes["country_history_index"]
     unit_history_index = indexes["unit_history_index"]
-    division_template_index = unit_history_index
-    oob_index = unit_history_index
     validator_runner = ValidatorRunner(
         settings.mod_root,
         mode=settings.validator_mode,
@@ -346,7 +345,7 @@ def build_server(settings: Settings):
         """Get a qualified division template id (OOB filename:name) and source location."""
         return resolve_content_tool(
             template_id,
-            division_template_index,
+            unit_history_index,
             label="Division template",
             expected_kind="division_template",
         )
@@ -354,7 +353,7 @@ def build_server(settings: Settings):
     @mcp.tool()
     def resolve_oob(oob_id: str) -> dict:
         """Get an order-of-battle file by its filename stem."""
-        return resolve_content_tool(oob_id, oob_index, label="OOB", expected_kind="oob")
+        return resolve_content_tool(oob_id, unit_history_index, label="OOB", expected_kind="oob")
 
     @mcp.tool(
         name="show_definition",
@@ -422,8 +421,8 @@ def build_server(settings: Settings):
         ("find_dynamic_modifiers", dynamic_modifier_index, "dynamic_modifier"),
         ("find_modifier_definitions", modifier_definition_index, "modifier_definition"),
         ("find_country_histories", country_history_index, "country_history"),
-        ("find_division_templates", division_template_index, "division_template"),
-        ("find_oobs", oob_index, "oob"),
+        ("find_division_templates", unit_history_index, "division_template"),
+        ("find_oobs", unit_history_index, "oob"),
     ):
         mcp.tool(
             name=tool_name,
@@ -495,17 +494,7 @@ def build_server(settings: Settings):
             tag,
             settings.mod_root,
             submod_root=settings.submod_root,
-            focus_index=focus_index,
-            event_index=event_index,
-            decision_index=decision_index,
-            idea_index=idea_index,
-            loc_index=loc_index,
-            country_tag_index=country_tag_index,
-            character_index=character_index,
-            trait_index=trait_index,
-            scripted_effect_index=scripted_effect_index,
-            scripted_trigger_index=scripted_trigger_index,
-            registry_indexes=indexes,
+            indexes=indexes,
             include=include,
             limit_per_category=limit_per_category,
         )
@@ -608,7 +597,7 @@ def build_server(settings: Settings):
             offset=offset,
         )
 
-    # ---------- generators (M3) — return file content as strings ----------
+    # ---------- generators: return file content as strings ----------
 
     mcp.tool(
         name="generate_focus",
@@ -636,11 +625,11 @@ def build_server(settings: Settings):
     )(_bind_tool(generate_gfx_merge, settings.mod_root))
     mcp.tool(
         name="generate_loc_stub",
-        description="Build a localisation YAML stub from [{key, value}, ...]. Use bom_prefix=True for new files.",
+        description="Build a localisation YAML stub from [{key, value}, ...]. Use bom_prefix=True for new files. When not all keys fit, returns the first `returned`; pass the rest in another call.",
     )(_generator(generate_loc_stub))
     mcp.tool(
         name="generate_missing_loc",
-        description="Generate missing English localisation for focus_ids/event_ids or a source file=; target_file= skips existing keys and derives BOM from target existence. Returns bounded text only.",
+        description="Generate missing English localisation for focus_ids/event_ids or a source file=; target_file= skips existing keys and derives BOM from target existence. Large results page: continue at next_offset, and get every page before writing.",
     )(
         _bind_tool(
             generate_missing_loc_tool,
@@ -648,6 +637,7 @@ def build_server(settings: Settings):
             focus_index,
             event_index,
             loc_index,
+            decision_category_index,
         )
     )
     mcp.tool(
@@ -659,7 +649,7 @@ def build_server(settings: Settings):
         description="Apply an upstream content transform in memory to content= or a mod .txt path=; returns {txt, changed, summary}. Transforms: apply_ai_path_weights (mapping, tag), logging_tool (action, content_type). Long txt pages: offset=0, then txt_next_offset. Never writes files.",
     )(_bind_tool(transform_tool, settings.mod_root, settings.submod_root))
 
-    # ---------- M3 analysis ----------
+    # ---------- upstream analysis, diffs and audits ----------
 
     @mcp.tool(name="tick_audit")
     async def _tick_audit(
@@ -964,18 +954,7 @@ def build_server(settings: Settings):
         """Audit refs in tag focus files or files=; returns unresolved IDs with file:line sites. kinds=[...] selects types including opt-in mio, ai_strategy, scripted_gui and history kinds."""
         return check_refs(
             settings.mod_root,
-            focus_index=focus_index,
-            event_index=event_index,
-            idea_index=idea_index,
-            gfx_index=gfx_index,
-            loc_index=loc_index,
-            decision_index=decision_index,
-            country_tag_index=country_tag_index,
-            character_index=character_index,
-            trait_index=trait_index,
-            scripted_effect_index=scripted_effect_index,
-            scripted_trigger_index=scripted_trigger_index,
-            registry_indexes=indexes,
+            indexes=indexes,
             tag=tag,
             files=files,
             kinds=kinds,
@@ -1179,6 +1158,7 @@ def build_server(settings: Settings):
 
 
 def main() -> None:  # pragma: no cover — entry point
+    """The `md-mcp` command: `serve`, `doctor` or `build-index`."""
     parser = argparse.ArgumentParser(prog="md-mcp", description="MCP server for Millennium Dawn")
     sub = parser.add_subparsers(dest="cmd", required=True)
 

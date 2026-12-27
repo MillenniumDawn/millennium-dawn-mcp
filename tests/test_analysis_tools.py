@@ -10,6 +10,7 @@ import pytest
 from md_mcp.indexes import CountryTagIndex, FocusIndex, ScriptedEffectIndex
 from md_mcp.tools import analysis_tools
 from md_mcp.util.response import BUDGET_BYTES
+from tests.support.mcp_protocol import mcp_result_size
 from tests.support.mod import in_process_settings
 
 
@@ -140,11 +141,12 @@ def test_find_focuses_budget_guard_drops_oversized_matches(fake_mod_root, cache_
         limit=2_000,
     )
 
-    assert out["total"] == 2_000
-    assert out["returned"] == 2_000
+    assert out["total"] == out["matches_dropped"] == 2_000
+    assert out["returned"] == out["count"] == 0
+    assert out["truncated"] is True
     assert out["size_truncated"] is True
     assert "matches" not in out
-    assert len(json.dumps(out, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
+    assert mcp_result_size(out) <= BUDGET_BYTES
 
 
 def test_find_focuses_reports_index_parse_failures(fake_mod_root, cache_dir):

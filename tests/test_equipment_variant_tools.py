@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
@@ -13,6 +12,7 @@ from md_mcp.tools.equipment_variant_tools import (
     check_equipment_variant_tool,
 )
 from md_mcp.util.response import BUDGET_BYTES
+from tests.support.mcp_protocol import mcp_result_size
 
 _HELPER = """
 from dataclasses import dataclass
@@ -291,8 +291,10 @@ def test_check_equipment_variant_budget_guard_drops_oversized_issues(fake_mod_ro
     result = check_equipment_variant_tool(EquipmentVariantChecker(fake_mod_root), text, limit=1_000)
 
     assert result["ok"] is True
-    assert result["issues_total"] == 1_000
-    assert result["returned"] == 1_000
+    assert result["valid"] is False
+    assert result["issues_total"] == result["issues_dropped"] == 1_000
+    assert result["returned"] == 0
+    assert result["truncated"] is True
     assert result["size_truncated"] is True
     assert "issues" not in result
-    assert len(json.dumps(result).encode("utf-8")) <= BUDGET_BYTES
+    assert mcp_result_size(result) <= BUDGET_BYTES

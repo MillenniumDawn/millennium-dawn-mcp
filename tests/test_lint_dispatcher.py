@@ -467,6 +467,8 @@ def test_lint_encoding_wrapper_byte_budget_drop_preserves_counts(tmp_path):
     assert wrapped["total"] == count
     assert wrapped["size_truncated"] is True
     assert wrapped["issues_dropped"] == count
+    assert wrapped["returned"] == 0
+    assert wrapped["truncated"] is True
     assert "issues" not in wrapped
 
     out = lint_tool(

@@ -106,6 +106,13 @@ def test_large_pages_keep_usable_results_over_stdio(real_mod_root, tmp_path) -> 
                 assert offset == page["txt_offset"] + len(page["txt"])
             assert "".join(pages) == (source if expected is None else expected)
 
+            dropped = await call("find_focuses", limit=2_000)
+            assert dropped["matches_dropped"] == 2_000
+            assert dropped["truncated"] and dropped["returned"] == dropped["count"] == 0
+            retry = await call("find_focuses", limit=10)
+            assert retry["total"] == dropped["total"]
+            assert retry["returned"] == retry["count"] == len(retry["matches"]) == 10
+
             for detail in ("ids", "full"):
                 graph = await call("focus_graph", tag=tag, detail=detail)
                 assert graph["nodes_returned"] == len(graph["nodes"]) > 0

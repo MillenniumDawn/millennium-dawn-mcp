@@ -91,7 +91,7 @@ def find_focuses_tool(
         "truncated": truncated,
         "matches": matches,
     }
-    return enforce_budget(result, heavy_keys=("matches", "partial_errors"))
+    return enforce_budget(result, heavy_keys=("matches", "partial_errors"), page_keys=("matches",))
 
 
 def _all_records(focus_index: FocusIndex):

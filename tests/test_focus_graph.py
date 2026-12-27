@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import partial
 
 from md_mcp.analysis import focus_graph as focus_graph_module
-from md_mcp.analysis.focus_graph import focus_graph
+from md_mcp.analysis.focus_graph import _completion_order, focus_graph
 from md_mcp.indexes import FocusIndex
 from md_mcp.util.response import enforce_budget, fit_prefix, mcp_result_size
 
@@ -549,6 +549,16 @@ def test_paths_prune_budget_fallback(monkeypatch, fake_mod_root, cache_dir):
     fine = _paths_for(fake_mod_root, cache_dir, ["TST_n_t"])["TST_n_t"]
     assert "estimate_unreliable" not in fine
     assert fine["estimated_focus_count"] == 2  # T + X; M and Y pruned in later passes
+
+
+def test_chain_order_in_a_cycle_does_not_depend_on_set_order():
+    by_id = {
+        "TST_a": {"prerequisites": [["TST_b"]]},
+        "TST_b": {"prerequisites": [["TST_a"]]},
+    }
+
+    assert _completion_order(["TST_b", "TST_a"], by_id) == ["TST_b", "TST_a"]
+    assert _completion_order(["TST_a", "TST_b"], by_id) == ["TST_b", "TST_a"]
 
 
 def test_paths_cycle_flag_is_distinct_string(fake_mod_root, cache_dir):

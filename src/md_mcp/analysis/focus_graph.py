@@ -33,6 +33,7 @@ small and load-bearing for review.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -401,7 +402,7 @@ def _mutex_conflicts(chosen: set[str], by_id: dict[str, dict]) -> list[dict]:
     return [{"focus": lo, "mutually_exclusive_with": hi} for lo, hi in sorted(pairs)]
 
 
-def _completion_order(chosen: set[str], by_id: dict[str, dict]) -> list[str]:
+def _completion_order(chosen: Collection[str], by_id: dict[str, dict]) -> list[str]:
     """`chosen` by prerequisite depth within the set, ties by id."""
     depth: dict[str, int] = {}
 
@@ -416,7 +417,8 @@ def _completion_order(chosen: set[str], by_id: dict[str, dict]) -> list[str]:
         depth[fid] = 1 + max((depth_of(p, visiting | {fid}) for p in parents), default=-1)
         return depth[fid]
 
-    return sorted(chosen, key=lambda f: (depth_of(f, frozenset()), f))
+    # In a cycle, depth depends on which focus is visited first.
+    return sorted(sorted(chosen), key=lambda f: depth_of(f, frozenset()))
 
 
 def _find_cycles(graph: dict[str, list[str]]) -> list[list[str]]:

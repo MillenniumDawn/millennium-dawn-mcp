@@ -35,6 +35,7 @@ from ..paradox.schema import (
     extract_focus_records,
     extract_idea_records,
 )
+from ..util.gc_pause import gc_paused
 from ..util.git import GitError, read_blobs, run_git
 from ..util.response import coerce_int, enforce_budget
 
@@ -220,7 +221,8 @@ def _id_changes(
     if isinstance(base_text, _GitReadError) or isinstance(head_text, _GitReadError):
         return {"id_diff": errors}
     try:
-        added, removed = _diff_ids(base_text, head_text, kind)
+        with gc_paused():
+            added, removed = _diff_ids(base_text, head_text, kind)
     except (RuntimeError, ValueError, TypeError, KeyError) as exc:
         return {"id_diff": {"error": f"parser failure: {exc.__class__.__name__}: {exc}"}}
     changes = {"added_ids": added, "removed_ids": removed}

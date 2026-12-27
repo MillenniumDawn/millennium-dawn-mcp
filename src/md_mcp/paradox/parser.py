@@ -14,12 +14,10 @@ Public entry point:
 
 from __future__ import annotations
 
-import gc
 import re
-import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
 
+from ..util.gc_pause import gc_paused
 from .lexer import LexError, Tokenizer
 from .nodes import Node, SymbolNode, Token
 
@@ -34,40 +32,12 @@ _STRING_ESC_DQUOTE = re.compile(r'\\"')
 _STRING_ESC_BSLASH = re.compile(r"\\\\")
 
 
-_gc_lock = threading.Lock()
-_gc_pauses = 0
-_gc_was_enabled = False
-
-
-@contextmanager
-def _gc_paused() -> Iterator[None]:
-    """Hold off the cyclic garbage collector while a tree is built.
-
-    A tree has no reference cycles, so collections during a parse free nothing,
-    yet they took about half the parse time. Parses overlap across threads, so
-    only the last one to finish turns the collector back on.
-    """
-    global _gc_pauses, _gc_was_enabled
-    with _gc_lock:
-        if _gc_pauses == 0:
-            _gc_was_enabled = gc.isenabled()
-            gc.disable()
-        _gc_pauses += 1
-    try:
-        yield
-    finally:
-        with _gc_lock:
-            _gc_pauses -= 1
-            if _gc_pauses == 0 and _gc_was_enabled:
-                gc.enable()
-
-
 def parse_string(text: str, error_prefix: str = "", *, close_blocks_at_eof: bool = False) -> Node:
     """Parse a snippet of paradox script. Returns the file-root node.
 
     The root node has name=None, operator=None, and value=list[Node] holding top-level entries.
     """
-    with _gc_paused():
+    with gc_paused():
         return Node(value=list(_iter_file_nodes(text, error_prefix, close_blocks_at_eof, False)))
 
 

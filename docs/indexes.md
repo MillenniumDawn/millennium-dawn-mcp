@@ -84,6 +84,10 @@ stdio loop deadlocks because workers inherit the parent's stdin/stdout. The
 stay serial. The CLI subcommand `md-mcp build-index` doesn't set it, so cold
 builds get the full parallel speedup (~6 s vs ~30 s on the real mod).
 
+`ensure_fresh()` pauses garbage collection while it rebuilds
+([`util/gc_pause.py`](../src/md_mcp/util/gc_pause.py)). Parsed trees and records have no
+reference cycles, so a collection frees nothing but still walks every one of them.
+
 The fork context is preferred (`fork` on POSIX) over `spawn` because `spawn`
 re-imports the whole package per worker — multi-second overhead. Falls back
 to `spawn` on Windows.

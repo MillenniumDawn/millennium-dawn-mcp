@@ -16,6 +16,7 @@ from md_mcp.paradox.lexer import LexError, Tokenizer
 from md_mcp.paradox.nodes import SymbolNode, Token
 from md_mcp.paradox.parser import iter_top_level_nodes
 from md_mcp.util.encoding import read_text
+from md_mcp.util.gc_pause import gc_paused
 from md_mcp.util.line_numbers import line_and_column, line_starts, pos_to_line
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -651,12 +652,10 @@ def test_parse_restores_the_garbage_collector(_gc_enabled, text):
 
 
 def test_overlapping_parses_keep_collection_paused_until_the_last_one(_gc_enabled):
-    from md_mcp.paradox.parser import _gc_paused
-
     first_entered, first_may_leave = threading.Event(), threading.Event()
 
     def hold():
-        with _gc_paused():
+        with gc_paused():
             first_entered.set()
             first_may_leave.wait(timeout=10)
 

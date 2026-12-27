@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional, Sequence
 
+from ..util.gc_pause import gc_paused
 from ..util.pathing import roots_for
 
 logger = logging.getLogger(__name__)
@@ -631,7 +632,8 @@ class GenericTxtIndex:
                 return
             self._refreshing = True
             try:
-                self._rebuild()
+                with gc_paused():
+                    self._rebuild()
                 self._loaded = True
                 self._rebuild_seq += 1
             finally:

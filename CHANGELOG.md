@@ -31,6 +31,10 @@
   country with `GetTag` instead of `GetName`, matching Millennium Dawn's log convention.
   State events use `GetID`. Operative events keep `GetName`.
 - `find_unreferenced` checks a file of scripted effects or triggers about a third faster.
+  Files with non-ASCII text now use the faster word search too, which saves another quarter.
+- Index builds and `diff_summary` pause garbage collection while they work. On Millennium Dawn, the
+  first focus lookup on an empty cache and the first localisation lookup after a restart each take
+  about a quarter less CPU time, and `diff_summary` about a fifth less.
 - `find_references` labels each match with what it does to the target (adds, removes,
   swaps, changes, checks, fires) and counts them in `by_action` and `by_keyword`.
   `action="removes"` and the like keep only those matches.

@@ -310,8 +310,9 @@ Update both its `needs` list and its verdict when changing jobs. The Ubuntu
 
 `portable-cache (macos-latest)` may skip only when lint reports that the PR is
 out of scope. In scope, a failed job blocks merging but a cancelled job does
-not. GitHub sometimes cancels a job when no runner is free. The verdict cannot
-distinguish cancellation reasons. Nightly runs the same tests on main.
+not. Neither does one GitHub gave up on because no runner was free, which it
+reports as `abandoned`. The verdict cannot distinguish cancellation reasons.
+Nightly runs the same tests on main.
 
 ### Parser comparison
 

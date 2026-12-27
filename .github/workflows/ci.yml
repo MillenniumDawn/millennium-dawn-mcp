@@ -174,7 +174,8 @@ jobs:
       - run: uv run --no-sync pytest -q tests/test_find_unreferenced.py -k "windows_index_paths or native_index_paths_work_after_cache_reload or scripted_effect_counts_calls_only or scripted_trigger_uses_its_own_index"
 
   # Only macOS can skip, and only when lint explicitly ruled it out.
-  # The nightly also runs its tests if GitHub cancels the macOS job.
+  # A macOS job that never got a runner reports "abandoned", not "cancelled".
+  # The nightly runs the same tests.
   result:
     name: CI result
     if: always() && github.event_name == 'pull_request'
@@ -190,5 +191,5 @@ jobs:
             .["portable-cache"].result == "success" and
             ([.lint.outputs.macos, .["portable-cache-macos"].result] |
               . == ["false", "skipped"] or . == ["true", "success"] or
-              . == ["true", "cancelled"])
+              . == ["true", "cancelled"] or . == ["true", "abandoned"])
           ' <<< "$RESULTS"

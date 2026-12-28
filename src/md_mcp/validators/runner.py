@@ -235,7 +235,8 @@ class ValidatorRunner:
 
         budget = _validator_cpu_budget()
         outer = min(4, len(names), budget)
-        inner = max(1, budget // outer)
+        # Parallelize across validators, not inside each subprocess, unless requested.
+        inner = budget // outer if _worker_override() else 1
         if outer == 1:
             return [self._run_with_worker_budget(name, inner) for name in names]
         # Resolve shared runner caches before worker threads use them.
@@ -403,8 +404,7 @@ class ValidatorRunner:
                 cmd.extend(["--files", str(scope)])
             try:
                 env = os.environ.copy()
-                if worker_budget is not None:
-                    env["MD_MAX_WORKERS"] = str(worker_budget)
+                env["MD_MAX_WORKERS"] = str(worker_budget or _worker_override() or 1)
                 if staged is not None:
                     env["MD_STAGED_FILES"] = staged
                 proc = run_in_group([*cmd, "--out", str(out)], timeout=600, env=env)
@@ -434,13 +434,20 @@ class ValidatorRunner:
         return self._finish(info, payload, files=files, post_filter=post_filter)
 
 
+def _worker_override() -> int | None:
+    """Match the mod's positive decimal MD_MAX_WORKERS setting."""
+    value = os.environ.get("MD_MAX_WORKERS", "").strip()
+    if not value.isdecimal():
+        return None
+    try:
+        return int(value) or None
+    except ValueError:  # Python limits integer string length.
+        return None
+
+
 def _validator_cpu_budget() -> int:
     budget = max(1, (os.cpu_count() or 1) // 2)
-    try:
-        override = int(os.environ.get("MD_MAX_WORKERS", "0"))
-    except ValueError:
-        override = 0
-    if override > 0:
+    if override := _worker_override():
         budget = min(budget, override)
     with contextlib.suppress(AttributeError, OSError):
         budget = max(1, min(budget, len(os.sched_getaffinity(0))))

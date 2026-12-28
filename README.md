@@ -65,15 +65,9 @@ md-mcp build-index --mod-root /path/to/Millennium-Dawn
 
 ## Register with Claude Code
 
-User scope (one-off, persists across projects):
-
-```bash
-claude mcp add md-mcp --scope user -- md-mcp serve \
-    --mod-root /path/to/Millennium-Dawn
-```
-
-Project scope: drop a `.mcp.json` in the mod repo so every agent session there
-picks it up automatically:
+Each stdio connection starts its own `md-mcp serve` process. Prefer project
+scope so unrelated sessions don't start a server. Put this in `.mcp.json` in
+the mod repo:
 
 ```json
 {
@@ -84,6 +78,17 @@ picks it up automatically:
     }
   }
 }
+```
+
+For a machine with limited RAM, add `"env": {"MD_MAX_WORKERS": "1"}` next to
+`"args"` to run one validator at a time. This limits work per server, not the
+number of connections.
+
+If you need the server in every project, use user scope **instead**:
+
+```bash
+claude mcp add md --scope user -- md-mcp serve \
+    --mod-root /path/to/Millennium-Dawn
 ```
 
 Notes:
@@ -139,6 +144,7 @@ Full env-var reference:
 | `MD_MCP_CACHE_DIR` | Override the cache location (use this for read-only checkouts). |
 | `MD_MCP_UPLOADS_DIR` | Optional existing directory (`uploads_dir` in TOML) for `summarize_game_log` and [uploaded logs and saves](docs/tools.md#uploaded-run-outputs). Otherwise only the mod root and HOI4 user logs are allowed. |
 | `MD_MCP_VALIDATOR_MODE` | `isolated` (default) or `in_process` (faster outside the stdio server; `serve` forces `isolated`). |
+| `MD_MAX_WORKERS` | Positive validator worker budget per server. By default up to four validators run at once without nested pools. `1` runs them serially. See [worker limits](docs/validators.md#worker-limits). |
 | `MD_MCP_DEFAULT_LANG` | Default loc language for `resolve_loc` (defaults to `en`). |
 | `MD_MCP_LOC_LANGS` | Loc languages to index, e.g. `en,de` or `*` for all (defaults to `default_lang` plus English, which is always included). Other languages still resolve through a slower on-demand scan. Each language set has its own cache (`loc-en`, `loc-de_en`). |
 | `MD_MCP_SERIAL_PARSE` | `1` forces serial parsing. `md-mcp serve` sets it. |

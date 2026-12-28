@@ -73,6 +73,24 @@ validator. Unlike in-process mode there's no module cache across calls.
 returns `ok: false` with the exit code and the tail of stderr. It never reports
 a crashed validator as a clean run.
 
+### Worker limits
+
+Each stdio connection has its own server and validator budget. An idle server
+starts no validator processes. By default, a full `validate()` runs up to four
+isolated validators at once, limited to half the logical CPU count (at least
+one) and the process's CPU affinity. Named, scoped, staged, delta and lint
+validator runs use one child at a time.
+
+Each child gets `MD_MAX_WORKERS=1` by default so the mod's shared helpers work
+inside that child instead of starting another process pool. Set `MD_MAX_WORKERS`
+in the server's environment to change this:
+
+- `1` also limits full validation to one child at a time.
+- A larger positive integer caps the full run's CPU budget. The runner divides
+  it among the concurrent validators. A single named validator receives the
+  requested value directly. Values above one per child allow the mod to start
+  pool workers and Python helper processes, so this isn't a total process cap.
+
 ## In-process mode
 
 `md-mcp doctor` only prints settings — it runs no validators. To exercise a
@@ -102,13 +120,6 @@ info, then returns the issues collected up to that point.
 **Memory**: the validators all hold their own caches. Running all serially
 peaks around 500 MB on the real mod. The wrapper doesn't pool instances —
 each call constructs fresh — so memory drops back after each call.
-
-An unscoped, non-staged run-all in isolated mode runs up to four validators
-concurrently. Its worker budget starts at half the logical CPU count, then is
-capped by a positive `MD_MAX_WORKERS` value and the process's allowed CPU
-affinity. Each isolated validator receives an inner worker cap so the combined
-pool stays within that budget. Named, scoped, staged, and delta runs remain
-sequential.
 
 `MD_MCP_VALIDATOR_MODE=subprocess` is accepted as an alias for `isolated`.
 It used to mean something different: shelling out to

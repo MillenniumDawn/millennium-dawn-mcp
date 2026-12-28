@@ -73,6 +73,27 @@ validator. Unlike in-process mode there's no module cache across calls.
 returns `ok: false` with the exit code and the tail of stderr. It never reports
 a crashed validator as a clean run.
 
+### Worker limits
+
+Each stdio connection has its own server and validator budget. An idle server
+starts no validator processes. A full `validate()` runs up to two isolated
+validators at once by default. The worker budget cannot exceed half the logical
+CPU count (at least one) or the process's CPU affinity. Named, scoped, staged,
+delta and lint validator runs use one child at a time.
+
+Each child gets `MD_MAX_WORKERS=1` by default so the mod's shared helpers work
+inside that child instead of starting another process pool. Set `MD_MAX_WORKERS`
+in the server's environment to change this:
+
+- `1` also limits full validation to one child at a time.
+- A larger positive integer sets the full run's budget within the CPU limits.
+  The runner splits it among up to four concurrent validators. For example,
+  `4` allows four validators with one worker each on an eight-CPU machine.
+
+A single named validator receives an explicit value directly. Values above
+one per child allow the mod to start pool workers and Python helper processes,
+so this isn't a total process cap.
+
 ## In-process mode
 
 `md-mcp doctor` only prints settings — it runs no validators. To exercise a
@@ -102,13 +123,6 @@ info, then returns the issues collected up to that point.
 **Memory**: the validators all hold their own caches. Running all serially
 peaks around 500 MB on the real mod. The wrapper doesn't pool instances —
 each call constructs fresh — so memory drops back after each call.
-
-An unscoped, non-staged run-all in isolated mode runs up to four validators
-concurrently. Its worker budget starts at half the logical CPU count, then is
-capped by a positive `MD_MAX_WORKERS` value and the process's allowed CPU
-affinity. Each isolated validator receives an inner worker cap so the combined
-pool stays within that budget. Named, scoped, staged, and delta runs remain
-sequential.
 
 `MD_MCP_VALIDATOR_MODE=subprocess` is accepted as an alias for `isolated`.
 It used to mean something different: shelling out to
@@ -198,8 +212,8 @@ run-all. It selects one logical CPU per physical core from the current Linux
 affinity, enables validator disk caches, discards one full-run warmup, and
 compares every result field,
 ignoring only elapsed time and issue order. A speedup of at least 2x on 14
-physical cores was required before adoption. The qualifying result supported
-the bounded production run-all described above.
+physical cores was required before adoption. The measurements below used four
+concurrent validators, not the current default of two.
 Example invocation:
 
 ```sh

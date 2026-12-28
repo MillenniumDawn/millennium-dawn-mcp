@@ -138,6 +138,54 @@ def test_isolated_validator_worker_limits(fake_mod_root, monkeypatch, override, 
     assert os.environ.get("MD_MAX_WORKERS") == override
 
 
+def test_run_many_pairs_large_ast_with_streaming_scan(fake_mod_root, monkeypatch):
+    names = ["ideas", "influence_reads", "localisation", "scripted_params"]
+    monkeypatch.setattr(runner_module, "_validator_cpu_budget", lambda: 2)
+    monkeypatch.setenv("MD_NO_CACHE", "1")
+    pair = threading.Barrier(2)
+    started = []
+    runner = ValidatorRunner(fake_mod_root)
+
+    def run(name):
+        started.append(name)
+        if len(started) <= 2:
+            pair.wait(timeout=5)
+        return {"validator": name}
+
+    monkeypatch.setattr(runner, "run", run)
+    assert [r["validator"] for r in runner.run_many(names)] == names
+    assert set(started[:2]) == {"influence_reads", "scripted_params"}
+
+
+def test_only_isolated_batches_reuse_findings(fake_mod_root, monkeypatch):
+    monkeypatch.delenv("MD_NO_CACHE", raising=False)
+    monkeypatch.delenv("MD_MAX_WORKERS", raising=False)
+    names = ["influence_reads", "plain", "oob_units"]
+    for name in names:
+        plant_validator(fake_mod_root, name, _PLAIN)
+    runner = ValidatorRunner(fake_mod_root)
+    calls = []
+    original = runner._run_isolated
+
+    def record(info, **kwargs):
+        calls.append(info.name)
+        return original(info, **kwargs)
+
+    monkeypatch.setattr(runner, "_run_isolated", record)
+    cold = runner.run_many(names)
+    assert sorted(calls) == sorted(names)
+    calls.clear()
+    cold[0]["issues"][0]["message"] = "caller mutation"
+    warm = runner.run_many(names)
+    assert calls == ["plain"]
+    assert [r["validator"] for r in warm] == names
+    assert warm[0]["elapsed_s"] == warm[2]["elapsed_s"] == 0.0
+    assert warm[0]["issues"][0]["message"] == "m1"
+    assert warm[0]["counts"] == cold[0]["counts"]
+    assert runner.run(names[0])["ok"]
+    assert calls == ["plain", names[0]]
+
+
 def test_run_many_resets_worker_budget_after_override_failure(fake_mod_root, monkeypatch):
     runner = ValidatorRunner(fake_mod_root)
     monkeypatch.setattr(runner_module, "_validator_cpu_budget", lambda: 1)
@@ -948,6 +996,34 @@ def test_unknown_validator_returns_error(real_mod_root):
     result = runner.run("does_not_exist")
     assert result["ok"] is False
     assert "Unknown validator" in result["error"]
+
+
+@pytest.mark.parametrize(
+    ("name", "defer"),
+    [("validate_equipment_variants", True), ("validate_influence_reads", True), ("other", False)],
+)
+def test_shim_defers_cycle_scans_only_for_large_trees(monkeypatch, tmp_path, name, defer):
+    import gc
+    import sys
+
+    from md_mcp.validators import _shim
+
+    enabled = gc.isenabled()
+    observed = []
+
+    def fail(*args, **kwargs):
+        observed.append(gc.isenabled())
+        raise ValueError("test failure")
+
+    out = tmp_path / "out.json"
+    monkeypatch.setattr(
+        sys, "argv", ["_shim", "--mod-root", str(tmp_path), "--module", name, "--out", str(out)]
+    )
+    monkeypatch.setattr(_shim, "_collect", fail)
+    assert _shim.main() == 1
+    assert gc.isenabled() == enabled
+    assert observed == [enabled and not defer]
+    assert json.loads(out.read_text(encoding="utf-8"))["error"] == "ValueError: test failure"
 
 
 def test_shim_write_failure_returns_1(monkeypatch):

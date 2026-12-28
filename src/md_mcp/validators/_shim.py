@@ -12,6 +12,7 @@ The run sequence itself is `runner._collect`, shared with the in-process path.
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 from pathlib import Path
 
@@ -28,6 +29,13 @@ def main() -> int:
     ap.add_argument("--validator-arg", action="append", default=[])
     args = ap.parse_args()
 
+    # These two build millions of acyclic script nodes in a single-use interpreter.
+    defer_gc = gc.isenabled() and args.module in (
+        "validate_equipment_variants",
+        "validate_influence_reads",
+    )
+    if defer_gc:
+        gc.disable()
     try:
         files = json.loads(Path(args.files).read_text(encoding="utf-8")) if args.files else None
         if files is not None and (
@@ -43,6 +51,9 @@ def main() -> int:
         )
     except Exception as e:
         payload = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    finally:
+        if defer_gc:
+            gc.enable()
 
     # A write failure must surface as a validator failure (nonzero exit), not a
     # silent crash; the parent treats a missing payload as "no result".

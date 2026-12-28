@@ -45,6 +45,7 @@ from ..util.git import GitError, run_git
 from ..util.process import run_in_group
 from ..util.upstream_modules import UpstreamModules
 from .attribution import IssueAttributor
+from .batch_cache import BatchCache
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +207,7 @@ class ValidatorRunner:
         self.mode = mode
         self._infos: Optional[dict[str, ValidatorInfo]] = None
         self._attributor_cache: Optional[IssueAttributor] = None
+        self._batch_cache = BatchCache(mod_root)
         self._worker_budget: ContextVar[Optional[int]] = ContextVar(
             f"validator_worker_budget_{id(self)}", default=None
         )
@@ -237,6 +239,16 @@ class ValidatorRunner:
         outer = min(4, len(names), budget)
         # Parallelize across validators, not inside each subprocess, unless requested.
         inner = budget // outer if _worker_override() else 1
+        execute = functools.partial(self._run_batch, outer=outer, inner=inner)
+        if inner == 1:
+            return self._batch_cache.run(names, execute)
+        return execute(names)
+
+    def _run_batch(
+        self, names: builtins.list[str], *, outer: int, inner: int
+    ) -> builtins.list[dict]:
+        if not names:
+            return []
         if outer == 1:
             return [self._run_with_worker_budget(name, inner) for name in names]
         # Resolve shared runner caches before worker threads use them.
@@ -244,8 +256,11 @@ class ValidatorRunner:
         self._attributor()
         _maintain_validator_cache(self.mod_root)
         with ThreadPoolExecutor(max_workers=outer, thread_name_prefix="md-mcp-validator") as pool:
-            futures = [pool.submit(self._run_with_worker_budget, name, inner) for name in names]
-            return [future.result() for future in futures]
+            # Pair the largest AST with a streaming scan instead of another large index.
+            first = {"influence_reads", "scripted_params"}
+            order = sorted(range(len(names)), key=lambda i: names[i] not in first)
+            futures = {i: pool.submit(self._run_with_worker_budget, names[i], inner) for i in order}
+            return [futures[i].result() for i in range(len(names))]
 
     def _run_with_worker_budget(self, name: str, worker_budget: int) -> dict:
         token = self._worker_budget.set(worker_budget)

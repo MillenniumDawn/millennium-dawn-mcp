@@ -24,14 +24,16 @@ _DECISION_CANDIDATES_RE = re.compile(r"-> no sprite (.+?) defined in interface/\
 
 def suppress_issues(issues: Iterable[dict], mod_root: Path) -> tuple[list[dict], int]:
     """Return unsuppressed issues and the number removed as manifest-backed."""
-    sprites = load_sprite_manifest(Path(mod_root))
-    if not sprites:
-        return list(issues), 0
-
+    sprites: frozenset[str] | None = None
     kept: list[dict] = []
     suppressed = 0
     for issue in issues:
-        if _sprite_in_manifest(issue, sprites):
+        if sprites is None and issue.get("category") in (
+            "missing-focus-icon",
+            "missing-decision-icon",
+        ):
+            sprites = load_sprite_manifest(Path(mod_root)) or frozenset()
+        if sprites and _sprite_in_manifest(issue, sprites):
             suppressed += 1
         else:
             kept.append(issue)

@@ -170,9 +170,12 @@ def test_run_many_empty_and_mode_fallback_do_not_allocate_threads(fake_mod_root,
     assert calls == [("alpha", {}), ("beta", {})]
 
 
-def test_validator_cpu_budget_matches_default_pool_and_caps(monkeypatch):
+def test_validator_cpu_budget_defaults_to_two_and_respects_caps(monkeypatch):
     monkeypatch.setattr(os, "cpu_count", lambda: 24)
     monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(range(14)), raising=False)
+    monkeypatch.delenv("MD_MAX_WORKERS", raising=False)
+    assert runner_module._validator_cpu_budget() == 2
+
     monkeypatch.setenv("MD_MAX_WORKERS", "14")
     assert runner_module._validator_cpu_budget() == 12
 
@@ -180,20 +183,22 @@ def test_validator_cpu_budget_matches_default_pool_and_caps(monkeypatch):
     assert runner_module._validator_cpu_budget() == 3
 
     monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(range(2)), raising=False)
-    monkeypatch.delenv("MD_MAX_WORKERS")
     assert runner_module._validator_cpu_budget() == 2
 
     monkeypatch.delattr(os, "sched_getaffinity", raising=False)
     monkeypatch.setenv("MD_MAX_WORKERS", "14")
     assert runner_module._validator_cpu_budget() == 12
     monkeypatch.setenv("MD_MAX_WORKERS", "²")
-    assert runner_module._validator_cpu_budget() == 12
+    assert runner_module._validator_cpu_budget() == 2
     monkeypatch.setenv("MD_MAX_WORKERS", "invalid")
-    assert runner_module._validator_cpu_budget() == 12
+    assert runner_module._validator_cpu_budget() == 2
 
     monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(), raising=False)
     assert runner_module._validator_cpu_budget() == 1
     monkeypatch.delattr(os, "sched_getaffinity", raising=False)
+    monkeypatch.delenv("MD_MAX_WORKERS")
+    monkeypatch.setattr(os, "cpu_count", lambda: 2)
+    assert runner_module._validator_cpu_budget() == 1
     monkeypatch.setattr(os, "cpu_count", lambda: 0)
     monkeypatch.setenv("MD_MAX_WORKERS", "0")
     assert runner_module._validator_cpu_budget() == 1

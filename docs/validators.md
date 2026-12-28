@@ -76,20 +76,23 @@ a crashed validator as a clean run.
 ### Worker limits
 
 Each stdio connection has its own server and validator budget. An idle server
-starts no validator processes. By default, a full `validate()` runs up to four
-isolated validators at once, limited to half the logical CPU count (at least
-one) and the process's CPU affinity. Named, scoped, staged, delta and lint
-validator runs use one child at a time.
+starts no validator processes. A full `validate()` runs up to two isolated
+validators at once by default. The worker budget cannot exceed half the logical
+CPU count (at least one) or the process's CPU affinity. Named, scoped, staged,
+delta and lint validator runs use one child at a time.
 
 Each child gets `MD_MAX_WORKERS=1` by default so the mod's shared helpers work
 inside that child instead of starting another process pool. Set `MD_MAX_WORKERS`
 in the server's environment to change this:
 
 - `1` also limits full validation to one child at a time.
-- A larger positive integer caps the full run's CPU budget. The runner divides
-  it among the concurrent validators. A single named validator receives the
-  requested value directly. Values above one per child allow the mod to start
-  pool workers and Python helper processes, so this isn't a total process cap.
+- A larger positive integer sets the full run's budget within the CPU limits.
+  The runner splits it among up to four concurrent validators. For example,
+  `4` allows four validators with one worker each on an eight-CPU machine.
+
+A single named validator receives an explicit value directly. Values above
+one per child allow the mod to start pool workers and Python helper processes,
+so this isn't a total process cap.
 
 ## In-process mode
 
@@ -209,8 +212,8 @@ run-all. It selects one logical CPU per physical core from the current Linux
 affinity, enables validator disk caches, discards one full-run warmup, and
 compares every result field,
 ignoring only elapsed time and issue order. A speedup of at least 2x on 14
-physical cores was required before adoption. The qualifying result supported
-the bounded production run-all described above.
+physical cores was required before adoption. The measurements below used four
+concurrent validators, not the current default of two.
 Example invocation:
 
 ```sh

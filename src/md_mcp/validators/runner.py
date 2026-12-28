@@ -227,7 +227,7 @@ class ValidatorRunner:
         return self._infos.get(name) if self._infos else None
 
     def run_many(self, names: builtins.list[str]) -> builtins.list[dict]:
-        """Run unscoped validators concurrently within the upstream CPU budget."""
+        """Run up to two isolated validators at once unless MD_MAX_WORKERS is set."""
         if not names:
             return []
         if self.mode != "isolated":
@@ -446,9 +446,7 @@ def _worker_override() -> int | None:
 
 
 def _validator_cpu_budget() -> int:
-    budget = max(1, (os.cpu_count() or 1) // 2)
-    if override := _worker_override():
-        budget = min(budget, override)
+    budget = min(_worker_override() or 2, max(1, (os.cpu_count() or 1) // 2))
     with contextlib.suppress(AttributeError, OSError):
         budget = max(1, min(budget, len(os.sched_getaffinity(0))))
     return budget

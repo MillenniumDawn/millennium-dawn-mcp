@@ -122,6 +122,15 @@ def test_icon_finding_stays_when_sprite_is_not_in_manifest(tmp_path, category, m
     assert suppress_issues([issue], tmp_path) == ([issue], 0)
 
 
+def test_unrelated_validator_does_not_load_sprites(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "md_mcp.analysis.suppressions.load_sprite_manifest",
+        lambda root: pytest.fail("unexpected manifest read"),
+    )
+    issues = [_issue("trigger", "unknown trigger"), _issue("missing-event-picture", "GFX_x")]
+    assert suppress_issues(iter(issues), tmp_path) == (issues, 0)
+
+
 def test_no_manifest_means_no_suppression(tmp_path):
     issue = _issue("missing-focus-icon", _FOCUS_MESSAGE)
 

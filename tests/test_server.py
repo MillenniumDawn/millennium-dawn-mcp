@@ -1023,13 +1023,17 @@ def test_unknown_arguments_are_refused_with_the_tool_parameters(server, name, ar
 
 
 def test_resolve_sprite_falls_back_to_the_committed_manifest(
-    fake_mod_root, cache_dir, server_factory
+    fake_mod_root, cache_dir, server_factory, monkeypatch
 ):
-    """Full wiring: no HOI4 install + a committed manifest resolves a vanilla-only sprite."""
+    """A no-install server loads the manifest on demand, not during registration."""
     (fake_mod_root / "tools" / "validation" / "vanilla_sprites.txt").write_text(
         "GFX_vanilla_only\n", encoding="utf-8"
     )
-    srv = server_factory(in_process_settings(fake_mod_root, cache_dir))
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            server_module, "load_sprite_manifest", lambda root: pytest.fail("eager manifest read")
+        )
+        srv = server_factory(in_process_settings(fake_mod_root, cache_dir))
 
     payload = _call(srv, "resolve_sprite", {"name": "GFX_vanilla_only"})
 

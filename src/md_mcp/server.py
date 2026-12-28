@@ -205,11 +205,11 @@ def build_server(settings: Settings):
 
     equipment_variant_checker = EquipmentVariantChecker(settings.mod_root)
 
-    # Without an HOI4 install the indexes are mod-only; fall back to the mod's
-    # committed vanilla_sprites manifest so vanilla-only sprites still resolve.
-    vanilla_sprites = (
-        None if settings.vanilla_path is not None else load_sprite_manifest(settings.mod_root)
-    )
+    def vanilla_sprites() -> frozenset[str] | None:
+        # Don't pin the sprite manifest in idle servers that never resolve a sprite.
+        return (
+            None if settings.vanilla_path is not None else load_sprite_manifest(settings.mod_root)
+        )
 
     # ---------- resolvers ----------
 
@@ -231,7 +231,7 @@ def build_server(settings: Settings):
     @mcp.tool()
     def resolve_sprite(name: str) -> dict:
         """Get a GFX sprite's .gfx file, line, and texture path by name. Falls back to the committed vanilla sprites manifest when no HOI4 install is configured."""
-        return resolve_sprite_tool(name, gfx_index, vanilla_sprites)
+        return resolve_sprite_tool(name, gfx_index, vanilla_sprites())
 
     @mcp.tool()
     def resolve_event(event_id: str) -> dict:
@@ -960,7 +960,7 @@ def build_server(settings: Settings):
             kinds=kinds,
             vanilla_path=settings.vanilla_path,
             submod_root=settings.submod_root,
-            vanilla_sprites=vanilla_sprites,
+            vanilla_sprites=vanilla_sprites(),
             lang=settings.default_lang,
             limit=limit,
             offset=offset,

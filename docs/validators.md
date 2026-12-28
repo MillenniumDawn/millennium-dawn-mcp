@@ -33,10 +33,9 @@ you need to check overlay content.
 md-mcp serve --mod-root /path/to/Millennium-Dawn   # defaults to isolated
 ```
 
-Each call runs the import/instantiate/`run_all_validations()`/read-`_issues`
-sequence in a child process
-([`_shim.py`](../src/md_mcp/validators/_shim.py)) and reads the issue list back
-as JSON from a temp file.
+The runner starts [a child process](../src/md_mcp/validators/_shim.py) to
+import and run each validator. It reads the issues back as JSON from a temp
+file.
 
 This is not about crash isolation. On Millennium-Dawn commit
 `b6bea58f93cd416e69fc42e91e77cfe833778b88`, 30 of the 49 discovered validator
@@ -66,12 +65,30 @@ with no `created` marker is stamped, not cleared. This runs once per mod root
 per server process. `MD_NO_CACHE=1` skips it as well as upstream cache reads
 and writes. Older checkouts without these helpers continue without cleanup.
 
-Cost is one interpreter start per call, which is noise next to a multi-second
-validator. Unlike in-process mode there's no module cache across calls.
+Each child starts a fresh interpreter. For `equipment_variants` and
+`influence_reads` only, the child defers cyclic garbage collection while it
+builds and walks the script trees. Reference counting still runs.
 
 **Failures are loud.** If the child dies before writing its payload, the runner
 returns `ok: false` with the exit code and the tail of stderr. It never reports
 a crashed validator as a clean run.
+
+### Repeated full validation
+
+In the same server session, a full `validate()` can reuse complete findings
+from `equipment_variants`, `influence_reads`, `oob_units` and `scripted_params`.
+A reused result reports `elapsed_s: 0.0`. The server keeps at most 256 KiB of
+JSON per check, not the parsed trees. Failed and larger results run again.
+Named, scoped, staged, delta, lint and in-process runs bypass this cache, as
+do runs with more than one worker per child. Set `MD_NO_CACHE=1` to bypass
+both this cache and the mod's validator disk cache.
+
+The [input list](../src/md_mcp/validators/batch_cache.py) covers scripts, OOB
+assets, English localisation, validator code, manifests and configuration.
+The runner hashes paths and contents before and after a batch. If inputs
+change during the run, it reruns any checks it would have reused and saves
+nothing. Linked or unreadable inputs also disable reuse. When a validator
+starts reading a new input, update the list or remove it from `_REUSABLE`.
 
 ### Worker limits
 

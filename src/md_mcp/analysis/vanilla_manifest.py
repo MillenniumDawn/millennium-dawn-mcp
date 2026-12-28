@@ -27,7 +27,6 @@ _MANIFEST_FILES = {
 }
 
 # Parsed entries per manifest path, valid while (st_mtime_ns, st_size) holds.
-# Lint and validate load the sprite manifest once per validator.
 _parsed: dict[Path, tuple[tuple[int, int], frozenset[str]]] = {}
 
 

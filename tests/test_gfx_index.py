@@ -1,10 +1,13 @@
-"""Unit tests for GfxIndex / _scan_sprite_blocks (issues #85 and #154)."""
+"""Unit tests for GfxIndex / _scan_sprite_blocks (issues #85, #154 and #510)."""
+
+import re
 
 import pytest
 
-from md_mcp.indexes.gfx import _SWEEP_RE, _scan_sprite_blocks
+from md_mcp.indexes.gfx import _SWEEP_RE, GfxIndex, _scan_sprite_blocks
 from md_mcp.paradox import parse_string
-from md_mcp.paradox.schema import extract_sprite_records
+from md_mcp.paradox.schema import SPRITE_KINDS, extract_sprite_records
+from md_mcp.util.encoding import read_text
 
 SANDWICH = (
     "spriteTypes = {\n"
@@ -211,7 +214,34 @@ WIDENED_SYMBOL_VALUES = (
     "}\n"
 )
 
+# Issue #510: the game reads the keys in any case, and core.gfx has sprites among its fonts.
+
+KIND_SPELLINGS = [
+    spelling
+    for kind in SPRITE_KINDS
+    for spelling in dict.fromkeys((kind, kind[0].swapcase() + kind[1:], kind.lower(), kind.upper()))
+]
+
+ANY_CASE_KINDS = (
+    "SpriteTypes = {\n"
+    + "".join(f'\t{kind} = {{\n\t\tname = "GFX_{kind}"\n\t}}\n' for kind in KIND_SPELLINGS)
+    + '\tnotASpriteType = {\n\t\tname = "GFX_other_kind"\n\t}\n'
+    + '\tspriteTypeX = {\n\t\tname = "GFX_longer_kind"\n\t}\n'
+    + "}\n"
+)
+
+SPRITES_AMONG_FONTS = (
+    "bitmapfonts = {\n"
+    '\tbitmapfont = {\n\t\tname = "cg_18b"\n\t\tpath = "gfx/fonts/cg_18b"\n\t}\n'
+    '\ttextSpriteType = {\n\t\tname = "GFX_red_cross"\n\t\ttexturefile = "gfx/red.dds"\n\t}\n'
+    "}\n"
+    'objectTypes = {\n\tspriteType = {\n\t\tname = "GFX_not_a_sprite_block"\n\t}\n}\n'
+)
+
+
 FIXTURES = {
+    "any_case_kinds": ANY_CASE_KINDS,
+    "sprites_among_fonts": SPRITES_AMONG_FONTS,
     "widened_symbol_values": WIDENED_SYMBOL_VALUES,
     "sandwich": SANDWICH,
     "nested_container": NESTED_CONTAINER,
@@ -286,3 +316,37 @@ def test_scanner_matches_ast_records(fixture):
     expected = extract_sprite_records(parse_string(fixture), source=fixture)
     actual = _scan_sprite_blocks(fixture)
     assert [{k: r[k] for k in keys} for r in actual] == [{k: r[k] for k in keys} for r in expected]
+
+
+def test_scanner_reads_every_kind_in_any_case():
+    kinds = {kind.lower(): kind for kind in SPRITE_KINDS}
+    recs = _scan_sprite_blocks(ANY_CASE_KINDS)
+    assert [(r["name"], r["kind"]) for r in recs] == [
+        (f"GFX_{spelling}", kinds[spelling.lower()]) for spelling in KIND_SPELLINGS
+    ]
+
+
+def test_scanner_reads_sprites_among_fonts():
+    recs = _scan_sprite_blocks(SPRITES_AMONG_FONTS)
+    assert [(r["name"], r["kind"], r["texturefile"]) for r in recs] == [
+        ("GFX_red_cross", "textSpriteType", "gfx/red.dds")
+    ]
+
+
+@pytest.mark.parametrize("container", ["SpriteTypes", "SPRITETYPES", "bitmapfonts"])
+def test_index_opens_a_file_without_a_lowercase_key(fake_mod_root, cache_dir, container):
+    path = fake_mod_root / "interface/capitals.gfx"
+    path.write_text(f'{container} = {{ LineChartType = {{ name = "GFX_capital" }} }}\n')
+    rec = GfxIndex(fake_mod_root, cache_dir).resolve("GFX_capital")
+    assert rec is not None
+    assert (rec["kind"], rec["file"]) == ("LineChartType", "interface/capitals.gfx")
+
+
+@pytest.mark.integration
+def test_index_finds_every_sprite_the_real_mod_defines(real_mod_root, cache_dir):
+    """A line-based reading that knows no list of kinds, so a kind the index lacks shows up."""
+    index = GfxIndex(real_mod_root, cache_dir, include_vanilla=False)
+    opener = re.compile(r'^\s*(?!bitmapfont)\w+\s*=\s*\{\s*name\s*=\s*"(GFX_[^"]+)"', re.M)
+    for relpath in index.list_files():
+        text = re.sub(r"#[^\n]*", "", read_text(str(real_mod_root / relpath)))
+        assert set(opener.findall(text)) <= {r["name"] for r in index.records_for_file(relpath)}

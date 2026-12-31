@@ -24,7 +24,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
-import os
+import posixpath
 import re
 import sys
 import threading
@@ -542,7 +542,7 @@ def run_validators_for_lint(
     Without `mod_root` there's nothing to resolve partial paths against, so
     matching degrades to exact comparison.
     """
-    wanted = {os.path.normpath(f) for f in relevant_set} if relevant_set is not None else None
+    wanted = {posixpath.normpath(f) for f in relevant_set} if relevant_set is not None else None
     attributor = runner._attributor() if mod_root is not None else None
     context_changed = (
         _equipment_variant_context_changed(relevant_set, mod_root)
@@ -598,7 +598,7 @@ def run_validators_for_lint(
                 resolved = _resolve(i, attributor, prefixes)
                 if resolved is None:
                     unattributed.append(i)
-                elif os.path.normpath(resolved) in wanted:
+                elif posixpath.normpath(resolved) in wanted:
                     on_scope.append(dict(i, file=resolved))
                 elif name == "equipment_variants" and context_changed:
                     related.append(dict(i, file=resolved))

@@ -357,7 +357,7 @@ def _read_system_documents(directory: Path, relative_dir: Path) -> list[dict]:
         }
         if relative_dir == Path(".claude/skills"):
             skill_key = path.relative_to(directory).as_posix()
-            skill_stem = str(Path(skill_key).with_suffix(""))
+            skill_stem = Path(skill_key).with_suffix("").as_posix()
             aliases = [*document["aliases"], skill_key, skill_stem]
             if "/references/" in skill_key:
                 aliases.extend(

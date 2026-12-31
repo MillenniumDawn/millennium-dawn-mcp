@@ -1339,8 +1339,8 @@ def test_shim_game_log_summary_validates_inputs_and_pages_summary_maps(tmp_path)
     ("payload", "error"),
     [
         ({"path": "relative.log"}, "absolute path"),
-        ({"path": "/tmp/session.csv"}, "end in .log or .txt"),
-        ({"path": "/tmp/missing.log"}, "Log file not found"),
+        ({"path": str(Path("session.csv").absolute())}, "end in .log or .txt"),
+        ({"path": str(Path("missing.log").absolute())}, "Log file not found"),
     ],
 )
 def test_shim_game_log_summary_rejects_invalid_paths(tmp_path, payload, error):

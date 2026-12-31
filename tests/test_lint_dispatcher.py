@@ -147,8 +147,8 @@ def test_lint_changelog_invalid_utf8_fails(tmp_path):
 def test_lint_changelog_unreadable_changelog_fails(tmp_path):
     import os
 
-    if hasattr(os, "geteuid") and os.geteuid() == 0:
-        pytest.skip("root ignores read permissions")
+    if os.name == "nt" or os.geteuid() == 0:
+        pytest.skip("Windows and root ignore read permissions")
     make_script(
         tmp_path,
         "tools/linting/check_changelog.py",

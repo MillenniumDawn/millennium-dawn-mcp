@@ -42,7 +42,7 @@ def _reload(kind, root, cache, mode="serial"):
         cwd=str(root),
         env=env,
         timeout=30,
-        encoding="utf-8",
+        text=True,
     )
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
@@ -249,7 +249,7 @@ def test_build_index_cli_is_headless_with_native_pool_and_unicode_paths(tmp_path
         cwd=str(root),
         env=env,
         timeout=30,
-        encoding="utf-8",
+        text=True,
     )
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()

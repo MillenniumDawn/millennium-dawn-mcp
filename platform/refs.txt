@@ -1,2 +1,1 @@
 main suite tour
-fix/510-sprite-spellings suite tour w510

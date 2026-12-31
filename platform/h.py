@@ -56,9 +56,29 @@ def main() -> None:
             text = text.replace(place, name)
         return text
 
+    def slashes(value):
+        """The same value with every backslash turned into a slash."""
+        if isinstance(value, str):
+            return value.replace("\\", "/")
+        if isinstance(value, list):
+            return [slashes(item) for item in value]
+        if isinstance(value, dict):
+            return {slashes(key): slashes(item) for key, item in value.items()}
+        return value
+
+    def backslash_paths(value, found=None):
+        """The strings in an answer that look like a path written with backslashes."""
+        found = [] if found is None else found
+        if isinstance(value, str) and re.search(r"[\w<>.-]\\[\w.-]+(\\|\.\w)", value):
+            found.append(value)
+        elif isinstance(value, (list, dict)):
+            for item in value.values() if isinstance(value, dict) else value:
+                backslash_paths(item, found)
+        return found
+
     def digest(value):
-        """A short stable fingerprint of an answer, without times."""
-        text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        """A short fingerprint of an answer, without times and with one kind of slash."""
+        text = json.dumps(slashes(value), ensure_ascii=False, sort_keys=True)
         text = re.sub(r'"(elapsed|duration|took|seconds|elapsed_ms|duration_s|elapsed_s)": [\d.]+', "", text)
         return hashlib.sha256(clean(text).encode()).hexdigest()[:10]
 
@@ -89,7 +109,8 @@ def main() -> None:
                         return Reply(None, len(text.encode()), False, clean(text))
 
                     scope = {
-                        "call": call, "res": res, "digest": digest, "json": json, "session": session,
+                        "call": call, "res": res, "digest": digest, "json": json,
+                        "slashes": slashes, "backslash_paths": backslash_paths, "session": session,
                         "root": pathlib.Path(root), "asyncio": asyncio, "re": re,
                     }  # fmt: skip
                     exec(compile(body, args.script, "exec"), scope)

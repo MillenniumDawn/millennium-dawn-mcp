@@ -28,7 +28,9 @@ BIN = "Scripts" if os.name == "nt" else "bin"
 def run(cmd, cwd=None, env=None, timeout=3000, show=0):
     """Run a command, return (code, output), and print the last `show` lines."""
     full = {**os.environ, **(env or {})}
-    full.pop("VIRTUAL_ENV", None)
+    # Under `CI` pytest prints every assertion in full.
+    for name in ("VIRTUAL_ENV", "CI", "BUILD_NUMBER"):
+        full.pop(name, None)
     start = time.time()
     try:
         done = subprocess.run(
@@ -78,10 +80,11 @@ def main():
         python = tree / ".venv" / BIN / f"python{EXE}"
         for name in names:
             if name == "suite":
-                code, out = run([python, "-m", "pytest", "-q", "-n", "auto", "-rfE"], tree)
+                cmd = [python, "-m", "pytest", "-q", "-n", "auto", "-rfE", "--tb=short"]
+                code, out = run(cmd, tree, {"COLUMNS": "200", "NO_COLOR": "1"})
                 tail = [t for t in out.splitlines() if t.strip()][-1:]
                 if code:
-                    print("\n".join(out.splitlines()[-400:]))
+                    print("\n".join(line[:300] for line in out.splitlines()))
                 row.append(f"suite={'ok' if code == 0 else 'FAILED'} ({' '.join(tail)})")
                 continue
             if name == "integration":

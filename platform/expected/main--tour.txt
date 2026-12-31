@@ -18,6 +18,16 @@ find_modifier_definitions    ok=True err=False keys=6 ad7499d9c9
 find_on_actions              ok=True err=False keys=6 481fad1c7f 
 find_oobs                    ok=True err=False keys=6 2deb2ee697 
 find_references              ok=True err=False keys=10 3020784d42 
+      by_action                17d925f623 {"adds": 25, "checks": 636, "removes": 10}
+      by_keyword               38fcd7fa83 {"add_ideas": 25, "has_idea": 636, "remove_ideas": 10}
+      kind                     b6878fbe3b "idea"
+      matches                  bc1ad8a19f [{"action": "checks", "col": 15, "file": "events/Gulf.txt", "line": 346, "snippet": "NOT = { has_idea = NATO_member }"}, {"action": "checks", "col": 15, "file": "events/Gulf.txt", "line": 1289, "snippet": "NOT = { has_idea = NATO_member }"}, {"action": "checks", "col": 3, "file": "events/Slovenia.tx
+      ok                       b5bea41b6c true
+      returned                 4e07408562 3
+      scan_truncated           fcbcf16590 false
+      target                   c6911cec3d "NATO_member"
+      total                    00bebc5be7 671
+      truncated                b5bea41b6c true
 find_scripted_effects        ok=True err=False keys=6 bcdc4b0188 
 find_scripted_triggers       ok=True err=False keys=6 c6ad9307fa 
 find_technologies            ok=True err=False keys=6 1e6fcc89d6 
@@ -43,6 +53,21 @@ parse_file                   ok=True err=False keys=6 2ef82db9de
 parse_string                 ok=True err=False keys=2 730e23303b 
 rename_focus_ids             ok=True err=False keys=15 728d9cdbb1 
 render_focus_tree            ok=True err=False keys=15 021103a5ed 
+      bytes                    60f91697b4 {"png": 129993}
+      country                  9344879deb "ISR"
+      country_source           ec545c4839 "tree"
+      focuses                  a178dbdfe7 {"hidden": 0, "highlighted": 0, "in_tree": 667, "rendered": 10, "unresolved": 0}
+      hint                     f5a15ee98c "Read the png path to view the image."
+      icons                    4f2d3e3385 {"failed": 0, "failed_sample": [], "missing": 2, "missing_sample": ["GFX_focus_DEN_devalue_krone", "GFX_focus_generic_court"], "no_icon": 0, "pillow": true, "resolved": 8}
+      image                    82c9761ac5 {"height": 678, "scale": 1.0, "width": 480}
+      offsets                  758dd661ef {"applied": 0, "evaluator": "tools/analysis/focus_overlap_report.py", "unevaluated": 0, "unevaluated_sample": []}
+      ok                       b5bea41b6c true
+      outputs                  1b87fb1a12 {"png": "<cache>/renders/israel_focus-ISR-worktree-7f9de02d7d.png"}
+      region                   860c59c1e8 {"max_x": 60, "max_y": 12, "min_x": 56, "min_y": 8}
+      scenario                 a311c4bab5 {"completed": 0, "date": null}
+      source                   320f3fe366 "working tree"
+      tree                     96c468338a {"file": "common/national_focus/05_israel.txt", "id": "israel_focus", "line": 3}
+      warnings                 4f53cda18c []
 resolve_ai_strategy          ok=False err=False keys=3 c7e7ef64f2 AI strategy not found
 resolve_character            ok=True err=False keys=6 bdbfb565b8 
 resolve_country_history      ok=True err=False keys=7 4d3825a2ab 
@@ -87,3 +112,4 @@ resolve_modifier_definition  40 ids, found 40, 50f551628b
 resolve_country_history      40 ids, found 40, d31a1b7d81
 resolve_division_template    40 ids, found 40, 95d0caf2f8
 resolve_oob                  40 ids, found 40, f34601ce8e
+answers with backslashes in paths: {}

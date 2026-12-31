@@ -24,13 +24,19 @@ OK={
 SKIP={'summarize_game_log','focus_pacing','content_coverage','economy_trend','benchmark_report','script_test_report','inspect_save','save_structure','save_integrity','diff_summary','changelog_preflight','review_branch'}
 tools=(await session.list_tools()).tools
 print('tools',len(tools),'without a call',sorted(t.name for t in tools if t.name not in OK and t.name not in SKIP))
+styles={}
 for name in sorted(OK):
     r=await call(name,**OK[name])
     keep={k:v for k,v in (r.d or {}).items() if k not in ('html_path','png_path','path','file_path','timings','timing')} if isinstance(r.d,dict) else r.text
     print(f"{name:28} ok={r.get('ok')} err={r.err} keys={len(r.d) if isinstance(r.d,dict) else None} {digest(keep)} {'' if r.get('ok') else (r.get('error') or '')[:120] if r.d else r.text[:120]}")
+    if name in ('find_references','render_focus_tree'):
+        for k,v in sorted(keep.items()): print(f"      {k:24} {digest(v)} {json.dumps(slashes(v),ensure_ascii=False,sort_keys=True)[:300]}")
+    bad=backslash_paths(r.d)
+    if bad: styles[name]=(len(bad),bad[0][:100])
 for find,resolve,arg,field in (('find_country_tags','resolve_country_tag','tag','tag'),('find_characters','resolve_character','character_id','id'),('find_traits','resolve_trait','trait_id','id'),('find_scripted_effects','resolve_scripted_effect','effect_id','id'),('find_scripted_triggers','resolve_scripted_trigger','trigger_id','id'),('find_mios','resolve_mio','mio_id','id'),('find_on_actions','resolve_on_action','on_action_id','id'),('find_technologies','resolve_technology','technology_id','id'),('find_dynamic_modifiers','resolve_dynamic_modifier','modifier_id','id'),('find_modifier_definitions','resolve_modifier_definition','modifier_id','id'),('find_country_histories','resolve_country_history','tag','tag'),('find_division_templates','resolve_division_template','template_id','id'),('find_oobs','resolve_oob','oob_id','id')):
     r=await call(find,query='a',limit=40)
     rows=next((v for v in r.d.values() if isinstance(v,list) and v),[])
     ids=[row if isinstance(row,str) else row.get(field) or next(iter(row.values())) for row in rows]
     got=[(await call(resolve,**{arg:i})).d for i in ids]
     print(f"{resolve:28} {len(ids)} ids, found {sum(1 for g in got if g and g.get('ok'))}, {digest(got)}")
+print('answers with backslashes in paths:',json.dumps(styles))

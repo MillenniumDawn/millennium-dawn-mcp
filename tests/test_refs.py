@@ -150,7 +150,7 @@ def test_focus_and_idea_patterns_require_complete_dotted_identifiers():
     [
         (_decision_pattern, "decision = TST.id.extra"),
         (_flag_pattern, "has_country_flag = TST.id.extra"),
-        (_country_tag_pattern, "tag = TST.id.extra"),
+        (_country_tag_pattern, "country_event = TST.id.1"),
         (_character_pattern, "character = TST.id.extra"),
         (_trait_pattern, "add_trait = TST.id.extra"),
         (_loc_pattern, "TST.id.extra"),
@@ -186,8 +186,8 @@ def test_find_variable_references_ignores_comments_and_quoted_prose(fake_mod_roo
     result = find_references(fake_mod_root, "variable", "temp_opinion")
 
     assert result["total"] == 2
-    assert [match["line"] for match in result["matches"]] == [5, 8]
-    assert [match["col"] for match in result["matches"]] == [1, 1]
+    assert [match["line"] for match in result["matches"]] == [6, 8]
+    assert [match["col"] for match in result["matches"]] == [5, 1]
     assert find_references(fake_mod_root, "variable", "temp_opinion", limit=1, offset=1)[
         "matches"
     ] == [result["matches"][1]]
@@ -661,3 +661,183 @@ def test_find_references_rejects_an_unknown_action(tmp_path):
 )
 def test_action_labels(keyword, label):
     assert refs_module._action(keyword) == label
+
+
+def _script(root: Path, rel: str, text: str) -> Path:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize(
+    ("kind", "script", "label"),
+    [
+        ("decision", "has_active_mission = TST_x", "checks"),
+        ("decision", "has_decision = TST_x", "checks"),
+        ("decision", "activate_mission = TST_x", "adds"),
+        ("decision", "activate_mission_tooltip = TST_x", "adds"),
+        ("decision", "add_days_mission_timeout = { mission = TST_x days = 5 }", "other"),
+        ("decision", "add_days_remove = { decision = TST_x days = 5 }", "other"),
+        ("decision", "remove_mission = TST_x", "removes"),
+        ("decision", "remove_decision_on_cooldown = TST_x", "removes"),
+        ("decision", "unlock_decision_category_tooltip = TST_x", "adds"),
+        ("focus", "relative_position_id = TST_x", "other"),
+        ("focus", "ai_national_focuses = { TST_a TST_x TST_b }", "other"),
+        ("focus", "focus_factors = { TST_a = 5 TST_x = 10 }", "other"),
+        ("focus", "shortcut = { name = TST_name target = TST_x }", "other"),
+        ("focus", "has_shine_effect_on_focus = TST_x", "checks"),
+        ("focus", "activate_shine_on_focus = TST_x", "adds"),
+        ("focus", "deactivate_shine_on_focus = TST_x", "removes"),
+        ("focus", "shared_focus = TST_x", "other"),
+        ("event", "random_events = { 100 = 0 50 = TST_x }", "fires"),
+        ("event", "on_win = TST_x", "fires"),
+        ("event", "on_lose = TST_x", "fires"),
+        ("event", "on_cancel = TST_x", "fires"),
+        ("idea", "modify_timed_idea = { idea = TST_x days = 5 }", "changes"),
+        ("idea", "show_ideas_tooltip = TST_x", "other"),
+        ("idea", "ideas = { TST_a TST_x }", "other"),
+        ("idea", "ideas = { TST_a = 5 TST_x = 10 }", "other"),
+        ("idea", "set_temp_variable = { law = token:TST_x }", "other"),
+        ("flag", "has_project_flag = TST_x", "checks"),
+        ("flag", "set_project_flag = TST_x", "adds"),
+        ("flag", "set_unit_leader_flag = { flag = TST_x days = 5 }", "adds"),
+        ("flag", "clr_mio_flag = TST_x", "removes"),
+        ("flag", "set_country_flag = { days = 5 flag = TST_x }", "adds"),
+        ("scripted_gui", "ai_test_parent = TST_x", "other"),
+        ("character", "can_be_country_leader = TST_x", "checks"),
+        ("character", "deactivate_advisor = TST_x", "removes"),
+        ("character", "TST_x = { set_nationality = TST }", "mention"),
+        ("trait", "swap_ruler_traits = { remove = TST_a add = TST_x }", "swaps"),
+        ("trait", "add_random_trait = { TST_a TST_x }", "adds"),
+        ("trait", "parent = TST_x", "other"),
+        ("trait", "any_parent = { TST_a TST_x }", "other"),
+        ("trait", "trait_xp_factor = { TST_x = 0.5 }", "other"),
+        ("scripted_effect", "TST_x = yes", "mention"),
+        ("country_tag", "TST_x = { country_event = TST_x.1 }", "mention"),
+        ("country_tag", "country_exists = TST_x", "mention"),
+        ("country_tag", "check_variable = { TST_x.treasury > 1 }", "mention"),
+        ("country_tag", "change_tag = TST_x", "adds"),
+    ],
+)
+def test_find_references_knows_every_script_form(tmp_path, kind, script, label):
+    root = _script(tmp_path, "common/scripted_effects/forms.txt", f"{script}\nx = TST_x_2\n")
+
+    found = find_references(root, kind, "TST_x")
+
+    assert [(m["line"], m["action"]) for m in found["matches"]] == [(1, label)]
+
+
+@pytest.mark.parametrize(
+    ("script", "labels"),
+    [
+        ("set_variable = { TST_x = 5 }", ["adds"]),
+        ("set_variable = { TST_x^0 = 5 }", ["adds"]),
+        ("set_variable = { array^3.TST_x = 5 }", ["adds"]),
+        ("set_variable = { array^TST_x = 5 }", ["mention"]),
+        ("set_variable = { other = opinion@TST_x }", ["mention"]),
+        ("set_variable = { opinion@TST_x = 5 }", ["mention"]),
+        ("set_temp_variable_to_random = { var = TST_x max = 5 }", ["adds"]),
+        ("add_to_temp_variable = { ROOT.TST_x = 5 }", ["changes"]),
+        ("subtract_from_temp_variable = { TST_x = 5 }", ["changes"]),
+        ("multiply_temp_variable = { TST_x = 5 }", ["changes"]),
+        ("round_variable = TST_x", ["changes"]),
+        ("clamp_temp_variable = { var = TST_x min = 1 max = TST_x }", ["changes", "mention"]),
+        ("clear_variable = TST_x", ["removes"]),
+        ("check_variable = { TST_x > 5 }", ["checks"]),
+        ("check_variable = { tooltip = TST_tt var:other.TST_x < 5 }", ["checks"]),
+        ("check_variable = { other > TST_x }", ["mention"]),
+        ("has_variable = TST.TST_x", ["checks"]),
+        ("is_in_array = { array = TST_x value = 5 }", ["checks"]),
+        ("add_to_array = { TST_x = 5 }", ["changes"]),
+        ("remove_from_temp_array = { TST_x = 5 }", ["changes"]),
+        ("clear_array = TST_x", ["removes"]),
+        ("factor = TST_x", ["mention"]),
+        ("var:TST_x = { add_stability = 1 }", ["mention"]),
+        ("days = var:ROOT.TST_x", ["mention"]),
+        ("days = event_target:target.TST_x", ["mention"]),
+        ('log = "[?TST_x] and [?ROOT.TST_x|0]"', ["mention", "mention"]),
+        # The same name for something else.
+        ("random_list = { TST_x = { add_stability = 1 } }", []),
+        ("option = { name = TST_x }", []),
+        ("factor = @TST_x", []),
+        ("custom_effect_tooltip = TST_x", []),
+        ("set_country_flag = TST_x", []),
+        ("country_event = TST_x.1", []),
+        ('log = "TST_x"', ["mention"]),
+        ('log = "the TST_x"', []),
+    ],
+)
+def test_find_references_knows_every_variable_form(tmp_path, script, labels):
+    root = _script(tmp_path, "common/scripted_effects/forms.txt", script)
+
+    found = find_references(root, "variable", "TST_x")
+
+    assert [m["action"] for m in found["matches"]] == labels
+
+
+@pytest.mark.parametrize(
+    ("kind", "rel", "script"),
+    [
+        ("sprite", "events/tst.txt", "picture = TST_x"),
+        ("sprite", "portraits/tst.txt", 'army = { male = { "TST_x" } }'),
+        ("sprite", "history/countries/TST.txt", "picture = TST_x"),
+        ("event", "common/scripted_guis/tst.txt", "country_event = { id = TST_x }"),
+        ("event", "common/operations/tst.txt", "country_event = TST_x"),
+        ("focus", "common/scripted_guis/tst.txt", "complete_national_focus = TST_x"),
+        ("focus", "common/ai_strategy_plans/tst.txt", "ai_national_focuses = { TST_x }"),
+        ("decision", "common/ai_strategy/tst.txt", "has_decision = TST_x"),
+        ("idea", "common/military_industrial_organization/tst.txt", "has_idea = TST_x"),
+        ("idea", "tests/tst.txt", "add_ideas = TST_x"),
+        ("flag", "common/on_actions/tst.txt", "set_country_flag = TST_x"),
+        ("flag", "map/adjacency_rules.txt", "has_country_flag = TST_x"),
+        ("flag", "gfx/army_icons/tst.txt", "has_country_flag = TST_x"),
+        ("variable", "common/dynamic_modifiers/tst.txt", "stability_factor = TST_x"),
+        ("variable", "interface/tst.gui", 'text = "[?TST_x]"'),
+        ("variable", "localisation/english/tst_l_english.yml", ' key:0 "a [?TST_x|0]"'),
+        ("country_tag", "common/ai_strategy/tst.txt", "id = TST_x"),
+        ("country_tag", "common/scripted_localisation/tst.txt", "tag = TST_x"),
+        ("character", "common/scripted_guis/tst.txt", "has_character = TST_x"),
+        ("trait", "common/technologies/tst.txt", "has_trait = TST_x"),
+        ("ai_strategy", "common/on_actions/tst.txt", "ai_strategy = TST_x"),
+        ("scripted_gui", "history/countries/TST.txt", "scripted_gui = TST_x"),
+        ("scripted_effect", "common/operations/tst.txt", "TST_x = yes"),
+        ("scripted_trigger", "common/raids/tst.txt", "TST_x = yes"),
+        ("loc", "interface/tst.gui", 'text = "TST_x"'),
+        ("loc", "common/operations/tst.txt", "name = TST_x"),
+        ("idea", "common/synchronized_dynamic_tokens/tst.txt", "TST_a\nTST_x\n"),
+    ],
+)
+def test_find_references_reads_every_script_folder(tmp_path, kind, rel, script):
+    found = find_references(_script(tmp_path, rel, script), kind, "TST_x")
+
+    assert [m["file"] for m in found["matches"]] == [rel]
+
+
+def test_find_references_shows_the_line_with_the_name(tmp_path):
+    root = _script(
+        tmp_path,
+        "events/tst.txt",
+        "country_event = {\n\tid = TST_x\n}\n"
+        "a = {\n\tcountry_event = {\n\t\tid = TST_x\n\t}\n"
+        "\trandom_events = {\n\t\t50 = 0\n\t\t50 = TST_x\n\t}\n}\n",
+    )
+
+    found = find_references(root, "event", "TST_x")
+
+    # An event starts where its block opens.
+    assert [(m["line"], m["snippet"]) for m in found["matches"]] == [
+        (1, "country_event = {"),
+        (6, "id = TST_x"),
+        (10, "50 = TST_x"),
+    ]
+
+
+def test_find_references_lists_files_by_path(tmp_path):
+    paths = ["common/b/z.txt", "common/b.txt", "common/a.txt", "events/a.txt"]
+    for rel in paths:
+        _script(tmp_path, rel, "has_idea = TST_x")
+
+    found = find_references(tmp_path, "idea", "TST_x")
+
+    assert [m["file"] for m in found["matches"]] == sorted(paths)

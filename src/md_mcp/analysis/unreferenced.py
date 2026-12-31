@@ -26,7 +26,7 @@ from ..util.line_numbers import line_starts, pos_to_line
 from ..util.pathing import roots_for, validate_user_path
 from ..util.response import coerce_int, enforce_budget, paginate
 from ..util.upstream_modules import UpstreamModules
-from .refs import _SCRIPT_TOKEN_RE
+from .refs import SCRIPT_TOKEN_RE
 from .text_cache import read_text
 
 KINDS = ("idea", "scripted_loc", "scripted_effect", "scripted_trigger")
@@ -587,9 +587,7 @@ def _meta_candidates(text: str, names: frozenset[str]) -> Iterator[tuple[int, st
     """Names a meta template can expand to, read as `scan_meta_constructed_names` reads them."""
     if "meta_effect" not in text and "meta_trigger" not in text:
         return
-    code = _SCRIPT_TOKEN_RE.sub(
-        lambda m: " " * len(m[0]) if m.lastgroup == "comment" else m[0], text
-    )
+    code = SCRIPT_TOKEN_RE.sub(lambda m: " " * len(m[0]) if m[0][0] == "#" else m[0], text)
     lowered = [(name, name.lower()) for name in names]
     for pattern in (_META_TEMPLATE, _QUOTED_META_TEMPLATE):
         for match in pattern.finditer(code):
@@ -637,8 +635,8 @@ def _call_hits(
         )
     for name, pattern in odd:
         candidates.extend((m.start(1), name) for m in pattern.finditer(text))
-    tokens = _SCRIPT_TOKEN_RE.finditer(text) if candidates else ()
-    spans = [(m.start(), m.end(), m.lastgroup == "comment") for m in tokens]
+    tokens = SCRIPT_TOKEN_RE.finditer(text) if candidates else ()
+    spans = [(m.start(), m.end(), m[0][0] == "#") for m in tokens]
     span_starts = [start for start, _, _ in spans]
     active = list(_meta_candidates(text, names))
     for pos, name in candidates:

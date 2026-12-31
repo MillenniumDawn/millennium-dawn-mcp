@@ -1,8 +1,8 @@
 """Find-all-references: reverse lookup of every reference to an ID.
 
-Implemented as a regex grep over the relevant subdirectories — paths to scan are
-chosen based on the reference `kind`. Patterns are anchored to word boundaries and,
-where possible, to the keyword that introduces the reference (e.g. `has_idea = X`).
+Implemented as a regex grep over every folder with script, plus the English localisation
+for kinds that texts use. Patterns are anchored to word boundaries and, where possible,
+to the keyword that introduces the reference (e.g. `has_idea = X`).
 
 This is the kind of question the agent currently has to answer with shell `grep` —
 calling a dedicated tool returns structured matches and prevents accidentally matching
@@ -18,8 +18,11 @@ from typing import Any, Optional
 from ..content_registry import (
     REFERENCE_EXTENSIONS,
     REFERENCE_KIND_ALIASES,
+    REFERENCE_LEADS,
     REFERENCE_PATTERNS,
     REFERENCE_SCAN_DIRS,
+    TOKEN_LIST_DIR,
+    token_list_pattern,
 )
 from ..util.line_numbers import line_and_column, line_starts
 from ..util.pathing import roots_for
@@ -32,6 +35,9 @@ Kind = str
 _PATTERNS = REFERENCE_PATTERNS
 _SCAN_DIRS = REFERENCE_SCAN_DIRS
 _EXTENSIONS = REFERENCE_EXTENSIONS
+_LEADS = REFERENCE_LEADS
+# How far to look back from a name for the keyword that introduces it.
+_LEAD_CHARS = 300
 
 
 def find_references(
@@ -87,6 +93,8 @@ def find_references(
 
     limit, offset = max(0, limit), max(0, offset)
     pattern = _PATTERNS[canonical](target)
+    in_token_list = token_list_pattern(target)
+    lead = _LEADS.get(canonical)
     exts = _EXTENSIONS.get(canonical, (".txt",))
     scan_dirs = _SCAN_DIRS[canonical]
 
@@ -115,12 +123,14 @@ def find_references(
             for ext in exts:
                 if scan_truncated:
                     break
-                for path in d.rglob(f"*{ext}"):
+                # Sorted, so that a page is the same on every system.
+                for rel, path in sorted(
+                    (path.relative_to(base).as_posix(), path) for path in d.rglob(f"*{ext}")
+                ):
                     if scan_truncated:
                         break
                     if not path.is_file():
                         continue
-                    rel = path.relative_to(base).as_posix()
                     seen.add(rel)
                     if rel in shadowed:
                         continue
@@ -130,16 +140,23 @@ def find_references(
                     if prefilter and target not in text:
                         continue
 
-                    loc_yaml = canonical == "loc" and ext == ".yml"
+                    loc_yaml = ext == ".yml"
                     starts: Optional[list[int]] = None
                     for m in _active_matches(
-                        pattern,
+                        in_token_list if rel.startswith(TOKEN_LIST_DIR) else pattern,
                         text,
                         target,
                         loc_yaml=loc_yaml,
-                        allow_quoted_scopes=canonical == "variable",
+                        variable=canonical == "variable",
                     ):
-                        keyword = _keyword(m)
+                        pos, keyword = m.start(), _keyword(m)
+                        if lead is not None:
+                            found = lead.search(text, max(0, pos - _LEAD_CHARS), pos)
+                            if found is None:
+                                continue
+                            keyword = found.group(1)
+                            if keyword is not None:
+                                pos = found.start(1)
                         if canonical == "event" and _defines_event(rel, text, m.start()):
                             keyword = None
                         label = _action(keyword)
@@ -155,9 +172,8 @@ def find_references(
                             continue
                         if starts is None:
                             starts = line_starts(text)
-                        pos = m.start()
                         # A multiline block's opening line often doesn't name the target.
-                        if canonical in {"trait", "character", "idea"} and m.lastindex:
+                        if keyword is not None and m.lastindex:
                             site = m.start(m.lastindex)
                             if text.find("\n", pos, site) != -1:
                                 pos = site
@@ -248,24 +264,23 @@ _CHECK_KEYWORDS = frozenset(
     {"tag", "original_tag", "original_tag_to_check", "tag_to_check", "focus"}
 )
 _ADD_KEYWORDS = frozenset({"traits"})
-_CHANGE_KEYWORDS = frozenset(
-    {
-        "add_to_variable",
-        "subtract_from_variable",
-        "multiply_variable",
-        "divide_variable",
-        "clamp_variable",
-        "modulo_variable",
-    }
+# Arithmetic on a variable, and an array that gains or loses an element.
+_CHANGE_RE = re.compile(
+    r"(?:add_to|subtract_from|multiply|divide|modulo|clamp|round|randomize|remove_from|resize)"
+    r"_(?:temp_)?(?:variable|array)"
 )
+_FIRE_RE = re.compile(r"\w+_event|random_events|on_(?:win|lose|cancel)")
 _ACTION_PREFIXES = (
     ("swap_", "swaps"),
     ("remove_", "removes"),
     ("clr_", "removes"),
+    ("clear_", "removes"),
     ("retire_", "removes"),
+    ("deactivate_", "removes"),
     ("has_", "checks"),
     ("is_", "checks"),
     ("check_", "checks"),
+    ("can_", "checks"),
     ("modify_", "changes"),
     ("add_", "adds"),
     ("set_", "adds"),
@@ -304,13 +319,13 @@ def _inside_swap(text: str, pos: int) -> bool:
 def _action(keyword: Optional[str]) -> str:
     if keyword is None:
         return "mention"
-    if keyword in _CHANGE_KEYWORDS:
+    if _CHANGE_RE.fullmatch(keyword):
         return "changes"
     if keyword in _CHECK_KEYWORDS:
         return "checks"
     if keyword in _ADD_KEYWORDS:
         return "adds"
-    if keyword.endswith("_event"):
+    if _FIRE_RE.fullmatch(keyword):
         return "fires"
     for prefix, label in _ACTION_PREFIXES:
         if keyword.startswith(prefix):
@@ -318,9 +333,12 @@ def _action(keyword: Optional[str]) -> str:
     return "other"
 
 
-_SCRIPT_TOKEN_RE = re.compile(r'(?P<comment>\#.*)|(?P<string>"(?:\\.|[^"\\])*")')
+# A comment or a string. Without groups, `re` can skip straight to the next `#` or quote.
+SCRIPT_TOKEN_RE = re.compile(r'\#.*|"[^"\\]*(?:\\.[^"\\]*)*"')
 # HOI4 reads a loc value from the first quote to the last quote on its line.
-_LOC_TOKEN_RE = re.compile(r'(?P<comment>\#.*)|(?P<string>"[^\n]*")')
+_LOC_TOKEN_RE = re.compile(r'\#.*|"[^\n]*"')
+# `[?name]`, `[?ROOT.name]`, `[?array^name]`: a text that shows a variable.
+_SHOWN_VARIABLE_RE = re.compile(r"\[\?(?:[\w:^@.]*(?:[.^]|var:))?\Z")
 
 
 def _active_matches(
@@ -329,13 +347,13 @@ def _active_matches(
     target: str,
     *,
     loc_yaml: bool = False,
-    allow_quoted_scopes: bool = False,
+    variable: bool = False,
 ):
     """Yield matches whose keyword is code and whose target is code or a quoted value.
 
     Comments and strings between the keyword and the target do not count.
     """
-    tokens = (_LOC_TOKEN_RE if loc_yaml else _SCRIPT_TOKEN_RE).finditer(text)
+    tokens = (_LOC_TOKEN_RE if loc_yaml else SCRIPT_TOKEN_RE).finditer(text)
     token = next(tokens, None)
 
     def token_at(pos: int) -> Optional[re.Match]:
@@ -352,19 +370,18 @@ def _active_matches(
         if found is None:
             yield match
             continue
-        if found.lastgroup == "comment":
+        if text[found.start()] == "#":
             continue
         content = text[found.start() + 1 : found.end() - 1]
-        quoted_scope = (
-            allow_quoted_scopes
-            and "." not in target
-            and re.fullmatch(r"[A-Za-z_]\w*\." + re.escape(target), content) is not None
+        in_variable_text = variable and (
+            _SHOWN_VARIABLE_RE.search(text, max(0, start - _LEAD_CHARS), start) is not None
+            or ("." not in target and re.fullmatch(rf"[A-Za-z_]\w*\.{re.escape(target)}", content))
         )
         loc_marker = loc_yaml and (text[start - 1 : start], text[end : end + 1]) in (
             ("$", "$"),
             ("[", "]"),
         )
-        if content == target or quoted_scope or loc_marker:
+        if content == target or in_variable_text or loc_marker:
             yield match
 
 

@@ -10,10 +10,34 @@ from pathlib import Path
 
 import pytest
 
-from md_mcp.content_registry import CONTENT_TYPES, build_registry_views
+from md_mcp.content_registry import CONTENT_TYPES
 from md_mcp.indexes import base as index_base
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+# Folders every fake mod has, on top of the ones that content types own.
+_MOD_FOLDERS = (
+    "common/ai_strategy",
+    "common/ai_strategy_plans",
+    "common/bop",
+    "common/characters",
+    "common/country_leader",
+    "common/country_tags",
+    "common/doctrines",
+    "common/on_actions",
+    "common/scripted_effects",
+    "common/scripted_guis",
+    "common/scripted_localisation",
+    "common/scripted_triggers",
+    "common/special_projects/projects",
+    "common/unit_leader",
+    "events",
+    "history/countries",
+    "history/units",
+    "interface",
+    "localisation/english",
+    "tools/validation",
+)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -27,17 +51,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def _build_fake_mod(root: Path, content_types=CONTENT_TYPES) -> Path:
-    registry = build_registry_views(content_types)
     fixture_dirs = {
         prefix.rstrip("/")
         for item in content_types
         for prefix in item.path_prefixes
         if "/" in prefix.rstrip("/")
     }
-    fixture_dirs.update(
-        directory for dirs in registry["reference_scan_dirs"].values() for directory in dirs
-    )
-    fixture_dirs.update({"localisation/english", "tools/validation"})
+    fixture_dirs.update(_MOD_FOLDERS)
     for directory in fixture_dirs:
         (root / directory).mkdir(parents=True, exist_ok=True)
 

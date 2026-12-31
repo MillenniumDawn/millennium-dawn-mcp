@@ -760,16 +760,37 @@ scripted trigger / AI strategy / scripted GUI is referenced.
 - **`action`** — keep only the matches with this label (see below). The counts
   still cover every match.
 
+Every kind reads all of the mod's script: the `.txt` files in `common`, `events`, `history`,
+`interface`, `map`, `music`, `portraits`, `tests` and `tutorial`, and those in the three `gfx`
+folders with script (`army_icons`, `interface/equipmentdesigner`, `train_gfx_database`). Sprites
+are also looked up in `.gui` and `.gfx` files, loc keys and variables in `.gui` files and in the
+English localisation.
+
+What counts as a use, outside comments and running text:
+
+- **Loc keys, sprites, country tags, scripted effects and triggers**: the whole name, wherever it
+  stands. A scripted effect or trigger also needs its `=`.
+- **Variables**: where script sets, changes, checks or reads one, such as
+  `set_variable = { X = 5 }`, `check_variable = { X > 5 }`, `factor = X`, `var:X`, `array^X` and
+  `[?X]` in a text. A text, picture, flag or focus with the same name does not count.
+- **The other kinds**: the name after a keyword that takes it (`has_decision = X`,
+  `relative_position_id = X`), in a list (`add_ideas = { X }`, `random_events = { 100 = X }`), as
+  `token:X`, or in `common/synchronized_dynamic_tokens`.
+
 Each match carries an `action`, judged from the keyword in front of the target:
-`adds` (`add_ideas`, `set_country_flag`, `recruit_character`, `traits = { }`),
-`removes` (`remove_ideas`, `clr_*_flag`, `retire_character`), `swaps` (`swap_ideas`,
-including the `add_idea` and `remove_idea` inside it), `changes` (`modify_*_flag`,
-`add_to_variable`), `checks` (`has_*`, `is_*`, `check_variable`, `tag`,
-`original_tag`, a prerequisite's `focus`), `fires` (`*_event`), `other` (`var`,
-`trait`, `decision`, ...) and `mention` (the bare id: loc, sprites, scripted
-definitions and calls, and an event's own definition). Every answer has `by_action`
-and `by_keyword`, the counts over all scanned matches, largest first; `by_keyword`
-skips mentions. A filtered answer also echoes `action`.
+`adds` (`add_ideas`, `set_country_flag`, `activate_mission`, `recruit_character`, `traits = { }`),
+`removes` (`remove_ideas`, `clr_*_flag`, `clear_variable`, `retire_character`), `swaps`
+(`swap_ideas`, including the `add_idea` and `remove_idea` inside it), `changes` (`modify_*_flag`,
+`add_to_variable`, `add_to_array`), `checks` (`has_*`, `is_*`, `can_*`, `check_variable`, `tag`,
+`original_tag`, a prerequisite's `focus`), `fires` (`*_event`, `random_events`, a border war's
+`on_win`), `other` (`relative_position_id`, `trait`, `decision`, ...) and `mention` (the bare id:
+loc, sprites, scripted definitions and calls, most uses of a country tag, a variable that is read,
+and an event's own definition). Every answer has `by_action` and `by_keyword`, the counts over all
+scanned matches, largest first; `by_keyword` skips mentions. A filtered answer also echoes
+`action`.
+
+`line` is the line with the name, also when its keyword opened the block further up. An event's own
+definition is listed at the line where its block opens.
 
 Returns `{ok, kind, target, total, returned, truncated, scan_truncated, by_action,
 by_keyword, matches}` or, with
@@ -778,14 +799,15 @@ the response budget keeps the matches (or files) that fit. Advance `offset` by
 `returned` or, in `files_only` mode, `files_returned`. If a single snippet is too
 large, the match includes a shorter snippet and `snippet_truncated: true`.
 
-**Performance.** Each call re-walks the kind's scan directories (so added and
+**Performance.** Each call re-walks the script folders (so added and
 removed files are always seen) but reads file contents through a stat-keyed
 in-process cache (`analysis/text_cache.py`): a file is re-read only when its
 `(mtime_ns, size)` changes. The cache is memory-only, stops inserting when full, and is bounded by
 `MD_MCP_TEXT_CACHE_BYTES` (default 128 MB; `0` disables it). Files that do not
 contain `target` as a literal substring skip the regex entirely, which is exact
 because every pattern embeds the escaped target. Short, hot targets (a loc key like
-`USA`) hit many files, so they benefit least.
+`USA`) hit many files, so they benefit least. On Millennium Dawn, with 7,700 files to look
+through, a rare name takes about a quarter of a second and one with thousands of uses 0.5 to 1.5.
 
 The internal **scan budget** caps how many matches the scanner accumulates
 before bailing. `scan_truncated=True` means the response is incomplete; raise

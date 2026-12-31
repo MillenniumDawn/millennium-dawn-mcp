@@ -1,0 +1,431 @@
+focus_layout           common/national_focus/00_generic.txt                                   ok=True err=False 5a018d3c3d 
+focus_layout           common/national_focus/00_music_dlc_compatibility.txt                   ok=True err=False f117848b37 
+focus_layout           common/national_focus/01_EU_USoE_shared.txt                            ok=True err=False 4f11538157 
+focus_layout           common/national_focus/02_EU_POTEF_shared.txt                           ok=True err=False d0b134d557 
+focus_layout           common/national_focus/03_shared_korea_unified.txt                      ok=True err=False 8386f2215e 
+focus_layout           common/national_focus/05_Australia.txt                                 ok=True err=False 5bad628fc5 
+focus_layout           common/national_focus/05_algeria.txt                                   ok=True err=False 170b70f332 
+focus_layout           common/national_focus/05_armenia.txt                                   ok=True err=False 3a7fd873b8 
+focus_layout           common/national_focus/05_azerbaijan.txt                                ok=True err=False c07f787ec8 
+focus_layout           common/national_focus/05_belarus.txt                                   ok=True err=False 2f59ffb8ca 
+focus_layout           common/national_focus/05_bolivia.txt                                   ok=True err=False 8aa6f58104 
+focus_layout           common/national_focus/05_bosnia.txt                                    ok=True err=False 35143bdab7 
+focus_layout           common/national_focus/05_botswana.txt                                  ok=True err=False 6dcb159357 
+focus_layout           common/national_focus/05_brazil.txt                                    ok=True err=False 6b2fab93c9 
+focus_layout           common/national_focus/05_bulgaria.txt                                  ok=True err=False 4ec4d1a7e4 
+focus_layout           common/national_focus/05_china.txt                                     ok=True err=False 91139a77e0 
+focus_layout           common/national_focus/05_comoros.txt                                   ok=True err=False ab4373cefd 
+focus_layout           common/national_focus/05_czech_republic.txt                            ok=True err=False 4e3221aea8 
+focus_layout           common/national_focus/05_denmark.txt                                   ok=True err=False 479178152f 
+focus_layout           common/national_focus/05_egypt.txt                                     ok=True err=False 9a33993f46 
+focus_layout           common/national_focus/05_estonia.txt                                   ok=True err=False 972e7e5ea8 
+focus_layout           common/national_focus/05_ethiopia.txt                                  ok=True err=False 3b03166a45 
+focus_layout           common/national_focus/05_finland.txt                                   ok=True err=False d87bd94b2c 
+focus_layout           common/national_focus/05_france.txt                                    ok=True err=False f9df7ecd82 
+focus_layout           common/national_focus/05_gagauzia.txt                                  ok=True err=False ccb9b0ff52 
+focus_layout           common/national_focus/05_georgia.txt                                   ok=True err=False a14675a454 
+focus_layout           common/national_focus/05_germany.txt                                   ok=True err=False 58b0bd468b 
+focus_layout           common/national_focus/05_greece.txt                                    ok=True err=False 9de1bbea12 
+focus_layout           common/national_focus/05_iraq.txt                                      ok=True err=False 34de24c21a 
+focus_layout           common/national_focus/05_italy.txt                                     ok=True err=False 43c0578043 
+focus_layout           common/national_focus/05_kosovo.txt                                    ok=True err=False 1068b555d8 
+focus_layout           common/national_focus/05_libya.txt                                     ok=True err=False 033874f095 
+focus_layout           common/national_focus/05_liechtenstein.txt                             ok=True err=False 4816dd8ec3 
+focus_layout           common/national_focus/05_montenegro.txt                                ok=True err=False 156e29ba68 
+focus_layout           common/national_focus/05_netherlands.txt                               ok=True err=False 3194ce81b8 
+focus_layout           common/national_focus/05_nigeria.txt                                   ok=True err=False 4ac9b8c3b3 
+focus_layout           common/national_focus/05_north_korea.txt                               ok=True err=False 4be9b6c204 
+focus_layout           common/national_focus/05_norway.txt                                    ok=True err=False 760f876b47 
+focus_layout           common/national_focus/05_poland.txt                                    ok=True err=False 7bf0432e9a 
+focus_layout           common/national_focus/05_romania.txt                                   ok=True err=False 9ebc49862b 
+focus_layout           common/national_focus/05_russia.txt                                    ok=True err=False 9567b354ef 
+focus_layout           common/national_focus/05_sahrawi.txt                                   ok=True err=False 11d278e42a 
+focus_layout           common/national_focus/05_san_marino.txt                                ok=True err=False ed20aa9049 
+focus_layout           common/national_focus/05_serbia.txt                                    ok=True err=False 908bf25a55 
+focus_layout           common/national_focus/05_singapore.txt                                 ok=True err=False a65e7407c4 
+focus_layout           common/national_focus/05_south_korea.txt                               ok=True err=False 6e2708da6d 
+focus_layout           common/national_focus/05_spain.txt                                     ok=True err=False d250022f3b 
+focus_layout           common/national_focus/05_sweden.txt                                    ok=True err=False 2907f986ca 
+focus_layout           common/national_focus/05_switzerland.txt                               ok=True err=False 30192d8df1 
+focus_layout           common/national_focus/05_syria.txt                                     ok=True err=False 3669f42bfa 
+focus_layout           common/national_focus/05_tibesti.txt                                   ok=True err=False 83276435a4 
+focus_layout           common/national_focus/05_ukraine.txt                                   ok=True err=False e7c15f6426 
+focus_layout           common/national_focus/05_united_kingdom.txt                            ok=True err=False 214c1ef31d 
+focus_layout           common/national_focus/05_venezuela.txt                                 ok=True err=False 9a9ab34f80 
+focus_layout           common/national_focus/06_AfricanUnion_shared.txt                       ok=True err=False 42aa7daeec 
+focus_layout           common/national_focus/06_czehcoslavakia_shared.txt                     ok=True err=False f856c57000 
+focus_layout           common/national_focus/Vojvodina.txt                                    ok=True err=False 9b089f6ff1 
+focus_layout           common/national_focus/gulf.txt                                         ok=True err=False 0c68be33c6 
+focus_layout           common/national_focus/gulf_shared.txt                                  ok=True err=False 9483681c76 
+focus_layout           common/national_focus/turkey.txt                                       ok=True err=False 89f6b682a7 
+focus_layout           common/national_focus/05_fiji.txt                                      ok=True err=False ae30c5bcf2 
+focus_layout           common/national_focus/05_abkhazia.txt                                  ok=True err=False 16e2929594 
+focus_layout           common/national_focus/05_indonesia.txt                                 ok=True err=False 2c5bd14042 
+focus_layout           common/national_focus/05_ural.txt                                      ok=True err=False f26bc2ac43 
+focus_layout           common/national_focus/03_china_north_korea_joint.txt                   ok=True err=False ac28a5d371 
+focus_layout           common/national_focus/03_china_russia_joint.txt                        ok=True err=False 702a309038 
+focus_layout           common/national_focus/05_saudi_arabia.txt                              ok=True err=False 6b0e28d960 
+focus_layout           common/national_focus/05_Hezbollah.txt                                 ok=True err=False 77b52bd2e8 
+focus_layout           common/national_focus/05_hong_kong.txt                                 ok=True err=False 6ad96aedd9 
+focus_layout           common/national_focus/05_tajikistan.txt                                ok=True err=False 7e13c51c1e 
+focus_layout           common/national_focus/Khanti-mansi.txt                                 ok=True err=False c47eb34c35 
+focus_layout           common/national_focus/05_new_england.txt                               ok=True err=False d22c4b6efc 
+suggest_focus_position SPA_a_great_spain                                                      ok=False err=False f75a389648 trees=0 Focus not in file
+resolve_focus          SPA_a_great_spain                                                      ok=True err=False 78c6184221 
+suggest_focus_position SOV_raskovas_aviation_group                                            ok=False err=False 939cce0c28 trees=0 Focus not in file
+resolve_focus          SOV_raskovas_aviation_group                                            ok=True err=False 515f08f12e 
+suggest_focus_position USoE001                                                                ok=True err=False eaee7578f1 trees=32 
+resolve_focus          USoE001                                                                ok=True err=False 93978a3b15 
+suggest_focus_position USoE701                                                                ok=True err=False 55bbe10a12 trees=32 
+resolve_focus          USoE701                                                                ok=True err=False 08c17bf29c 
+suggest_focus_position POTEF001                                                               ok=True err=False 134a1050e8 trees=32 
+resolve_focus          POTEF001                                                               ok=True err=False ff9743e28a 
+suggest_focus_position POTEF800                                                               ok=True err=False 1aa8602605 trees=32 
+resolve_focus          POTEF800                                                               ok=True err=False b4080abf87 
+suggest_focus_position KOR_korea_reunified                                                    ok=True err=False 66cd9e4564 trees=2 
+resolve_focus          KOR_korea_reunified                                                    ok=True err=False b1973478d6 
+suggest_focus_position KOR_support_developing_world                                           ok=True err=False e4eb326b2d trees=2 
+resolve_focus          KOR_support_developing_world                                           ok=True err=False 3ae03a7d14 
+suggest_focus_position AST_the_lucky_country                                                  ok=True err=False a8b9fe8f73 trees=1 
+resolve_focus          AST_the_lucky_country                                                  ok=True err=False c0c8cbbb46 
+suggest_focus_position AST_masters_of_command                                                 ok=True err=False 53d48b2b78 trees=1 
+resolve_focus          AST_masters_of_command                                                 ok=True err=False a76944db1c 
+suggest_focus_position GGZ_mutlu_erim                                                         ok=True err=False 5f707d553e trees=1 
+resolve_focus          GGZ_mutlu_erim                                                         ok=True err=False 71baf67413 
+suggest_focus_position GGZ_expand_agriculture                                                 ok=True err=False d6130e6360 trees=1 
+resolve_focus          GGZ_expand_agriculture                                                 ok=True err=False 5c8097c613 
+suggest_focus_position SHA_cross_the_sand_wall                                                ok=True err=False 508976209b trees=1 
+resolve_focus          SHA_cross_the_sand_wall                                                ok=True err=False 8533e0258f 
+suggest_focus_position SHA_pledge_allegiance_to_alqaeda                                       ok=True err=False 43a4ce707b trees=1 
+resolve_focus          SHA_pledge_allegiance_to_alqaeda                                       ok=True err=False 1740b47e50 
+suggest_focus_position SYR_greater_syria                                                      ok=True err=False b10f66a7a7 trees=1 
+resolve_focus          SYR_greater_syria                                                      ok=True err=False bc892116ca 
+suggest_focus_position SYR_ally_alqaeda                                                       ok=True err=False 6c6a771135 trees=1 
+resolve_focus          SYR_ally_alqaeda                                                       ok=True err=False ec554df7db 
+suggest_focus_position AFRICAN_UNION_shared_focus                                             ok=True err=False 4ac7b0bdbf trees=9 
+resolve_focus          AFRICAN_UNION_shared_focus                                             ok=True err=False 5c825610df 
+suggest_focus_position AFRICAN_UNION_shared_focus_unite_africa                                ok=True err=False d1a128991a trees=9 
+resolve_focus          AFRICAN_UNION_shared_focus_unite_africa                                ok=True err=False 91fb294de6 
+suggest_focus_position CZE_SLO_defensive_posture                                              ok=True err=False 7570a2ddc1 trees=2 
+resolve_focus          CZE_SLO_defensive_posture                                              ok=True err=False 9d6dd41965 
+suggest_focus_position CZE_SLO_mass_equipment_production                                      ok=True err=False c99ba3ca71 trees=2 
+resolve_focus          CZE_SLO_mass_equipment_production                                      ok=True err=False 006bf2a4bc 
+suggest_focus_position GCC_the_gcc                                                            ok=True err=False fb490602d1 trees=4 
+resolve_focus          GCC_the_gcc                                                            ok=True err=False 21d84bfc17 
+suggest_focus_position GCC_new_partners                                                       ok=True err=False a32b4419a8 trees=4 
+resolve_focus          GCC_new_partners                                                       ok=True err=False 4ba3c97e19 
+list_country_content   UKR                                                                    ok=True err=False d7e2f591af 
+check_refs             UKR                                                                    ok=True err=False 22bf46ab25 
+focus_graph            UKR                                                                    ok=True err=False da11916252 
+list_country_content   ISR                                                                    ok=True err=False ffe94f8692 
+check_refs             ISR                                                                    ok=True err=False 15874fb514 
+focus_graph            ISR                                                                    ok=True err=False be3360461f 
+list_country_content   USA                                                                    ok=True err=False 9cdfcab9a5 
+check_refs             USA                                                                    ok=True err=False 1e70095809 
+focus_graph            USA                                                                    ok=True err=False 3328269ed7 
+list_country_content   CHI                                                                    ok=True err=False 05cb54b417 
+check_refs             CHI                                                                    ok=True err=False 840f5654a6 
+focus_graph            CHI                                                                    ok=True err=False 68cb3819bb 
+list_country_content   SOV                                                                    ok=True err=False e1eba560c1 
+check_refs             SOV                                                                    ok=True err=False e778737c83 
+focus_graph            SOV                                                                    ok=True err=False fead04dd93 
+list_country_content   GER                                                                    ok=True err=False 7e3c752b2e 
+check_refs             GER                                                                    ok=True err=False a1c4f5448a 
+focus_graph            GER                                                                    ok=True err=False 5c7fc52cb7 
+list_country_content   FRA                                                                    ok=True err=False 41cfb6f57a 
+check_refs             FRA                                                                    ok=True err=False f3407994b5 
+focus_graph            FRA                                                                    ok=True err=False 76cde6c902 
+list_country_content   BRA                                                                    ok=True err=False 56f8e4c546 
+check_refs             BRA                                                                    ok=True err=False d4fce80829 
+focus_graph            BRA                                                                    ok=True err=False 0b1e5d1c92 
+list_country_content   ENG                                                                    ok=True err=False edd9d22858 
+check_refs             ENG                                                                    ok=True err=False 6c90f7a5b3 
+focus_graph            ENG                                                                    ok=True err=False 6def852a54 
+list_country_content   SER                                                                    ok=True err=False 791d55f845 
+check_refs             SER                                                                    ok=True err=False 03b151785c 
+focus_graph            SER                                                                    ok=True err=False 76fd825913 
+check_refs             common/decisions/New England.txt                                       ok=True err=False 45972905f5 
+generate_missing_loc   common/decisions/New England.txt                                       ok=True err=False 5fe4e9bb72 
+fix_lint styling       common/decisions/New England.txt                                       ok=True err=False 78e8202322 
+fix_lint log_ids       common/decisions/New England.txt                                       ok=True err=False be0addd77f 
+check_encoding         common/decisions/New England.txt                                       ok=True err=False d1d680172d 
+parse_file             common/decisions/New England.txt                                       ok=True err=False fd3c40d6eb 
+check_refs             common/decisions/05_CZE_decisions.txt                                  ok=True err=False 23aacc40ce 
+generate_missing_loc   common/decisions/05_CZE_decisions.txt                                  ok=True err=False a3fedf24a6 
+fix_lint styling       common/decisions/05_CZE_decisions.txt                                  ok=True err=False 126e01ed54 
+fix_lint log_ids       common/decisions/05_CZE_decisions.txt                                  ok=True err=False 1153bc812d 
+check_encoding         common/decisions/05_CZE_decisions.txt                                  ok=True err=False d1d680172d 
+parse_file             common/decisions/05_CZE_decisions.txt                                  ok=True err=False d72a2f83b7 
+check_refs             common/decisions/05_TRI_decisions.txt                                  ok=True err=False 3039d27fd3 
+generate_missing_loc   common/decisions/05_TRI_decisions.txt                                  ok=True err=False 0197033964 
+fix_lint styling       common/decisions/05_TRI_decisions.txt                                  ok=True err=False 6bfebcdccc 
+fix_lint log_ids       common/decisions/05_TRI_decisions.txt                                  ok=True err=False 50a4bbd40c 
+check_encoding         common/decisions/05_TRI_decisions.txt                                  ok=True err=False d1d680172d 
+parse_file             common/decisions/05_TRI_decisions.txt                                  ok=True err=False 18b141a724 
+check_refs             common/decisions/categories/cartels_decision_category.txt              ok=True err=False 0e0168fdd8 
+generate_missing_loc   common/decisions/categories/cartels_decision_category.txt              ok=True err=False 7178f31bde 
+fix_lint styling       common/decisions/categories/cartels_decision_category.txt              ok=True err=False e37f3ef63f 
+fix_lint log_ids       common/decisions/categories/cartels_decision_category.txt              ok=True err=False d2c70909dd 
+check_encoding         common/decisions/categories/cartels_decision_category.txt              ok=True err=False d1d680172d 
+parse_file             common/decisions/categories/cartels_decision_category.txt              ok=True err=False 18ac656ad9 
+check_refs             common/decisions/categories/SubjectOfRussia_categories.txt             ok=True err=False 245d8a93a1 
+generate_missing_loc   common/decisions/categories/SubjectOfRussia_categories.txt             ok=True err=False 49441818c8 
+fix_lint styling       common/decisions/categories/SubjectOfRussia_categories.txt             ok=True err=False a5ced9c0e5 
+fix_lint log_ids       common/decisions/categories/SubjectOfRussia_categories.txt             ok=True err=False c9e9ae62b9 
+check_encoding         common/decisions/categories/SubjectOfRussia_categories.txt             ok=True err=False d1d680172d 
+parse_file             common/decisions/categories/SubjectOfRussia_categories.txt             ok=True err=False 0a2866e96c 
+check_refs             common/decisions/categories/01_public_war_weariness_categories.txt     ok=True err=False 31cf64468a 
+generate_missing_loc   common/decisions/categories/01_public_war_weariness_categories.txt     ok=True err=False f5c84bb22a 
+fix_lint styling       common/decisions/categories/01_public_war_weariness_categories.txt     ok=True err=False 0685fa89f3 
+fix_lint log_ids       common/decisions/categories/01_public_war_weariness_categories.txt     ok=True err=False be00a54ff7 
+check_encoding         common/decisions/categories/01_public_war_weariness_categories.txt     ok=True err=False d1d680172d 
+parse_file             common/decisions/categories/01_public_war_weariness_categories.txt     ok=True err=False ec5571074c 
+check_refs             common/ideas/00_union_state_ideas.txt                                  ok=True err=False adcd4a8618 
+generate_missing_loc   common/ideas/00_union_state_ideas.txt                                  ok=True err=False 1d3edc987c 
+fix_lint styling       common/ideas/00_union_state_ideas.txt                                  ok=True err=False 5fd0bf33cf 
+fix_lint log_ids       common/ideas/00_union_state_ideas.txt                                  ok=True err=False 5cfd82a45c 
+check_encoding         common/ideas/00_union_state_ideas.txt                                  ok=True err=False d1d680172d 
+parse_file             common/ideas/00_union_state_ideas.txt                                  ok=True err=False 0ea1118a4d 
+check_refs             common/ideas/00_fleet_training_command_ideas.txt                       ok=True err=False 31cf64468a 
+generate_missing_loc   common/ideas/00_fleet_training_command_ideas.txt                       ok=True err=False 02b6cc6535 
+fix_lint styling       common/ideas/00_fleet_training_command_ideas.txt                       ok=True err=False b5e60b623c 
+fix_lint log_ids       common/ideas/00_fleet_training_command_ideas.txt                       ok=True err=False 5a2ed6f7b6 
+check_encoding         common/ideas/00_fleet_training_command_ideas.txt                       ok=True err=False d1d680172d 
+parse_file             common/ideas/00_fleet_training_command_ideas.txt                       ok=True err=False f916e8972b 
+check_refs             common/ideas/99_NEP_ideas.txt                                          ok=True err=False 31cf64468a 
+generate_missing_loc   common/ideas/99_NEP_ideas.txt                                          ok=True err=False b8b77f3b18 
+fix_lint styling       common/ideas/99_NEP_ideas.txt                                          ok=True err=False d27446e7b6 
+fix_lint log_ids       common/ideas/99_NEP_ideas.txt                                          ok=True err=False 5861afc538 
+check_encoding         common/ideas/99_NEP_ideas.txt                                          ok=True err=False d1d680172d 
+parse_file             common/ideas/99_NEP_ideas.txt                                          ok=True err=False 69fcaebbe6 
+check_refs             common/characters/SAO.txt                                              ok=True err=False ce49c26ddc 
+generate_missing_loc   common/characters/SAO.txt                                              ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/characters/SAO.txt                                              ok=True err=False fcf8d98e9f 
+fix_lint log_ids       common/characters/SAO.txt                                              ok=True err=False 667945bb24 
+check_encoding         common/characters/SAO.txt                                              ok=True err=False d1d680172d 
+parse_file             common/characters/SAO.txt                                              ok=True err=False 07eda682c4 
+check_refs             common/characters/BHU.txt                                              ok=True err=False ce49c26ddc 
+generate_missing_loc   common/characters/BHU.txt                                              ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/characters/BHU.txt                                              ok=True err=False 86283b2a5c 
+fix_lint log_ids       common/characters/BHU.txt                                              ok=True err=False 3dd4b90803 
+check_encoding         common/characters/BHU.txt                                              ok=True err=False d1d680172d 
+parse_file             common/characters/BHU.txt                                              ok=True err=False a13b6686db 
+check_refs             common/characters/VAN.txt                                              ok=True err=False 3a87ca8feb 
+generate_missing_loc   common/characters/VAN.txt                                              ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/characters/VAN.txt                                              ok=True err=False 348b564bb0 
+fix_lint log_ids       common/characters/VAN.txt                                              ok=True err=False 071304248a 
+check_encoding         common/characters/VAN.txt                                              ok=True err=False d1d680172d 
+parse_file             common/characters/VAN.txt                                              ok=True err=False 6e8175c183 
+check_refs             common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False c4b001ef1b 
+generate_missing_loc   common/military_industrial_organization/organizations/MD_COL_organizat ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False 57c649ed7e 
+fix_lint log_ids       common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False 6a950bee30 
+check_encoding         common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False d1d680172d 
+parse_file             common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False ddefb30632 
+check_refs             common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False 0fab72545b 
+generate_missing_loc   common/military_industrial_organization/organizations/MD_IND_organizat ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False 985c9606c8 
+fix_lint log_ids       common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False 5c6fe8ddce 
+check_encoding         common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False d1d680172d 
+parse_file             common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False 7be5b3a4b5 
+check_refs             common/military_industrial_organization/organizations/MD_BLR_organizat ok=True err=False c74e92e5ba 
+generate_missing_loc   common/military_industrial_organization/organizations/MD_BLR_organizat ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/military_industrial_organization/organizations/MD_BLR_organizat ok=True err=False 763e5c66ad 
+fix_lint log_ids       common/military_industrial_organization/organizations/MD_BLR_organizat ok=True err=False 799c81e344 
+check_encoding         common/military_industrial_organization/organizations/MD_BLR_organizat ok=True err=False d1d680172d 
+parse_file             common/military_industrial_organization/organizations/MD_BLR_organizat ok=True err=False b930f80522 
+check_refs             common/scripted_effects/MRT_political_leaders.txt                      ok=True err=False 8ff4ea0c0b 
+generate_missing_loc   common/scripted_effects/MRT_political_leaders.txt                      ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/scripted_effects/MRT_political_leaders.txt                      ok=True err=False bf3b424224 
+fix_lint log_ids       common/scripted_effects/MRT_political_leaders.txt                      ok=True err=False 255aac67c1 
+check_encoding         common/scripted_effects/MRT_political_leaders.txt                      ok=True err=False d1d680172d 
+parse_file             common/scripted_effects/MRT_political_leaders.txt                      ok=True err=False 3feaa40c65 
+check_refs             common/scripted_effects/00_mio_scripted_effects.txt                    ok=True err=False 0570cd2e91 
+generate_missing_loc   common/scripted_effects/00_mio_scripted_effects.txt                    ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/scripted_effects/00_mio_scripted_effects.txt                    ok=True err=False b2b14b7540 
+fix_lint log_ids       common/scripted_effects/00_mio_scripted_effects.txt                    ok=True err=False 585c4b02f1 
+check_encoding         common/scripted_effects/00_mio_scripted_effects.txt                    ok=True err=False d1d680172d 
+parse_file             common/scripted_effects/00_mio_scripted_effects.txt                    ok=True err=False 8b0df1790d 
+check_refs             common/scripted_effects/BRY_political_leaders.txt                      ok=True err=False f0d89520ba 
+generate_missing_loc   common/scripted_effects/BRY_political_leaders.txt                      ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/scripted_effects/BRY_political_leaders.txt                      ok=True err=False ed8b38c066 
+fix_lint log_ids       common/scripted_effects/BRY_political_leaders.txt                      ok=True err=False b2c8f7fb33 
+check_encoding         common/scripted_effects/BRY_political_leaders.txt                      ok=True err=False d1d680172d 
+parse_file             common/scripted_effects/BRY_political_leaders.txt                      ok=True err=False 28e82ae0d0 
+check_refs             common/units/equipment/MD_anti_air.txt                                 ok=True err=False 86764a573e 
+generate_missing_loc   common/units/equipment/MD_anti_air.txt                                 ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/units/equipment/MD_anti_air.txt                                 ok=True err=False 0131be4f45 
+fix_lint log_ids       common/units/equipment/MD_anti_air.txt                                 ok=True err=False a99cc663dd 
+check_encoding         common/units/equipment/MD_anti_air.txt                                 ok=True err=False d1d680172d 
+parse_file             common/units/equipment/MD_anti_air.txt                                 ok=True err=False 3798b9d55e 
+check_refs             common/units/equipment/upgrades/MD_naval_upgrades.txt                  ok=True err=False 86764a573e 
+generate_missing_loc   common/units/equipment/upgrades/MD_naval_upgrades.txt                  ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/units/equipment/upgrades/MD_naval_upgrades.txt                  ok=True err=False 8c001765b4 
+fix_lint log_ids       common/units/equipment/upgrades/MD_naval_upgrades.txt                  ok=True err=False a7294bc9a7 
+check_encoding         common/units/equipment/upgrades/MD_naval_upgrades.txt                  ok=True err=False d1d680172d 
+parse_file             common/units/equipment/upgrades/MD_naval_upgrades.txt                  ok=True err=False d1dbcb8fa3 
+check_refs             common/units/equipment/MD_floating_harbor.txt                          ok=True err=False 05b5f103a5 
+generate_missing_loc   common/units/equipment/MD_floating_harbor.txt                          ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/units/equipment/MD_floating_harbor.txt                          ok=True err=False 3157c2d0f8 
+fix_lint log_ids       common/units/equipment/MD_floating_harbor.txt                          ok=True err=False 81da4f9807 
+check_encoding         common/units/equipment/MD_floating_harbor.txt                          ok=True err=False d1d680172d 
+parse_file             common/units/equipment/MD_floating_harbor.txt                          ok=True err=False bbac18b7ca 
+check_refs             events/Germany.txt                                                     ok=True err=False 82138e4342 
+generate_missing_loc   events/Germany.txt                                                     ok=True err=False 4a8162b10c 
+fix_lint styling       events/Germany.txt                                                     ok=True err=False 7b828aa4ab 
+fix_lint log_ids       events/Germany.txt                                                     ok=True err=False 523947e4dc 
+check_encoding         events/Germany.txt                                                     ok=True err=False d1d680172d 
+parse_file             events/Germany.txt                                                     ok=True err=False a6729c94fa 
+check_refs             events/Lebanon.txt                                                     ok=True err=False 01e442b781 
+generate_missing_loc   events/Lebanon.txt                                                     ok=True err=False b3bcfbd29c 
+fix_lint styling       events/Lebanon.txt                                                     ok=True err=False 650f2b033c 
+fix_lint log_ids       events/Lebanon.txt                                                     ok=True err=False a02f4d9d8c 
+check_encoding         events/Lebanon.txt                                                     ok=True err=False d1d680172d 
+parse_file             events/Lebanon.txt                                                     ok=True err=False 38d5756837 
+check_refs             events/CapitulationEvents.txt                                          ok=True err=False 87906e0bda 
+generate_missing_loc   events/CapitulationEvents.txt                                          ok=True err=False f32195f2ca 
+fix_lint styling       events/CapitulationEvents.txt                                          ok=True err=False 925b70e773 
+fix_lint log_ids       events/CapitulationEvents.txt                                          ok=True err=False fe3062b878 
+check_encoding         events/CapitulationEvents.txt                                          ok=True err=False d1d680172d 
+parse_file             events/CapitulationEvents.txt                                          ok=True err=False bd2e2366bf 
+check_refs             history/countries/ROM - Romania.txt                                    ok=True err=False bf527eafc0 
+generate_missing_loc   history/countries/ROM - Romania.txt                                    ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       history/countries/ROM - Romania.txt                                    ok=True err=False 30e407aa7e 
+fix_lint log_ids       history/countries/ROM - Romania.txt                                    ok=True err=False d3ac686233 
+check_encoding         history/countries/ROM - Romania.txt                                    ok=True err=False d1d680172d 
+parse_file             history/countries/ROM - Romania.txt                                    ok=True err=False c525549156 
+check_refs             history/countries/CDI - Cote D'Ivoire.txt                              ok=True err=False bf673dc852 
+generate_missing_loc   history/countries/CDI - Cote D'Ivoire.txt                              ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       history/countries/CDI - Cote D'Ivoire.txt                              ok=True err=False 9a70fe301d 
+fix_lint log_ids       history/countries/CDI - Cote D'Ivoire.txt                              ok=True err=False f23dae12a5 
+check_encoding         history/countries/CDI - Cote D'Ivoire.txt                              ok=True err=False d1d680172d 
+parse_file             history/countries/CDI - Cote D'Ivoire.txt                              ok=True err=False 7bccc49f40 
+check_refs             history/countries/SEY - Seychelles.txt                                 ok=True err=False 69093764f5 
+generate_missing_loc   history/countries/SEY - Seychelles.txt                                 ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       history/countries/SEY - Seychelles.txt                                 ok=True err=False a9a2b41759 
+fix_lint log_ids       history/countries/SEY - Seychelles.txt                                 ok=True err=False 85b3ae3a26 
+check_encoding         history/countries/SEY - Seychelles.txt                                 ok=True err=False d1d680172d 
+parse_file             history/countries/SEY - Seychelles.txt                                 ok=True err=False fab3756359 
+check_refs             history/units/HOL_2000_naval_mtg.txt                                   ok=True err=False 86764a573e 
+generate_missing_loc   history/units/HOL_2000_naval_mtg.txt                                   ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       history/units/HOL_2000_naval_mtg.txt                                   ok=True err=False 85e3ca313a 
+fix_lint log_ids       history/units/HOL_2000_naval_mtg.txt                                   ok=True err=False d62665e09b 
+check_encoding         history/units/HOL_2000_naval_mtg.txt                                   ok=True err=False d1d680172d 
+parse_file             history/units/HOL_2000_naval_mtg.txt                                   ok=True err=False de3d24c6a2 
+check_refs             history/units/POR_2000_naval_mtg.txt                                   ok=True err=False 86764a573e 
+generate_missing_loc   history/units/POR_2000_naval_mtg.txt                                   ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       history/units/POR_2000_naval_mtg.txt                                   ok=True err=False 4b7b9aca10 
+fix_lint log_ids       history/units/POR_2000_naval_mtg.txt                                   ok=True err=False 0f7217dbc0 
+check_encoding         history/units/POR_2000_naval_mtg.txt                                   ok=True err=False d1d680172d 
+parse_file             history/units/POR_2000_naval_mtg.txt                                   ok=True err=False 60d8674d9e 
+check_refs             history/units/ZIM_2000_bba.txt                                         ok=True err=False 86764a573e 
+generate_missing_loc   history/units/ZIM_2000_bba.txt                                         ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       history/units/ZIM_2000_bba.txt                                         ok=True err=False bc3b205aca 
+fix_lint log_ids       history/units/ZIM_2000_bba.txt                                         ok=True err=False bc17601213 
+check_encoding         history/units/ZIM_2000_bba.txt                                         ok=True err=False d1d680172d 
+parse_file             history/units/ZIM_2000_bba.txt                                         ok=True err=False b273e08eb3 
+check_refs             common/scripted_guis/99_HKG_scripted_guis.txt                          ok=True err=False e1fd73171b 
+generate_missing_loc   common/scripted_guis/99_HKG_scripted_guis.txt                          ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/scripted_guis/99_HKG_scripted_guis.txt                          ok=True err=False d2e1c77598 
+fix_lint log_ids       common/scripted_guis/99_HKG_scripted_guis.txt                          ok=True err=False 6e65af5f1f 
+check_encoding         common/scripted_guis/99_HKG_scripted_guis.txt                          ok=True err=False d1d680172d 
+parse_file             common/scripted_guis/99_HKG_scripted_guis.txt                          ok=True err=False 88f0731976 
+check_refs             common/scripted_guis/01_MD_protests_system.txt                         ok=True err=False 2b191fe7cd 
+generate_missing_loc   common/scripted_guis/01_MD_protests_system.txt                         ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/scripted_guis/01_MD_protests_system.txt                         ok=True err=False 5b7ab18af6 
+fix_lint log_ids       common/scripted_guis/01_MD_protests_system.txt                         ok=True err=False 5035aefc0c 
+check_encoding         common/scripted_guis/01_MD_protests_system.txt                         ok=True err=False d1d680172d 
+parse_file             common/scripted_guis/01_MD_protests_system.txt                         ok=True err=False 2994ff28a4 
+check_refs             common/scripted_guis/01_MD_air_training_command_scripted_gui.txt       ok=True err=False a2993546f7 
+generate_missing_loc   common/scripted_guis/01_MD_air_training_command_scripted_gui.txt       ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/scripted_guis/01_MD_air_training_command_scripted_gui.txt       ok=True err=False a31941d1ff 
+fix_lint log_ids       common/scripted_guis/01_MD_air_training_command_scripted_gui.txt       ok=True err=False 8a22f7a642 
+check_encoding         common/scripted_guis/01_MD_air_training_command_scripted_gui.txt       ok=True err=False d1d680172d 
+parse_file             common/scripted_guis/01_MD_air_training_command_scripted_gui.txt       ok=True err=False ff5d1bc079 
+check_refs             common/ai_strategy/faction_ai.txt                                      ok=True err=False 155032d333 
+generate_missing_loc   common/ai_strategy/faction_ai.txt                                      ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/ai_strategy/faction_ai.txt                                      ok=True err=False d9227fc38b 
+fix_lint log_ids       common/ai_strategy/faction_ai.txt                                      ok=True err=False e229cef36b 
+check_encoding         common/ai_strategy/faction_ai.txt                                      ok=True err=False d1d680172d 
+parse_file             common/ai_strategy/faction_ai.txt                                      ok=True err=False 5cc19dab55 
+check_refs             common/ai_strategy/ZOM.txt                                             ok=True err=False e1fd73171b 
+generate_missing_loc   common/ai_strategy/ZOM.txt                                             ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/ai_strategy/ZOM.txt                                             ok=True err=False 80ed15ce18 
+fix_lint log_ids       common/ai_strategy/ZOM.txt                                             ok=True err=False 709b76dbcd 
+check_encoding         common/ai_strategy/ZOM.txt                                             ok=True err=False d1d680172d 
+parse_file             common/ai_strategy/ZOM.txt                                             ok=True err=False 2787ac1fc3 
+check_refs             common/ai_strategy/FIN.txt                                             ok=True err=False e1fd73171b 
+generate_missing_loc   common/ai_strategy/FIN.txt                                             ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
+fix_lint styling       common/ai_strategy/FIN.txt                                             ok=True err=False 773b24ba34 
+fix_lint log_ids       common/ai_strategy/FIN.txt                                             ok=True err=False 2fbf6b0f4c 
+check_encoding         common/ai_strategy/FIN.txt                                             ok=True err=False d1d680172d 
+parse_file             common/ai_strategy/FIN.txt                                             ok=True err=False cd86de3831 
+standardize focus      common/national_focus/05_georgia.txt                                   ok=True err=False 57f43596c9 
+standardize focus      common/national_focus/05_Hezbollah.txt                                 ok=True err=False a394bc82ae 
+standardize focus      common/national_focus/05_norway.txt                                    ok=True err=False 16c4ba99fd 
+standardize event      events/Uzbekistan.txt                                                  ok=True err=False 46e2e3c939 
+standardize event      events/05_sweden.txt                                                   ok=True err=False b417e32955 
+standardize event      events/STALKER.txt                                                     ok=True err=False 7404737041 
+standardize decision   common/decisions/05_IRE_decisions.txt                                  ok=True err=False ad9e4fa002 
+standardize decision   common/decisions/MD_EFS_decisions.txt                                  ok=True err=False 1594f77d24 
+standardize decision   common/decisions/categories/formable_nations.txt                       ok=True err=False b8a87532b5 
+standardize idea       common/ideas/99_TAL_ideas.txt                                          ok=True err=False d6a7b76cb7 
+standardize idea       common/ideas/99_LIT_event_ideas.txt                                    ok=True err=False 17f34967ac 
+standardize idea       common/ideas/99_FRA_ideas.txt                                          ok=True err=False 7df602d6ff 
+standardize mio        common/military_industrial_organization/organizations/MD_POL_organizat ok=True err=False 429b7b05af 
+standardize mio        common/military_industrial_organization/organizations/MD_UKR_organizat ok=True err=False 4454653e35 
+standardize mio        common/military_industrial_organization/organizations/MD_UAE_organizat ok=True err=False fac5b7e053 
+find_unreferenced scripted_effect common/scripted_effects/LAT_political_leaders.txt                      ok=True err=False e6efb6185f 
+find_unreferenced scripted_effect common/scripted_effects/GRE_political_leaders.txt                      ok=True err=False ef163ae1d9 
+find_unreferenced scripted_trigger common/scripted_triggers/99_CZE_scripted_triggers.txt                  ok=True err=False ef9daad52f 
+find_unreferenced scripted_trigger common/scripted_triggers/05_misc_mechanic_scripted_triggers.txt        ok=True err=False 2c09c2ab71 
+find_unreferenced idea common/ideas/99_USA_ideas.txt                                          ok=True err=False adf2beec25 
+find_unreferenced idea common/ideas/00_various_ideas.txt                                      ok=True err=False e32ce3a2b7 
+find_unreferenced scripted_loc common/scripted_localisation/00_army_training_command_scripted_localis ok=True err=False 5bab0d0b27 
+find_unreferenced scripted_loc common/scripted_localisation/99_LBA_scripted_localisation.txt          ok=True err=False 73d7cd2d2c 
+show_definition focus  ISR_national_camp                                                      ok=True err=False 2c6fcdf7ea 
+show_definition focus  UKR_party_regions_start                                                ok=True err=False 2093f6a8e9 
+show_definition event  pmc_events.2                                                           ok=True err=False 1246e438c9 
+show_definition event  UNSC.200                                                               ok=True err=False 49d60c03a1 
+show_definition idea   NATO_member                                                            ok=True err=False 8cf5c8d0ce 
+show_definition character ENG_prince_charles                                                     ok=True err=False b9babab9ec 
+show_definition mio    FRA_nexter_manufacturer                                                ok=True err=False dcfbf93336 
+show_definition country_history UKR                                                                    ok=True err=False d1060dbc0e 
+show_definition country_history AUS                                                                    ok=True err=False 1b8ecab0b7 
+show_definition sprite GFX_goal_unknown                                                       ok=False err=False f8b0b4b581 Not found
+show_definition sprite GFX_lend_lease                                                         ok=False err=False 64903170fd Not found
+show_definition scripted_effect AB_war_main                                                            ok=True err=False 25dc5a42d3 
+show_definition scripted_effect AFG_build_infrastructure_or_internet                                   ok=True err=False f8f9d36b8a 
+show_definition scripted_trigger 10_percent_government_popularity                                       ok=True err=False ea94e1062c 
+show_definition country_tag UKR                                                                    ok=True err=False 26cbe15592 
+show_definition oob    ABK_2000_bba                                                           ok=True err=False 082df0656e 
+show_definition technology AA_upgrade_1                                                           ok=True err=False 1c598e4fe9 
+show_definition division_template ABK_2000_nsb:Morskoy Pekhotnyy Batalyon                                ok=True err=False 9ed8d75645 
+show_definition division_template ABK_2000_nonnsb:Motostrelkovaya Brigada                                ok=True err=False 385b1ecf6c 
+lookup_docs            effect                                                                 ok=True err=False 49667c80f7 
+lookup_docs            trigger                                                                ok=True err=False 0d5d8a5e33 
+lookup_docs            modifier                                                               ok=True err=False f6bc805db9 
+lookup_docs            docs                                                                   ok=True err=False ec2d7c0fc8 
+lookup_docs            skill                                                                  ok=True err=False 4645ae09b6 
+md://focus/ISR_national_camp                                 err=False 90801d7c4a 744
+md://event/pmc_events.2                                      err=False 2021218f19 526
+md://decision/debt_default_main_mission                      err=False 3e6aad4d8f 3652
+md://idea/NATO_member                                        err=False 3c77a37f66 1052
+md://sprite/GFX_lend_lease                                   err=True 6730aaf16a 43
+md://loc/ISR                                                 err=True 5731f3235f 33
+lint                   5 files                                                                ok=True err=False c94d54ea55 
+lint                   5 files, native paths                                                  ok=True err=False c94d54ea55 
+validate files         style                                                                  ok=True err=False 6cf5fe62de 
+validate files         variables                                                              ok=True err=False e4e9769d82 
+validate files         ideas                                                                  ok=True err=False d25f5871ce 
+validate files         events                                                                 ok=True err=False 0054f2f8d9 
+validate files         decisions                                                              ok=True err=False 0638726270 
+validate files         focus_tree                                                             ok=True err=False 3a4a0425c2 
+validate files         cosmetic_tags                                                          ok=True err=False 85d2373ad4 
+validate files         common_mistakes                                                        ok=True err=False 85867593c8 
+focus_reward_audit     common/national_focus/05_israel.txt                                    ok=True err=False 25be594ef2 
+focus_overlap_scenarios common/national_focus/05_israel.txt                                    ok=True err=False 6cd7866942 
+rename_focus_ids       common/national_focus/05_israel.txt                                    ok=True err=False 576bfbd941 
+focus_reward_audit     common/national_focus/05_ukraine.txt                                   ok=True err=False 98059b8f22 
+focus_overlap_scenarios common/national_focus/05_ukraine.txt                                   ok=True err=False 987e242894 
+rename_focus_ids       common/national_focus/05_ukraine.txt                                   ok=True err=False 121c3593ab 

@@ -41,7 +41,8 @@ def main() -> None:
     ap.add_argument("script")
     args = ap.parse_args()
     root = str(pathlib.Path(args.root).resolve())
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("MD_", "HOI4_"))}
+    # The server must cope with the system code page, so do not hand on this script's UTF-8 mode.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MD_", "HOI4_", "PYTHONUTF8"))}
     env["MD_MCP_CACHE_DIR"] = args.cache
     env.update(pair.split("=", 1) for pair in args.env)
     exe = pathlib.Path(sys.executable).parent / ("md-mcp" + (".exe" if os.name == "nt" else ""))

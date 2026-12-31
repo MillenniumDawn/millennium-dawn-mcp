@@ -550,6 +550,8 @@ def run_validators_for_lint(
         else False
     )
     args_by_name = _upstream_args(mod_root)
+    # A deleted file matters only for the context check above. A validator would try to open it.
+    scope = sorted(f for f in wanted or () if mod_root is None or (mod_root / f).is_file())
 
     check_entries: list[dict] = []
     issues_out: list[dict] = []
@@ -569,7 +571,7 @@ def run_validators_for_lint(
             if wanted is not None and not full_scan:
                 result = runner.run(
                     name,
-                    files=sorted(wanted),
+                    files=scope,
                     post_filter=False,
                     **run_options,
                 )

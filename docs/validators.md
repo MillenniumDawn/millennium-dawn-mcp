@@ -386,10 +386,12 @@ regardless of scope.
 For current Millennium Dawn checkouts, `lint(validators=["auto"])` derives
 content routing from `tools/validation/change_groups.py` and the groups in
 `tools/validation/validator_batches.py`. Changes to validator tooling use
-upstream's `select_for_changed_files`, including its impact exclusions. The
-per-spec CLI arguments are passed to the validator instance in both runner
-modes. Older or partial checkouts without those routing modules retain the
-local scan-domain map as a compatibility fallback. Integration tests compare
+upstream's `select_for_changed_files`, including its impact exclusions.
+`lint` and `validate` pass the per-spec CLI arguments to the validator in both
+runner modes. A validator module defines its own options in a function whose
+name ends in `extra_args`. Older or partial checkouts without those routing
+modules retain the local scan-domain map as a compatibility fallback and get no
+arguments. Integration tests compare
 the live adapter behavior with the upstream definitions and check that the
 sparse CI workspace includes its current routing inputs.
 

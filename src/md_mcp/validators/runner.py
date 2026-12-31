@@ -38,7 +38,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Optional
+from types import ModuleType
+from typing import Callable, Iterable, Mapping, Optional
 
 from ..analysis.suppressions import SUPPRESSION_SOURCE, suppress_issues
 from ..util.git import GitError, run_git
@@ -228,29 +229,52 @@ class ValidatorRunner:
         self.list()  # populate
         return self._infos.get(name) if self._infos else None
 
-    def run_many(self, names: builtins.list[str]) -> builtins.list[dict]:
-        """Run up to two isolated validators at once unless MD_MAX_WORKERS is set."""
+    def run_many(
+        self,
+        names: builtins.list[str],
+        *,
+        args: Optional[Mapping[str, tuple[str, ...]]] = None,
+    ) -> builtins.list[dict]:
+        """Run up to two isolated validators at once unless MD_MAX_WORKERS is set.
+
+        `args` maps a validator to its arguments. They must come from the checkout:
+        the batch cache reuses a result as long as the checkout does not change.
+        """
         if not names:
             return []
+        args = args or {}
         if self.mode != "isolated":
-            return [self.run(name) for name in names]
+            return [self.run(name, args=args.get(name)) for name in names]
 
         budget = _validator_cpu_budget()
         outer = min(4, len(names), budget)
         # Parallelize across validators, not inside each subprocess, unless requested.
         inner = budget // outer if _worker_override() else 1
-        execute = functools.partial(self._run_batch, outer=outer, inner=inner)
+        execute = functools.partial(self._run_batch, args=args, outer=outer, inner=inner)
         if inner == 1:
             return self._batch_cache.run(names, execute)
         return execute(names)
 
     def _run_batch(
-        self, names: builtins.list[str], *, outer: int, inner: int
+        self,
+        names: builtins.list[str],
+        *,
+        args: Mapping[str, tuple[str, ...]],
+        outer: int,
+        inner: int,
     ) -> builtins.list[dict]:
         if not names:
             return []
+
+        def run(name: str) -> dict:
+            token = self._worker_budget.set(inner)
+            try:
+                return self.run(name, args=args.get(name))
+            finally:
+                self._worker_budget.reset(token)
+
         if outer == 1:
-            return [self._run_with_worker_budget(name, inner) for name in names]
+            return [run(name) for name in names]
         # Resolve shared runner caches before worker threads use them.
         self.list()
         self._attributor()
@@ -259,15 +283,8 @@ class ValidatorRunner:
             # Pair the largest AST with a streaming scan instead of another large index.
             first = {"influence_reads", "scripted_params"}
             order = sorted(range(len(names)), key=lambda i: names[i] not in first)
-            futures = {i: pool.submit(self._run_with_worker_budget, names[i], inner) for i in order}
+            futures = {i: pool.submit(run, names[i]) for i in order}
             return [futures[i].result() for i in range(len(names))]
-
-    def _run_with_worker_budget(self, name: str, worker_budget: int) -> dict:
-        token = self._worker_budget.set(worker_budget)
-        try:
-            return self.run(name)
-        finally:
-            self._worker_budget.reset(token)
 
     def run(
         self,
@@ -579,6 +596,17 @@ def _configure_file_scope(inst, files: Optional[list[str]]) -> bool:
     return True
 
 
+def _argument_adder(module: ModuleType) -> Optional[Callable[[argparse.ArgumentParser], object]]:
+    """The function that adds a validator's own options to its command line, if it has one.
+
+    Upstream calls it `_add_extra_args`, `_extra_args` or `add_extra_args`.
+    """
+    for name, value in vars(module).items():
+        if name.endswith("extra_args") and callable(value):
+            return value
+    return None
+
+
 def _collect(
     mod_root: str,
     module_name: str,
@@ -612,8 +640,8 @@ def _collect(
 
     validator_kwargs = {}
     if args:
-        add_extra_args = getattr(module, "_add_extra_args", None)
-        if not callable(add_extra_args):
+        add_extra_args = _argument_adder(module)
+        if add_extra_args is None:
             raise ValueError(f"module {module_name} does not accept validator arguments")
         parser = argparse.ArgumentParser(add_help=False)
         add_extra_args(parser)

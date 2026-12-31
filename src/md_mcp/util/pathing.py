@@ -12,7 +12,9 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import Collection
+from typing import Callable, Collection, Iterable
+
+from .encoding import read_text
 
 
 class ModRootNotFound(RuntimeError):
@@ -83,6 +85,27 @@ def roots_for(
     if vanilla_path is not None:
         roots.append(vanilla_path)
     return roots
+
+
+def replaced_by_mod(roots: Iterable[Path]) -> Callable[[Path], bool]:
+    """A test for files the game skips because a root before theirs replaces their folder.
+
+    A `replace_path` line in `descriptor.mod` covers the files directly in the folder, but
+    not those in its subfolders.
+    """
+    replaced: set[str] = set()
+    hidden: set[str] = set()
+    for root in roots:
+        hidden.update(str(root / folder).lower() for folder in replaced)
+        try:
+            lines = read_text(root / "descriptor.mod").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            key, _, value = line.partition("#")[0].partition("=")
+            if key.strip() == "replace_path":
+                replaced.add(value.strip(' \t"/').lower())
+    return lambda path: str(path.parent).lower() in hidden
 
 
 def resolve_run_output(

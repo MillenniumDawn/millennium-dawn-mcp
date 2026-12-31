@@ -28,6 +28,7 @@ from md_mcp.indexes.base import (
     signatures_for,
 )
 from md_mcp.indexes.localisation import _parse_loc_worker
+from tests.support.indexes import force_refresh, write_loc
 from tests.support.real_mod import script_file
 
 _DUP_IDEA = "ideas = {\n\tcountry = {\n\t\tTST_dup = { picture = generic_idea }\n\t}\n}\n"
@@ -704,6 +705,49 @@ def test_collect_files_dedupes_and_skips_predicate_rejects(tmp_path):
     )
     names = [p.name for p in got]
     assert names == ["shared.txt", "only_mod.txt"]
+
+
+def test_index_leaves_out_replaced_base_game_folders(tmp_path, cache_dir):
+    mod, vanilla = tmp_path / "Mod", tmp_path / "Vanilla"
+    for root, name in ((mod, "TST_mod"), (vanilla, "VAN_only")):
+        (root / "common" / "ideas").mkdir(parents=True)
+        (root / "common" / "ideas" / f"{name}.txt").write_text(
+            f"ideas = {{ country = {{ {name} = {{ }} }} }}\n", encoding="utf-8"
+        )
+    descriptor = mod / "descriptor.mod"
+    descriptor.write_text('replace_path = "common/ideas"\n', encoding="utf-8")
+    index = IdeaIndex(mod, cache_dir, vanilla)
+    assert index.list_keys() == ["TST_mod"]
+
+    descriptor.write_text('name = "x"\n', encoding="utf-8")
+    force_refresh(index)
+    assert index.list_keys() == ["TST_mod", "VAN_only"]
+
+    # The cached record of the base game file goes with it.
+    descriptor.write_text('replace_path = "common/ideas"\n', encoding="utf-8")
+    assert IdeaIndex(mod, cache_dir, vanilla).list_keys() == ["TST_mod"]
+
+
+@pytest.mark.parametrize("langs", ["en", "de"], ids=["indexed", "scanned"])
+def test_localisation_in_a_replace_folder_wins(tmp_path, cache_dir, langs):
+    submod, mod, vanilla = (tmp_path / name for name in ("Sub", "Mod", "Vanilla"))
+    write_loc(vanilla, "localisation/english/z_l_english.yml", "l_english", "K", "game")
+    write_loc(mod, "localisation/english/y_l_english.yml", "l_english", "K", "mod")
+    rel = "localisation/english/replace/a_l_english.yml"
+    fixed = write_loc(submod, rel, "l_english", "K", "submod")
+    index = LocalisationIndex(mod, cache_dir, vanilla, submod_root=submod, langs=langs)
+
+    def value() -> object:
+        force_refresh(index)
+        for scan in index._scans.values():
+            scan.stale_check.force_next()
+        return (index.resolve("K", "en") or {}).get("value")
+
+    assert value() == "submod"
+    write_loc(mod, "localisation/english/y_l_english.yml", "l_english", "K", "mod, edited")
+    assert value() == "submod"
+    fixed.unlink()
+    assert value() == "game"
 
 
 def test_collect_files_records_absolute_path_for_out_of_root_subdir(tmp_path):

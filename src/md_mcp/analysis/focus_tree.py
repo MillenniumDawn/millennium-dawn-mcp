@@ -17,7 +17,7 @@ from typing import Any, Optional, Protocol
 from ..paradox.nodes import Node, SymbolNode, node_line, symbol_or_str
 from ..paradox.schema import focus_mutually_exclusive, focus_prerequisites
 from ..util.line_numbers import line_starts
-from ..util.pathing import contained, roots_for
+from ..util.pathing import contained, replaced_by_mod, roots_for
 
 
 class SupportsFilesForTag(Protocol):
@@ -53,15 +53,17 @@ def available_shared_files(
                 )
             ]
 
+    roots = roots_for(mod_root, vanilla_path, submod_root)
+    is_replaced = replaced_by_mod(roots)
     files: list[str] = []
     seen: set[str] = set()
-    for root in roots_for(mod_root, vanilla_path, submod_root):
+    for root in roots:
         directory = root / "common" / "national_focus"
         if not directory.is_dir():
             continue
         for path in sorted(directory.rglob("*.txt")):
             relpath = path.relative_to(root).as_posix()
-            if relpath not in seen and path.is_file():
+            if relpath not in seen and path.is_file() and not is_replaced(path):
                 seen.add(relpath)
                 files.append(relpath)
     return files

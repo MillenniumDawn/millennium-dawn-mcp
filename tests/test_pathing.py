@@ -8,6 +8,7 @@ from md_mcp.util.pathing import (
     ModRootNotFound,
     PathAccessError,
     find_mod_root,
+    replaced_by_mod,
     resolve_scope_file,
     roots_for,
     validate_user_path,
@@ -151,6 +152,27 @@ def test_resolve_scope_file_accepts_absolute_path_inside_root(tmp_path):
     target.write_text("x", encoding="utf-8")
     got = resolve_scope_file(str(target), mod, None)
     assert got == target.resolve()
+
+
+def test_replace_path_hides_folders_of_the_roots_after_it(tmp_path):
+    descriptors = {
+        "submod": 'replace_path="common/ideas"\n',
+        "mod": 'name = "x"\n\treplace_path = "Events/" # all\n#replace_path = "interface"\n',
+        "vanilla": "",
+    }
+    for name, text in descriptors.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "descriptor.mod").write_text(text, encoding="utf-8")
+    roots = [tmp_path / name for name in descriptors]
+
+    is_replaced = replaced_by_mod(roots)
+
+    files = ["common/ideas/a.txt", "events/a.txt", "events/sub/a.txt", "interface/a.gfx"]
+    assert [[file for file in files if is_replaced(root / file)] for root in roots] == [
+        [],
+        ["common/ideas/a.txt"],
+        ["common/ideas/a.txt", "events/a.txt"],
+    ]
 
 
 def test_validate_user_path_resolves_relative_against_first_root(tmp_path):

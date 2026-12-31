@@ -140,6 +140,13 @@ def test_scan_files_walks_submod_then_mod_with_dedupe(tmp_path):
         "history/countries/history_TST.txt",
     ]
 
+    (submod / "descriptor.mod").write_text(
+        'replace_path = "history/countries/"\n', encoding="utf-8"
+    )
+    assert _scan_files(mod, "history/countries", prefix="TST", submod_root=submod) == [
+        "history/countries/TST_shared.txt"
+    ]
+
 
 def test_scan_files_skips_missing_roots(tmp_path):
     mod = tmp_path / "Mod"
@@ -304,6 +311,11 @@ def test_manifest_loc_files_include_vanilla_root(tmp_path):
         "localisation/english/MD_focus_USA_l_english.yml",
         "localisation/english/USA_l_english.yml",
     ]
+
+    (root / "descriptor.mod").write_text(
+        'replace_path = "localisation/english"\n', encoding="utf-8"
+    )
+    assert _loc_files(index, "USA") == ["localisation/english/MD_focus_USA_l_english.yml"]
 
 
 def test_manifest_loc_files_skip_a_root_without_localisation(tmp_path):

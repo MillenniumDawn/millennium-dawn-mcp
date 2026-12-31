@@ -127,6 +127,12 @@ relative path in `_by_file` is preserved (`common/national_focus/USA.txt`)
 regardless of which root the absolute path lived under; `_resolve_root(rel)`
 finds the right base on demand.
 
+The indexes hold only what the game loads. A `replace_path = "events"` line in
+the mod's `descriptor.mod` hides the vanilla files directly in `events/`, but not
+those in its subfolders. The same line in a submod's descriptor hides the mod's
+files too. A localisation key in a `replace` folder wins over the same key
+outside one, in whichever root the files are.
+
 Vanilla content **doubles** the cold-build cost on a big install. It's opt-in
 via `HOI4_PATH` or `hoi4_path` in the config file.
 

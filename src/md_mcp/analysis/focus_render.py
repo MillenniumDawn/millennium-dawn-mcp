@@ -38,7 +38,7 @@ from ..paradox.nodes import Node, node_line, symbol_or_str
 from ..paradox.schema import focus_icon_choices
 from ..util.git import GitError, run_git
 from ..util.line_numbers import line_starts
-from ..util.pathing import contained, roots_for
+from ..util.pathing import contained, replaced_by_mod, roots_for
 from ..util.response import coerce_int, enforce_budget, paginate
 from .focus_scenario import (
     COUNTRY_RE,
@@ -725,12 +725,13 @@ def _files_mentioning_any(
     if not wanted:
         return []
     pattern = re.compile(prefix + r"(?:" + "|".join(re.escape(n) for n in wanted) + r")\b")
+    is_replaced = replaced_by_mod(roots_for(mod_root, vanilla_path, submod_root))
     found: list[str] = []
     seen: set[str] = set()
     for root, directory in _focus_dirs(mod_root, vanilla_path, submod_root):
         for path in sorted(directory.rglob("*.txt")):
             relpath = path.relative_to(root).as_posix()
-            if relpath in seen or not path.is_file():
+            if relpath in seen or is_replaced(path) or not path.is_file():
                 continue
             seen.add(relpath)
             try:

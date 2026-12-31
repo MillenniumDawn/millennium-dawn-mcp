@@ -143,6 +143,10 @@
 - Name-based resolvers report shadowed definitions. Additive on-actions keep
   their source list without logging duplicate warnings. `md://` errors name
   the missing ID or explain why the indexed definition could not be read.
+- With `HOI4_PATH` set, base game files in folders that the mod replaces with `replace_path` are no
+  longer listed, so a reference to an event or idea that only the base game has is reported as
+  missing. A localisation key in a `replace` folder wins over the same key outside one, also in a
+  submod. Issue #530.
 - Parse negated `meta_effect` parameters (`-[PP]`) and apostrophes inside names
   (`FRA_d'estienne_d'orves_class`). `common/decisions/Ukraine.txt` returns to the
   decision index and `common/ai_equipment/FRA_naval.txt` parses without errors.

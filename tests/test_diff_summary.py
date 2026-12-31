@@ -205,6 +205,36 @@ def test_modified_focus_file_reports_only_new_ids(git_repo: Path):
     assert "removed_ids" not in rec
 
 
+def test_a_branch_behind_its_base_reports_only_its_own_changes(git_repo: Path):
+    _write(git_repo, FOCUS_FILE, _focus_body("TST_root", "TST_old"))
+    _add_and_commit(git_repo, FOCUS_FILE, message="tree")
+    _git(git_repo, "switch", "-qc", "feature")
+    _write(git_repo, FOCUS_FILE, _focus_body("TST_root", "TST_branch"))
+    _add_and_commit(git_repo, FOCUS_FILE, message="branch")
+    _git(git_repo, "switch", "-q", "main")
+    _write(git_repo, FOCUS_FILE, _focus_body("TST_root", "TST_old", "TST_main"))
+    _write(git_repo, "events/main_events.txt", "country_event = { id = main.1 }")
+    _add_and_commit(git_repo, FOCUS_FILE, "events/main_events.txt", message="main moves on")
+    _git(git_repo, "switch", "-q", "feature")
+
+    out = diff_summary(git_repo, base="main")
+
+    [rec] = out["files"]
+    assert rec["path"] == FOCUS_FILE
+    assert rec["added_ids"] == ["TST_branch"]
+    assert rec["removed_ids"] == ["TST_old"]
+
+
+def test_a_base_without_a_common_commit_is_an_error(git_repo: Path):
+    _git(git_repo, "switch", "-q", "--orphan", "other")
+    _commit(git_repo, "unrelated")
+
+    out = diff_summary(git_repo, base="main")
+
+    assert out["ok"] is False
+    assert "no merge base" in out["error_msg"]
+
+
 def test_modified_focus_file_reports_removed_ids(git_repo: Path):
     """When the branch removes a focus, `removed_ids` must list it."""
     _write(git_repo, FOCUS_FILE, _focus_body("TST_root", "TST_branch", "TST_drop"))
@@ -302,16 +332,22 @@ def _stub_deleted_event(monkeypatch: pytest.MonkeyPatch, base_text: Any) -> list
         "_git_diff_files",
         lambda *_args: [{"status": "D", "old_path": "", "new_path": "events/deleted.txt"}],
     )
+    monkeypatch.setattr(diff_summary_mod, "merge_base", lambda _root, base: base)
     monkeypatch.setattr(diff_summary_mod, "_read_texts", fake_read_texts)
     return reads
 
 
 def _stub_git(monkeypatch: pytest.MonkeyPatch, status: str, read: Any) -> None:
-    """`git diff` reports FOCUS_FILE with `status`; `git cat-file` runs `read(argv, input)`."""
+    """`git diff` reports FOCUS_FILE with `status`; `git cat-file` runs `read(argv, input)`.
+
+    The branch left its base at the commit `start`.
+    """
 
     def run(argv, **kwargs):
-        if argv[1] == "diff":
-            out = f"{status}\x00{FOCUS_FILE}\x00".encode()
+        if argv[1] in ("diff", "merge-base"):
+            out = (
+                b"start\n" if argv[1] == "merge-base" else f"{status}\x00{FOCUS_FILE}\x00".encode()
+            )
             return subprocess.CompletedProcess(argv, 0, stdout=out, stderr=b"")
         assert argv == ["git", "cat-file", "--batch"]
         return read(argv, kwargs["input"])
@@ -778,8 +814,8 @@ def test_base_missing_file_surfaces_without_false_ids(monkeypatch: pytest.Monkey
     head = _focus_body("TST_root", "TST_new").encode()
 
     def read(argv, request):
-        assert request == f"HEAD~1:{FOCUS_FILE}\nHEAD:{FOCUS_FILE}\n".encode()
-        out = f"HEAD~1:{FOCUS_FILE} missing\n".encode() + b"abc blob %d\n%s\n" % (len(head), head)
+        assert request == f"start:{FOCUS_FILE}\nHEAD:{FOCUS_FILE}\n".encode()
+        out = f"start:{FOCUS_FILE} missing\n".encode() + b"abc blob %d\n%s\n" % (len(head), head)
         return subprocess.CompletedProcess(argv, 0, stdout=out, stderr=b"")
 
     _stub_git(monkeypatch, "M", read)
@@ -913,6 +949,24 @@ def test__validate_rev_rejects_options_and_control_chars():
         assert _validate_rev("rev", good) == good
 
 
+def test_a_merge_base_that_cannot_be_read_is_an_error(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch
+):
+    real_run = subprocess.run
+
+    def run(argv, **kwargs):
+        if argv[1] == "merge-base":
+            raise subprocess.TimeoutExpired(cmd=argv, timeout=30.0)
+        return real_run(argv, **kwargs)
+
+    stub = types.SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+    monkeypatch.setattr(git_mod, "subprocess", stub)
+
+    out = diff_summary(git_repo, base="HEAD")
+
+    assert out == {"ok": False, "error": "git merge-base timed out after 30s"}
+
+
 def test_git_missing_for_reads_is_reported(monkeypatch: pytest.MonkeyPatch):
     def missing(_argv, _input):
         raise FileNotFoundError("git")
@@ -953,7 +1007,7 @@ def test_a_page_reads_every_file_with_one_git_process(git_repo: Path, monkeypatc
 
     out = diff_summary(git_repo, base="HEAD~1")
 
-    assert commands == ["diff", "cat-file"]
+    assert commands == ["diff", "merge-base", "cat-file"]
     assert [(r["added_ids"], r["removed_ids"]) for r in out["files"]] == [
         (["new.1"], ["old.1"])
     ] * 3
@@ -986,8 +1040,9 @@ def test_git_diff_places_base_after_end_of_options(monkeypatch: pytest.MonkeyPat
             "-z",
             "-M",
             "--end-of-options",
-            "HEAD..HEAD",
-        ]
+            "HEAD...HEAD",
+        ],
+        ["git", "merge-base", "--end-of-options", "HEAD", "HEAD"],
     ]
 
 

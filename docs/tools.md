@@ -1137,7 +1137,9 @@ lists are dropped with explicit truncation metadata.
 
 ### `diff_summary(base?, kinds?, with_ids?, limit?, offset?) -> dict`
 
-Structured branch diff vs `base` (default `main`).
+Structured branch diff vs `base` (default `main`), like `git diff base...HEAD`:
+only what the branch changed since it left `base`. A shallow clone needs the
+commit where that happened.
 
 - **`kinds=[...]`** — restrict to specific content kinds (focus/event/...).
   `kinds=[]` matches no kinds; omit it for an unfiltered diff.
@@ -1155,12 +1157,12 @@ Each file record is `{path, status, kind, added_ids?, removed_ids?, old_path?, i
 For renames, `path` is the new path and `old_path` is the base path. If a Git read
 or parser fails, `id_diff` contains `base_error`, `head_error`, or `error`, and no
 ID delta is reported for that file. Deleted focus, event, decision, and idea files are
-read at `base`, and every ID they defined is reported as `removed_ids`.
+read where the branch left `base`, and every ID they defined is reported as `removed_ids`.
 Invalid bases and Git failures return `{ok: false, error, error_msg?}`.
 
 ### `changelog_preflight(base?, limit?, offset?) -> dict`
 
-Check the committed `base..HEAD` diff (`base="main"`) in the overlay if set,
+Check the committed `base...HEAD` diff (`base="main"`) in the overlay if set,
 otherwise the mod. `required` indicates game changes. `changelog_changed` says
 whether `Changelog.txt` changed. `has_entry` requires a new bullet under the
 first version heading. Moving, reformatting or duplicating an existing entry

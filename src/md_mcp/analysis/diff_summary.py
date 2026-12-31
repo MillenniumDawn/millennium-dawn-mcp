@@ -1,9 +1,10 @@
 """Structured branch diff — what changed, classified by HOI4 content kind.
 
-Runs `git diff --name-status <base>..HEAD` from the mod root, classifies each path
+Runs `git diff --name-status <base>...HEAD` from the mod root, classifies each path
 into a kind (focus / event / decision / idea / loc / gfx / mio / other), and for
 text files where we can cheaply parse, computes added/removed IDs by diffing the
-AST against the base revision.
+AST against the commit where the branch left `base`. What `base` has gained since
+then is not a change of the branch.
 
 Returns a flat structured summary. Designed to be consumed mid-turn so the agent
 knows where to focus its review.
@@ -155,7 +156,11 @@ def diff_summary(
         counts[kind] = counts.get(kind, 0) + 1
 
     page = matched[offset : offset + limit]
-    files = _file_records(git_root, base, page, with_ids)
+    try:
+        start = merge_base(git_root, base) if with_ids else base
+    except GitError as exc:
+        return {"ok": False, "error": _no_exit_error("merge-base", exc, GIT_TIMEOUT_READ)}
+    files = _file_records(git_root, start, page, with_ids)
     result = enforce_budget(
         {
             "ok": True,
@@ -176,7 +181,7 @@ def diff_summary(
 
 
 def _file_records(
-    git_root: Path, base: str, page: list[tuple[dict[str, str], str]], with_ids: bool
+    git_root: Path, start: str, page: list[tuple[dict[str, str], str]], with_ids: bool
 ) -> list[dict]:
     """The returned files, with added/removed IDs for each kind that has an extractor."""
     compared: list[Optional[tuple[Optional[str], Optional[str]]]] = []
@@ -188,7 +193,7 @@ def _file_records(
         base_path, head_path = _compared_paths(rec)
         compared.append(
             (
-                None if base_path is None else f"{base}:{base_path}",
+                None if base_path is None else f"{start}:{base_path}",
                 None if head_path is None else f"HEAD:{head_path}",
             )
         )
@@ -229,6 +234,12 @@ def _id_changes(
     return {name: ids for name, ids in changes.items() if ids}
 
 
+def merge_base(root: Path, base: str) -> str:
+    """Return the commit where the branch left `base`."""
+    command = ["merge-base", "--end-of-options", base, "HEAD"]
+    return run_git(command, cwd=root, timeout=GIT_TIMEOUT_READ).decode().strip()
+
+
 def branch_changes(root: Path, base: str) -> list[dict[str, str]] | dict:
     """Return the complete rename-aware file list before any response limits."""
     try:
@@ -248,7 +259,7 @@ def _git_diff_files(mod_root: Path, base: str) -> Any:
     """
     try:
         raw = run_git(
-            ["diff", "--name-status", "-z", "-M", "--end-of-options", f"{base}..HEAD"],
+            ["diff", "--name-status", "-z", "-M", "--end-of-options", f"{base}...HEAD"],
             cwd=mod_root,
             timeout=GIT_TIMEOUT_DIFF,
         )

@@ -721,6 +721,16 @@ AUDIT_NODE_SETS = {
     ),
     "oob": frozenset({"set_oob", "set_air_oob", "load_oob", "oob"}),
     "division_template": frozenset({"division_template"}),
+    # Each takes the trait itself or `{ trait = X }`.
+    "mio_trait": frozenset(
+        {
+            "complete_mio_trait",
+            "unlock_mio_trait_tooltip",
+            "has_mio_trait",
+            "is_mio_trait_available",
+            "is_mio_trait_completed",
+        }
+    ),
 }
 
 

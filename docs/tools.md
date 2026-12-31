@@ -1541,6 +1541,11 @@ Duplicate blocks are removed by their exact source spans. Block metadata and
 the outer closing brace are read structurally, so quoted strings and `#`
 comments cannot supply names, texture paths, braces, or block declarations.
 
+An existing entry counts in every sprite kind and with or without quotes around
+its name and path. When its texture has moved, only the path changes, so its
+frames, borders and animations stay. A sprite without a `texturefile`, such as a
+progress bar with two textures, is left alone. Its name is not offered again.
+
 Sprite *naming* is not ported. Upstream hardcodes a rule per content generator,
 so you pass `prefix` and it applies to the whole directory.
 
@@ -1549,6 +1554,8 @@ so you pass `prefix` and it applies to the whole directory.
   stores bare stems (`prefix=""`), `MD_eventpictures.gfx` stores `GFX_`-
   prefixed ones. Get it wrong and every existing entry reads as orphaned and
   every scanned file as new.
+- **`kind`** / **`frames`** / **`legacy_lazy_load`** — for new entries, with the
+  same values as in `generate_gfx_entry`.
 - **`protected`** — sprite names that must not be updated (e.g. vanilla
   `GFX_goal_unknown`).
 - **`limit=100` / `offset=0`** — paginate `txt` and the `new` / `changed` /

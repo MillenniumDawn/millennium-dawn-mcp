@@ -1158,8 +1158,53 @@ def test_merge_matches_keys_as_whole_words():
     out = gfx_mod.merge_gfx_text(original, {"GFX_a": "gfx/new.dds"}, _render)
 
     assert out["changed"] == [("GFX_a", "gfx/old.dds")]
-    assert out["orphaned"] == []
+    assert out["orphaned"] == ["GFX_tile"]
     assert 'name = "GFX_tile"' in out["txt"]
+
+
+def test_merge_reads_values_without_quotes():
+    original = (
+        "spriteTypes = {\n"
+        "\tspriteType = {\n\t\tname = GFX_a # a comment\n\t\ttextureFile = gfx/a.dds\n\t}\n"
+        "\tspritetype = { Name = GFX_b texturefile = gfx/old.dds }\n"
+        "}\n"
+    )
+    entries = {"GFX_a": "gfx/a.dds", "GFX_b": "gfx/new.dds"}
+
+    out = gfx_mod.merge_gfx_text(original, entries, _render)
+
+    assert out["new"] == []
+    assert out["changed"] == [("GFX_b", "gfx/old.dds")]
+    assert out["txt"] == original.replace("gfx/old.dds", '"gfx/new.dds"')
+
+
+def test_merge_changes_only_the_path_of_a_moved_texture():
+    block = (
+        'frameAnimatedSpriteType = {\n\t\tname = "GFX_a"\n\t\ttexturefile = "gfx/old.dds"\n'
+        '\t\tnoOfFrames = 8\n\t\tanimation = { animationtexturefile = "gfx/glow.dds" }\n\t}'
+    )
+    original = f"spriteTypes = {{\n\t{block}\n}}\n"
+
+    out = gfx_mod.merge_gfx_text(original, {"GFX_a": "gfx/new.dds"}, _render)
+
+    assert out["changed"] == [("GFX_a", "gfx/old.dds")]
+    assert out["changed_txt"] == {"GFX_a": block.replace("gfx/old.dds", "gfx/new.dds")}
+    assert out["txt"] == original.replace("gfx/old.dds", "gfx/new.dds")
+
+
+@pytest.mark.parametrize("kind", ["progressbartype", "circularProgressBarType"])
+def test_merge_leaves_sprites_without_a_texturefile_alone(kind):
+    original = (
+        "spriteTypes = {\n"
+        f'\t{kind} = {{ name = "GFX_bar" textureFile1 = "gfx/on.dds" }}\n'
+        '\tspriteType = { name = "GFX_blank" }\n'
+        "}\n"
+    )
+
+    out = gfx_mod.merge_gfx_text(original, {"GFX_bar": "gfx/GFX_bar.dds"}, _render)
+
+    assert (out["new"], out["changed"], out["orphaned"]) == ([], [], [])
+    assert out["txt"] == original
 
 
 def test_subprocess_generator_is_gone():
@@ -1367,6 +1412,11 @@ _OLD = _render("GFX_old", "gfx/icons/old.dds")
             "gfx_file has a multi-line string that hides a sprite block at line 1",
             id="two-quotes-hide-the-root",
         ),
+        pytest.param(
+            'spriteTypes = {\na = "x\ntextSpriteType = { name = GFX_old }\nb = "y\n}\n',
+            "gfx_file has a multi-line string that hides a sprite block at line 2",
+            id="two-quotes-hide-another-kind",
+        ),
     ],
 )
 def test_generate_gfx_merge_refuses_stray_quotes(tmp_path, gfx_body, error):
@@ -1384,6 +1434,49 @@ def test_generate_gfx_merge_refuses_stray_quotes(tmp_path, gfx_body, error):
         "gfx_file": "interface/icons.gfx",
     }
     assert gfx_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("kind", gfx_mod.ENTRY_KINDS)
+def test_generate_gfx_merge_twice_adds_nothing(tmp_path, kind):
+    _tex, gfx_path = _plant_merge_mod(tmp_path, textures=["a", "b"])
+
+    def merge():
+        return generate_gfx_merge(
+            tmp_path,
+            texture_dir="gfx/icons",
+            gfx_file="interface/icons.gfx",
+            prefix="GFX_",
+            kind=kind,
+            frames=2,
+        )
+
+    first = merge()
+    assert first["new"] == ["GFX_a", "GFX_b"]
+    gfx_path.write_text(first["txt"], encoding="utf-8")
+
+    second = merge()
+
+    assert second["new"] == second["changed"] == second["orphaned"] == []
+    assert second["would_write"] is False
+
+
+@pytest.mark.parametrize(
+    ("option", "error"),
+    [
+        (
+            {"kind": "progressbartype"},
+            "Unsupported kind: progressbartype. Use one of: spriteType, ",
+        ),
+        ({"frames": 0}, "frames must be 1 or more, got 0"),
+    ],
+)
+def test_generate_gfx_merge_refuses_the_options_that_an_entry_cannot_have(tmp_path, option, error):
+    _plant_merge_mod(tmp_path, textures=["a"])
+    r = generate_gfx_merge(
+        tmp_path, texture_dir="gfx/icons", gfx_file="interface/icons.gfx", prefix="GFX_", **option
+    )
+    assert r["ok"] is False
+    assert r["error"].startswith(error)
 
 
 def test_generate_gfx_merge_paginates_scan_duplicates(tmp_path):

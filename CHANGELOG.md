@@ -67,6 +67,10 @@
 - `transform_content` and `rename_focus_ids` with `path=` page long text with `offset`, so a
   whole country event or focus file can be read back. Before, anything over about 38 KB came
   back clipped, with no way to get the rest. Issue #479.
+- `transform_content` with `apply_ai_path_weights` accepts a tag in lower case and refuses a missing
+  or wrong one. Before, it answered `ok: true` and left the old path modifiers next to the new
+  ones, so both applied. Like the mod's script, it refuses shared focus files and a result that a
+  second run would change. A mapping line without a value is named by its number. Issue #518.
 - `diff_summary` takes `offset`, so a branch with more than 200 changed files can be listed
   in full, and it reads and parses only the page it returns. Before, the files past `limit`
   were out of reach, and every call parsed the whole diff first. Issue #481.

@@ -1,0 +1,33 @@
+# Temporary: runs the whole unit suite and server checks of several branches on Windows
+# and macOS. The branch is deleted once the fixes for #510 to #533 are checked.
+name: Platform check
+
+on:
+  push:
+    branches: [chore/platform-check]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10
+        with:
+          version: '0.13.9'
+          python-version: '3.14'
+      # Reports in the log and never fails the job.
+      - run: uv run --no-project --python 3.14 python platform/run.py

@@ -19,22 +19,19 @@ def test_explicit_mod_root_wins(fake_mod_root):
     assert find_mod_root(explicit=str(fake_mod_root)) == fake_mod_root
 
 
-def test_explicit_invalid_path_falls_through(tmp_path, monkeypatch):
-    monkeypatch.delenv("MD_MOD_ROOT", raising=False)
+def test_a_wrong_explicit_path_does_not_fall_back(fake_mod_root, tmp_path):
     with pytest.raises(ModRootNotFound) as e:
-        find_mod_root(explicit=str(tmp_path), start=tmp_path)
-    assert "explicit --mod-root" in str(e.value)
+        find_mod_root(explicit=str(tmp_path), start=fake_mod_root)
+    assert f"--mod-root is not a Millennium-Dawn checkout: {tmp_path}" in str(e.value)
 
 
-def test_walk_up_from_subdir(fake_mod_root, monkeypatch):
-    monkeypatch.delenv("MD_MOD_ROOT", raising=False)
+def test_walk_up_from_subdir(fake_mod_root):
     subdir = fake_mod_root / "common" / "national_focus"
     found = find_mod_root(start=subdir)
     assert found == fake_mod_root
 
 
-def test_no_match_raises_with_actionable_message(tmp_path, monkeypatch):
-    monkeypatch.delenv("MD_MOD_ROOT", raising=False)
+def test_no_match_raises_with_actionable_message(tmp_path):
     with pytest.raises(ModRootNotFound) as e:
         find_mod_root(start=tmp_path)
     msg = str(e.value)
@@ -42,21 +39,7 @@ def test_no_match_raises_with_actionable_message(tmp_path, monkeypatch):
     assert "walk-up" in msg
 
 
-def test_env_mod_root_is_used_when_valid_and_reported_when_not(tmp_path, monkeypatch):
-    root = make_mod_root(tmp_path / "EnvMod")
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-
-    monkeypatch.setenv("MD_MOD_ROOT", str(root))
-    assert find_mod_root(start=elsewhere) == root
-
-    monkeypatch.setenv("MD_MOD_ROOT", str(elsewhere))
-    with pytest.raises(ModRootNotFound, match="MD_MOD_ROOT env var"):
-        find_mod_root(start=elsewhere)
-
-
-def test_sibling_millennium_dawn_directory_is_found(tmp_path, monkeypatch):
-    monkeypatch.delenv("MD_MOD_ROOT", raising=False)
+def test_sibling_millennium_dawn_directory_is_found(tmp_path):
     root = make_mod_root(tmp_path / "Millennium-Dawn")
     start = tmp_path / "millennium-dawn-mcp"
     start.mkdir()

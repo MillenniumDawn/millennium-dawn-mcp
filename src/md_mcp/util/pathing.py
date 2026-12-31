@@ -1,15 +1,12 @@
 """Mod-root discovery.
 
-Resolution order (matches plan):
-  1. Explicit `mod_root` (CLI flag → caller)
-  2. `MD_MOD_ROOT` environment variable
-  3. Walk up from `cwd` for a directory containing **both** `descriptor.mod` and `tools/validation/`
-  4. Look for `Millennium-Dawn/descriptor.mod` in `cwd` and `cwd`'s parent
+A configured mod root is used or reported as wrong. Without one, the server looks for
+  1. a directory containing **both** `descriptor.mod` and `tools/validation/`, from `cwd` upwards
+  2. `Millennium-Dawn/` in `cwd` and `cwd`'s parent
 """
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 from typing import Collection
@@ -27,28 +24,23 @@ def find_mod_root(
     explicit: str | Path | None = None,
     start: Path | None = None,
     *,
-    source: str = "explicit --mod-root",
+    source: str = "--mod-root",
 ) -> Path:
-    """Locate the Millennium-Dawn mod root, raising ModRootNotFound with the attempts on failure.
+    """Return the configured mod root, or look for one around `start` when none is configured.
 
-    `source` names where `explicit` came from in that message.
+    A wrong `explicit` raises ModRootNotFound instead of falling back, or the server would
+    answer for another checkout. `source` names its setting in the message.
     """
-    attempts: list[str] = []
-    tried: Path | None = None
-
     if explicit is not None:
-        tried = Path(explicit).expanduser().resolve()
-        if _looks_like_mod_root(tried):
-            return tried
-        attempts.append(f"{source}: {tried}")
+        root = Path(explicit).expanduser().resolve()
+        if _looks_like_mod_root(root):
+            return root
+        raise ModRootNotFound(
+            f"{source} is not a Millennium-Dawn checkout: {root}\n"
+            "It must have descriptor.mod and tools/validation/."
+        )
 
-    env = os.environ.get("MD_MOD_ROOT")
-    if env and Path(env).expanduser().resolve() != tried:
-        p = Path(env).expanduser().resolve()
-        if _looks_like_mod_root(p):
-            return p
-        attempts.append(f"MD_MOD_ROOT env var: {p}")
-
+    attempts: list[str] = []
     cwd = (start or Path.cwd()).resolve()
     for parent in [cwd, *cwd.parents]:
         if _looks_like_mod_root(parent):

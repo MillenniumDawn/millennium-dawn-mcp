@@ -6,6 +6,7 @@ into the index and tool layers.
 
 from __future__ import annotations
 
+import logging
 import os
 import tomllib
 from dataclasses import dataclass
@@ -15,7 +16,21 @@ from typing import Optional
 from .indexes.localisation import normalise_loc_langs
 from .util.pathing import find_mod_root
 
+logger = logging.getLogger(__name__)
+
 CONFIG_PATH = Path.home() / ".config" / "md-mcp" / "config.toml"
+CONFIG_KEYS = frozenset(
+    {
+        "mod_root",
+        "submod_root",
+        "hoi4_path",
+        "cache_dir",
+        "uploads_dir",
+        "validator_mode",
+        "default_lang",
+        "loc_langs",
+    }
+)
 DEFAULT_CACHE_DIRNAME = ".md-mcp-cache"
 VALIDATOR_MODES = {"isolated", "in_process", "subprocess"}  # subprocess = alias for isolated
 
@@ -60,8 +75,8 @@ def load(mod_root: str | Path | None = None, submod_root: str | Path | None = No
         (
             (value, source)
             for value, source in (
-                (mod_root, "explicit --mod-root"),
-                (os.environ.get("MD_MOD_ROOT"), "MD_MOD_ROOT env var"),
+                (mod_root, "--mod-root"),
+                (os.environ.get("MD_MOD_ROOT"), "MD_MOD_ROOT"),
                 (file_cfg.get("mod_root"), f"mod_root in {CONFIG_PATH}"),
             )
             if value
@@ -79,12 +94,14 @@ def load(mod_root: str | Path | None = None, submod_root: str | Path | None = No
     # forces a full reparse if the cache was built without it. Users rarely need
     # vanilla content for mod work — and when they do, they set `HOI4_PATH` or
     # `hoi4_path` in the config file explicitly.
+    vanilla: Optional[Path] = None
     vanilla_setting = os.environ.get("HOI4_PATH") or file_cfg.get("hoi4_path")
     if vanilla_setting:
         candidate = Path(vanilla_setting).expanduser().resolve()
-        v: Optional[Path] = candidate if candidate.is_dir() else None
-    else:
-        v = None
+        if candidate.is_dir():
+            vanilla = candidate
+        else:
+            logger.warning("HOI4_PATH (hoi4_path) is ignored, no such directory: %s", candidate)
 
     cache_setting = os.environ.get("MD_MCP_CACHE_DIR") or file_cfg.get("cache_dir")
     cache_dir = (
@@ -123,7 +140,7 @@ def load(mod_root: str | Path | None = None, submod_root: str | Path | None = No
 
     return Settings(
         mod_root=root,
-        vanilla_path=v,
+        vanilla_path=vanilla,
         cache_dir=cache_dir,
         uploads_dir=uploads_dir,
         submod_root=submod,
@@ -140,8 +157,19 @@ def _load_file_config() -> dict:
     """
     if not CONFIG_PATH.exists():
         return {}
+    text = ""
     try:
-        with open(CONFIG_PATH, "rb") as f:
-            return tomllib.load(f)
+        text = CONFIG_PATH.read_text(encoding="utf-8-sig")
+        settings = tomllib.loads(text)
     except (OSError, ValueError) as e:
-        raise RuntimeError(f"Could not load configuration file {CONFIG_PATH}: {e}") from e
+        hint = "\nWrite Windows paths with / or in single quotes." if "\\" in text else ""
+        raise RuntimeError(f"Could not load configuration file {CONFIG_PATH}: {e}{hint}") from e
+    unknown = sorted(settings.keys() - CONFIG_KEYS)
+    if unknown:
+        logger.warning(
+            "Unknown settings in %s are ignored: %s. The known ones are: %s",
+            CONFIG_PATH,
+            ", ".join(unknown),
+            ", ".join(sorted(CONFIG_KEYS)),
+        )
+    return settings

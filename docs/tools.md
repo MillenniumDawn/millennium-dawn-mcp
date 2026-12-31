@@ -57,6 +57,9 @@ Look up a focus by ID and return file/line plus parsed metadata.
 `prerequisites` is a list of OR-groups; each inner list is a set of prereqs
 where any one satisfies that requirement.
 
+A focus whose icon depends on triggers has `"icon": null` and `icons`, the names of
+all icons it can show, in the order the game tries them.
+
 When an id is defined more than once, `parsed` comes from the definition the
 index picked (the last one), matched by its line. If no definition starts on
 the indexed line, or several do, the call returns `ok: false` with an `error`
@@ -865,7 +868,7 @@ Prereq/mutex DAG for a tag's focuses, with **four detail tiers**:
 - **`detail="summary"`** (default) — `{node_count, edge_count, roots, cycles,
   dangling_prereqs, sample_node_ids}`.
 - **`detail="ids"`** — adds `nodes: [{id, line, kind, file}]` and `edges: [{from, to, kind}]`.
-- **`detail="full"`** — full per-node metadata (x, y, cost, icon, prereqs, mutex,
+- **`detail="full"`** — full per-node metadata (x, y, cost, icon or icons, prereqs, mutex,
   ai_will_do). Always combine with `focus_ids=[...]` or `node_limit` for big tags.
 - **`detail="paths"`** (requires `focus_ids=[...]`) — per focus: an approximate
   completion set through its prerequisite closure, `estimated_days` (7 days per
@@ -908,6 +911,9 @@ validators can't be scoped to a file, and `resolve_*` is one id per call.
   in the index), `scripted_trigger` (same caveat). Omitting `kinds` runs all
   of these. `duplicate_icons` (focuses in one file sharing an icon id) runs
   only when named.
+- An icon written as a block is checked too: each sprite in a focus's
+  `icon = { GFX_a = { <triggers> } GFX_b = yes }`, and the `value` or `key` beside a
+  `trigger`.
 - Opt in to `mio` for organization `include` targets, `mio:ID` scopes and
   values, and literal `has_military_industrial_organization` and
   `is_military_industrial_organization` targets. `scripted_gui` and
@@ -943,8 +949,8 @@ validators can't be scoped to a file, and `resolve_*` is one id per call.
 `counts_only=true`) `duplicate_icons: [{icon, focuses: [{id, file, line}]}]`,
 one group per icon id reused within a focus file. It is opt-in because reuse
 is common: `05_usa.txt` has 163 groups, about 49 KB. Icons are compared
-case-insensitively. Only a direct `icon = ...` on the focus is read, so icons
-set inside a conditional block are skipped. The list shares `limit` and
+case-insensitively. Only the `icon` of the focus itself is read, with every sprite
+it can show, so icons that its effects set are skipped. The list shares `limit` and
 `offset` with `unresolved`, and its `counts` entry reports focuses with an
 icon as `checked` and groups as `unresolved`. If the response budget drops the
 list, `duplicate_icons_dropped` and `size_truncated` are set and the totals

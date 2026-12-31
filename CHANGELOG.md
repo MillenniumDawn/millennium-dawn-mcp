@@ -117,6 +117,9 @@
   `check_refs(counts_only=True)` reports zero returned detail rows.
 - `render_focus_tree` reuses one output file for the same render whatever `limit`
   is, since `limit` only pages error lists. Issue #440.
+- `resolve_focus` and `focus_graph(detail="full")` list every icon of a focus whose icon depends on
+  triggers in `icons`, instead of answering that it has none. `check_refs` checks each sprite in
+  such a block, also in decisions, and counts them for `duplicate_icons`. Issue #515.
 - `validate` keeps the first complete issues that fit the response budget and
   reports `truncated: true` when it omits details.
 - `md-mcp build-index` reports a file that vanished before parsing as `file not

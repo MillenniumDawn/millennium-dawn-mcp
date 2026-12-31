@@ -80,7 +80,8 @@ def extract_focus_records(root: Node, source: str | None = None) -> list[dict]:
 
     Each record has: `id`, `line` (1-based, or None if source not supplied), `kind`
     (`focus_tree` | `shared_focus` | `joint_focus`), `x`, `y`, `cost`, `icon`,
-    `prerequisites: list[list[str]]`, `mutually_exclusive: list[str]`.
+    `prerequisites: list[list[str]]`, `mutually_exclusive: list[str]`. A focus whose
+    icon depends on triggers has `icon: None` and lists them all in `icons`.
     """
     starts = _starts(source)
     records: list[dict] = []
@@ -122,6 +123,7 @@ def _focus_record(node: Node, kind: str, starts: list[int] | None) -> dict | Non
     if not fid:
         return None
 
+    icons = list(focus_icons(node))
     return {
         "id": fid,
         "kind": kind,
@@ -129,7 +131,8 @@ def _focus_record(node: Node, kind: str, starts: list[int] | None) -> dict | Non
         "x": _scalar(node.get("x")),
         "y": _scalar(node.get("y")),
         "cost": _scalar(node.get("cost")),
-        "icon": _scalar(node.get("icon")),
+        "icon": icons[0] if len(icons) == 1 else None,
+        **({"icons": icons} if len(icons) > 1 else {}),
         "prerequisites": focus_prerequisites(node),
         "mutually_exclusive": focus_mutually_exclusive(node),
         "relative_position_id": _scalar(node.get("relative_position_id")),
@@ -169,25 +172,43 @@ def focus_icon_choices(node: Node) -> list[tuple[str, Node | None]]:
     `icon = { GFX_x = { <triggers> } GFX_y = yes }`. The first whose triggers
     hold is the one shown.
     """
-    choices: list[tuple[str, Node | None]] = []
+    return [(name, gate) for name, gate, _line in _iter_icons(node)]
+
+
+def focus_icons(node: Node) -> dict[str, Node]:
+    """Each sprite the game can show as a focus's icon, with the line that names it.
+
+    They are in the order the game tries them. One without triggers always holds, so
+    none comes after it.
+    """
+    icons: dict[str, Node] = {}
+    for name, gate, line in _iter_icons(node):
+        icons.setdefault(name, line)
+        if gate is None:
+            break
+    return icons
+
+
+def _iter_icons(node: Node) -> Iterator[tuple[str, Node | None, Node]]:
     for icon in node.get_all("icon"):
-        simple = symbol_or_str(icon)
-        if simple:
-            choices.append((simple, None))
+        if name := symbol_or_str(icon):
+            yield name, None, icon
             continue
-        value = icon.get("value")
-        if value is not None:
-            if name := symbol_or_str(value):
-                choices.append((name, icon.get("trigger")))
-            continue
-        for child in icon.children():
-            if not child.name:
-                continue
-            if isinstance(child.value, list):
-                choices.append((child.name, child))
-            elif (symbol_or_str(child) or "").lower() == "yes":
-                choices.append((child.name, None))
-    return choices
+        for line in icon.children():
+            if name := icon_in_block(line):
+                yield name, line if isinstance(line.value, list) else icon.get("trigger"), line
+
+
+def icon_in_block(line: Node) -> str | None:
+    """The sprite that one line of an `icon = { ... }` block names, or None.
+
+    It is the value of `value` (`key` in a decision), or in the 1.19 form of a focus
+    the key itself.
+    """
+    if line.name in ("value", "key"):
+        return symbol_or_str(line)
+    is_choice = isinstance(line.value, list) or (symbol_or_str(line) or "").lower() == "yes"
+    return line.name if is_choice and line.name != "trigger" else None
 
 
 def _ai_will_do_summary(node: Node) -> dict | None:

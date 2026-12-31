@@ -532,3 +532,29 @@ def test_focus_icon_choices_cover_the_three_icon_forms():
     old_gate, new_gate = choices[1][1], choices[2][1]
     assert old_gate is not None and old_gate.name == "trigger"
     assert new_gate is not None and new_gate.name == "GFX_new"
+
+
+@pytest.mark.parametrize(
+    ("lines", "icon", "icons"),
+    [
+        ("icon = GFX_a", "GFX_a", None),
+        ('icon = "GFX_a"', "GFX_a", None),
+        ("", None, None),
+        ("icon = { trigger = { tag = AAA } value = GFX_a }", "GFX_a", None),
+        ("icon = { GFX_a = { tag = AAA } GFX_b = yes }", None, ["GFX_a", "GFX_b"]),
+        (
+            "icon = { trigger = { tag = AAA } value = GFX_a } "
+            "icon = { trigger = { tag = BBB } value = GFX_b } icon = GFX_c",
+            None,
+            ["GFX_a", "GFX_b", "GFX_c"],
+        ),
+        ("icon = { GFX_a = { tag = AAA } GFX_a = yes }", "GFX_a", None),
+        # Nothing after an icon without triggers is ever shown.
+        ("icon = GFX_a icon = GFX_b", "GFX_a", None),
+    ],
+)
+def test_focus_record_lists_the_icons_that_triggers_choose_from(lines, icon, icons):
+    record = extract_focus_records(parse_string(f"shared_focus = {{ id = TST_a {lines} }}"))[0]
+
+    assert record["icon"] == icon
+    assert record.get("icons") == icons

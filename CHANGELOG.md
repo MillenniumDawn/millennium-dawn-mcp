@@ -79,6 +79,14 @@
   or tag with spaces or braces, a raw script argument with unbalanced braces, an
   unknown GFX kind, zero frames, an event number below 1, or a loc language without
   its `l_` prefix. Issue #463.
+- The generators write script that the mod's validators accept. An event option, a focus or a
+  decision logs only next to an effect, a decision has an `ai_will_do`, and `generate_idea` adds
+  no `allowed` from the tag. A focus gets only the political search filter unless you pass others.
+  Before, it also got a filter for its country, which only Israel has. Ideas and events without
+  a picture draw the mod's own placeholder. Issue #519.
+- `generate_event` writes the `trigger` of a triggered-only event and the `name` of an option,
+  keeps the fraction of an `ai_chance`, and refuses an option field it does not know. All of
+  these were dropped without a word. Issue #549.
 - `generate_missing_loc` no longer lists literal event text, such as a quoted title,
   as a missing key.
 - When the mod root cannot be found, the error names where a bad path came from:
@@ -87,8 +95,7 @@
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426. It still allows the empty or log-only reward,
-  gate and effect blocks the formatter removes on purpose, such as the default
-  `completion_reward` that `generate_focus` writes.
+  gate and effect blocks the formatter removes on purpose.
 - `standardize` pages long output with `offset=`, so whole focus trees and event
   files can be read instead of stopping at the first clipped page. Issue #427.
 - Over-budget responses keep empty dict fields instead of dropping them and marking

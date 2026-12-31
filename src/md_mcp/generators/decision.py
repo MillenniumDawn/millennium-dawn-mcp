@@ -14,7 +14,15 @@ from __future__ import annotations
 from typing import Optional
 
 from ..util.response import enforce_budget
-from ._blocks import block, check_identifiers, check_scripts, check_value, indent
+from ._blocks import (
+    block,
+    check_identifiers,
+    check_scripts,
+    check_value,
+    indent,
+    logged,
+    placeholder_title,
+)
 
 
 def generate_decision(
@@ -34,6 +42,7 @@ def generate_decision(
     state_target: bool = False,
     target_root_trigger: Optional[str] = None,
     target_trigger: Optional[str] = None,
+    ai_base: int = 1,
     title: Optional[str] = None,
     description: Optional[str] = None,
 ) -> dict:
@@ -41,7 +50,8 @@ def generate_decision(
 
     Args:
       id                  — decision id
-      tag                 — country tag for the auto-allowed `original_tag = X` guard
+      tag                 — country tag for the auto-allowed `original_tag = X` guard. Leave it
+                            out when the category has that guard: the mod rejects a second one
       icon                — decision icon, emitted verbatim; generic_decision if omitted
       cost                — political-power cost (or other resource, depending on script)
       days_remove         — `days_remove = N` (decision stays active for N days)
@@ -50,12 +60,15 @@ def generate_decision(
                             (typically only `original_tag = X` and dlc gates)
       visible             — raw script for `visible = { ... }`
       available           — raw script for `available = { ... }` (dynamic conditions)
-      complete_effect     — raw script for `complete_effect = { ... }`
-      remove_effect       — raw script for `remove_effect = { ... }` (when `days_remove`)
+      complete_effect     — raw script for `complete_effect = { ... }`, log auto-prepended.
+                            No block if omitted
+      remove_effect       — raw script for `remove_effect = { ... }` (when `days_remove`), log
+                            auto-prepended
       cancel_trigger      — raw script for `cancel_trigger = { ... }`
       state_target        — set `state_target = yes` (state-scope decision)
       target_root_trigger — `target_root_trigger = { ... }` (cheap initial filter)
       target_trigger      — `target_trigger = { FROM = { ... } }` (per-target filter)
+      ai_base             — `ai_will_do.base` weight (1 = default)
       title, description  — loc values for `ID` / `ID_desc`
     """
     check_identifiers(id=id, tag=tag or None)
@@ -111,23 +124,23 @@ def generate_decision(
         parts.extend(block("cancel_trigger", cancel_trigger, 2))
         parts.append("")
 
-    parts.append("\t\tcomplete_effect = {")
-    parts.append(f'\t\t\tlog = "[GetDateText]: [Root.GetTag]: Decision {id} completed"')
+    log = f"[GetDateText]: [Root.GetTag]: Decision {id}"
     if complete_effect:
-        parts.extend(indent(complete_effect, 3))
-    parts.append("\t\t}")
+        parts.extend(block("complete_effect", logged(f"{log} completed", complete_effect), 2))
+        parts.append("")
 
     if remove_effect:
+        parts.extend(block("remove_effect", logged(f"{log} removed", remove_effect), 2))
         parts.append("")
-        parts.extend(block("remove_effect", remove_effect, 2))
 
+    parts.extend(block("ai_will_do", f"base = {ai_base}", 2))
     parts.append("\t}")
 
     return enforce_budget(
         {
             "txt": "\n".join(parts),
             "loc_yml_keys": [
-                {"key": id, "value": title or id.replace("_", " ").title()},
+                {"key": id, "value": title or placeholder_title(id, tag)},
                 {"key": f"{id}_desc", "value": description or "TODO: decision description."},
             ],
         },

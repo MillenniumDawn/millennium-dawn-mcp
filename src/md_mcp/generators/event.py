@@ -8,11 +8,15 @@ to the events file if missing.
 
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from ..paradox.schema import EVENT_KINDS
 from ..util.response import enforce_budget
-from ._blocks import block, check_identifiers, check_scripts, indent
+from ._blocks import block, check_identifiers, check_scripts, indent, logged
+
+_OPTION_FIELDS = ("name", "label", "ai_chance", "effects")
+_NUMBER = re.compile(r"-?\d+(\.\d+)?")
 
 
 def generate_event(
@@ -36,14 +40,17 @@ def generate_event(
       number             — integer suffix (e.g. 3 → `Afghanistan.3`)
       kind               — `country_event`, `news_event`, `state_event`,
                            `unit_leader_event`, `operative_leader_event`
-      is_triggered_only  — when true, omit `mean_time_to_happen`/`trigger`
+      is_triggered_only  — adds `is_triggered_only = yes`, so only a script can fire the event
       fire_only_once     — adds `fire_only_once = yes`
       picture            — sprite id. A full `GFX_...` id is kept as is; a bare suffix
-                           gets `GFX_` prepended. Placeholder used if omitted
-      trigger            — raw paradox-script content for `trigger = { ... }`
+                           gets `GFX_` prepended. If omitted, the mod's own picture for
+                           missing art: `GFX_placeholder_news` or `GFX_placeholder_events`
+      trigger            — raw paradox-script content for `trigger = { ... }`. The game checks
+                           it for a triggered-only event too
       immediate          — raw paradox-script content for `immediate = { ... }`
-      options            — list of `{name?: str, label?: str, ai_chance?: int,
-                           effects?: str}`. Defaults to a single "Continue" option.
+      options            — list of `{name?: str, label?: str, ai_chance?: number,
+                           effects?: str}`. `name` is the loc key, `ID.a`, `ID.b` and so on if
+                           omitted. Defaults to a single "Continue" option.
       title, description — loc values for `ID.t` / `ID.d`
     """
     if kind not in EVENT_KINDS:
@@ -51,7 +58,17 @@ def generate_event(
     check_identifiers(namespace=namespace, picture=picture or None)
     check_scripts(trigger=trigger, immediate=immediate)
     for i, opt in enumerate(options or ()):
+        unknown = [repr(field) for field in opt if field not in _OPTION_FIELDS]
+        if unknown:
+            raise ValueError(
+                f"options[{i}] does not take {', '.join(unknown)}. "
+                f"Its fields: {', '.join(_OPTION_FIELDS)}"
+            )
+        check_identifiers(**{f"options[{i}].name": opt.get("name") or None})
         check_scripts(**{f"options[{i}].effects": opt.get("effects")})
+        ai_chance = opt.get("ai_chance")
+        if ai_chance is not None and not _NUMBER.fullmatch(str(ai_chance)):
+            raise ValueError(f"options[{i}].ai_chance must be a number, got {ai_chance!r}")
     if number < 1:
         raise ValueError(f"number must be 1 or more, got {number}")
 
@@ -62,7 +79,8 @@ def generate_event(
     parts.append(f"\tid = {eid}")
     parts.append(f"\ttitle = {eid}.t")
     parts.append(f"\tdesc = {eid}.d")
-    sprite = picture or "event_generic"
+    # The mod's own stand-ins. Its events validator asks for real art as long as they are there.
+    sprite = picture or ("placeholder_news" if kind == "news_event" else "placeholder_events")
     if not sprite.startswith("GFX_"):
         sprite = f"GFX_{sprite}"
     parts.append(f"\tpicture = {sprite}")
@@ -74,7 +92,7 @@ def generate_event(
     if is_triggered_only or fire_only_once:
         parts.append("")
 
-    if trigger and not is_triggered_only:
+    if trigger:
         parts.extend(block("trigger", trigger, 1))
         parts.append("")
 
@@ -93,19 +111,14 @@ def generate_event(
     for i, opt in enumerate(options):
         if i >= len(option_letters):
             raise ValueError("Too many options — only 26 supported")
-        opt_id = f"{eid}.{option_letters[i]}"
+        opt_id = opt.get("name") or f"{eid}.{option_letters[i]}"
         parts.append("\toption = {")
         parts.append(f"\t\tname = {opt_id}")
-        parts.append(f'\t\tlog = "[GetDateText]: [This.{subject}]: {opt_id} executed"')
+        if opt.get("effects"):
+            log = f"[GetDateText]: [This.{subject}]: {opt_id} executed"
+            parts.extend(indent(logged(log, opt["effects"]), 2))
         if opt.get("ai_chance") is not None:
-            try:
-                ai_chance = int(opt["ai_chance"])
-            except (TypeError, ValueError, OverflowError) as exc:
-                raise ValueError(f"options[{i}].ai_chance must be an integer") from exc
-            parts.append(f"\t\tai_chance = {{ base = {ai_chance} }}")
-        effects = opt.get("effects")
-        if effects:
-            parts.extend(indent(effects, 2))
+            parts.append(f"\t\tai_chance = {{ base = {opt['ai_chance']} }}")
         parts.append("\t}")
         parts.append("")
         loc_keys.append({"key": opt_id, "value": opt.get("label") or "Continue"})

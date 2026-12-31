@@ -1386,10 +1386,10 @@ an id, tag, namespace, icon or picture that is not a plain identifier
 (letters, digits, `_ . -`; a decision `icon` may also be a block), a sprite
 name or texture path with quotes or line breaks, a raw script argument (`available`,
 `completion_reward`, `modifier`, an option's `effects`, and the rest) that
-does not parse on its own, a negative focus cost, an event number below 1,
-a GFX kind other than `spriteType`, `frameAnimatedSpriteType`,
-`corneredTileSpriteType` or `textSpriteType` (any case), `frames` below 1,
-or a loc `lang` that is not an `l_<language>` header.
+does not parse on its own, an unknown field in an event option, a negative
+focus cost, an event number below 1, a GFX kind other than `spriteType`,
+`frameAnimatedSpriteType`, `corneredTileSpriteType` or `textSpriteType` (any
+case), `frames` below 1, or a loc `lang` that is not an `l_<language>` header.
 
 ### `standardize(content?, path?, content_type?, offset?) -> dict`
 
@@ -1493,16 +1493,35 @@ only when the user asks.
 `resolve_sprite`, is kept as is. A bare suffix gets `GFX_` prepended. Omit it
 for `GFX_placeholder_focus`.
 
+`search_filters` defaults to `FOCUS_FILTER_POLITICAL`. Some countries have
+filters of their own, such as `FOCUS_FILTER_ISRPOLIT`; pass those together with
+a generic one. The mod lists both in `.claude/docs/search-filters.md`.
+
+`completion_reward` gets a `log` line in front. Without a reward the block is
+left out, because the mod's validators reject a block that only logs. The
+events' options and the decisions' effect blocks below work the same way.
+
 Returns `{txt, loc_yml_keys: [{key, value}, ...]}`. The loc rows are stubs
-the agent should add to the country's `_l_english.yml`.
+the agent should add to the country's `_l_english.yml`. A placeholder title is
+the id without the `tag` in front.
 
 ### `generate_event(namespace, number, kind?, ...) -> dict`
 
 Scaffold a `country_event`/`news_event`/`state_event` block.
 
 `picture` follows the same rule as the focus `icon`: a full `GFX_...` id is
-kept as is, a bare suffix gets `GFX_` prepended, and omitting it gives
-`GFX_event_generic`.
+kept as is and a bare suffix gets `GFX_` prepended. Omitting it gives the
+picture that the mod uses while an event has no art, `GFX_placeholder_news` for
+a news event and `GFX_placeholder_events` for the others. The `events`
+validator reports it (`placeholder-event-picture`) until you replace it.
+
+`trigger` is written for a triggered-only event too, since the game checks it
+each time the event fires.
+
+`options` is a list of `{label?, effects?, ai_chance?, name?}`: the button
+text, raw script, the AI's base weight, and the localisation key, `<id>.a`,
+`<id>.b` and so on by default. Any other field is refused. Omit `options` for
+one "Continue" option.
 
 Returns `{txt, namespace_directive, loc_yml_keys}`. If the file is new, prepend
 `namespace_directive` (`add_namespace = isr`) before the event blocks.
@@ -1517,6 +1536,11 @@ value `X` as `X`, `GFX_decision_X`, or `GFX_X`; it checks a full `GFX_` id
 verbatim. This generator never strips or adds a prefix. Omit `icon` for
 `icon = generic_decision`.
 
+`tag` adds `allowed = { original_tag = TAG }`. Leave it out when the category
+already has that check, as a country's own category does: the `decisions`
+validator rejects the second one. `ai_base` is the base weight in `ai_will_do`,
+1 by default.
+
 ### `generate_idea(id, ...) -> dict`
 
 Scaffold an idea. Goes inside `ideas = { <category> = { ... } }`.
@@ -1524,7 +1548,13 @@ Scaffold an idea. Goes inside `ideas = { <category> = { ... } }`.
 `picture` is also emitted verbatim. Upstream `validate_ideas.py` checks
 `GFX_idea_<picture>`, so use a bare suffix such as `international_treaty2` to
 match that validator. A full `GFX_...` id is not stripped; the validator checks
-`GFX_idea_<full-id>`. Omit `picture` for `picture = generic_idea`.
+`GFX_idea_<full-id>`. Omit `picture` for `picture = WIP_idea`, the mod's picture
+for ideas without art. The `ideas` validator reports it (`missing-idea-icon`)
+until you replace it.
+
+`allowed` and `available` belong in a category that has a slot. The mod rejects
+them in `country`, so `tag` does not add an `allowed`. To keep an idea in a slot
+to one country, pass `allowed="original_tag = FRA"`.
 
 ### `generate_gfx_entry(name, texturefile, kind?, frames?, legacy_lazy_load?) -> dict`
 

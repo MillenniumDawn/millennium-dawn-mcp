@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import shutil
 
 import pytest
 
@@ -32,6 +33,8 @@ from md_mcp.paradox.schema import (
 )
 from md_mcp.tools.resolver_tools import resolve_sprite_tool
 from md_mcp.util.response import BUDGET_BYTES, mcp_result_size
+from md_mcp.validators.runner import ValidatorRunner
+from tests.support.real_mod import copy_tools
 
 
 def test_focus_round_trips_and_extracts_correctly():
@@ -76,9 +79,35 @@ def test_focus_defaults_to_tight_child_offset():
     assert (rec["x"], rec["y"]) == (0, 1)
 
 
-def test_focus_includes_log_line():
-    r = generate_focus(id="TST_x", tag="TST", x=0, y=0)
-    assert 'log = "[GetDateText]: [Root.GetTag]: Focus TST_x"' in r["txt"]
+def test_focus_logs_before_the_reward():
+    r = generate_focus(id="TST_x", tag="TST", completion_reward="add_political_power = 50")
+    assert (
+        "\t\tcompletion_reward = {\n"
+        '\t\t\tlog = "[GetDateText]: [Root.GetTag]: Focus TST_x"\n'
+        "\t\t\tadd_political_power = 50\n"
+        "\t\t}\n"
+    ) in r["txt"]
+
+
+@pytest.mark.parametrize("nothing", [None, "", "# TODO: pick a reward", "trigger = { a = b }"])
+def test_no_log_without_an_effect_beside_it(nothing):
+    scripts = [
+        generate_focus(id="TST_x", tag="TST", completion_reward=nothing),
+        generate_event(namespace="TST", number=1, options=[{"effects": nothing}]),
+        generate_decision(id="TST_dec", complete_effect=nothing, remove_effect=nothing),
+    ]
+
+    for script in scripts:
+        assert "log =" not in script["txt"]
+        assert (nothing or "") in script["txt"]
+
+
+def test_focus_filter_is_the_generic_one_unless_given():
+    assert "search_filters = { FOCUS_FILTER_POLITICAL }" in generate_focus(id="A", tag="TST")["txt"]
+
+    given = ["FOCUS_FILTER_ISRPOLIT", "FOCUS_FILTER_POLITICAL"]
+    focus = generate_focus(id="ISR_a", tag="ISR", search_filters=given)["txt"]
+    assert "search_filters = { FOCUS_FILTER_ISRPOLIT FOCUS_FILTER_POLITICAL }" in focus
 
 
 def test_event_round_trips_with_options():
@@ -118,7 +147,9 @@ def test_event_canonical_kinds_are_accepted(kind):
     ],
 )
 def test_event_log_subject_matches_option_scope(kind, subject):
-    result = generate_event(namespace="X", number=1, kind=kind)
+    result = generate_event(
+        namespace="X", number=1, kind=kind, options=[{"effects": "custom_effect = yes"}]
+    )
 
     assert f'log = "[GetDateText]: [{subject}]: X.1.a executed"' in result["txt"]
 
@@ -128,7 +159,7 @@ def test_event_invalid_kind_rejected():
         generate_event(namespace="X", number=1, kind="bogus_event")
 
 
-def test_event_default_output_is_unchanged():
+def test_event_default_output():
     result = generate_event(namespace="X", number=1)
 
     assert result["txt"] == (
@@ -136,16 +167,50 @@ def test_event_default_output_is_unchanged():
         "\tid = X.1\n"
         "\ttitle = X.1.t\n"
         "\tdesc = X.1.d\n"
-        "\tpicture = GFX_event_generic\n"
+        "\tpicture = GFX_placeholder_events\n"
         "\n"
         "\tis_triggered_only = yes\n"
         "\n"
         "\toption = {\n"
         "\t\tname = X.1.a\n"
-        '\t\tlog = "[GetDateText]: [This.GetTag]: X.1.a executed"\n'
         "\t}\n"
         "}"
     )
+
+
+def test_event_keeps_its_trigger_when_only_a_script_fires_it():
+    result = generate_event(namespace="X", number=1, trigger="has_war = no")
+
+    assert "\tis_triggered_only = yes\n\n\ttrigger = {\n\t\thas_war = no\n\t}\n" in result["txt"]
+
+
+def test_event_option_fields_are_all_used():
+    option = {
+        "name": "X.1.accept",
+        "label": "Accept",
+        "effects": "add_stability = 0.1",
+        "ai_chance": 0.5,
+    }
+    result = generate_event(namespace="X", number=1, options=[option, {"ai_chance": "3"}])
+
+    assert result["txt"].endswith(
+        "\toption = {\n"
+        "\t\tname = X.1.accept\n"
+        '\t\tlog = "[GetDateText]: [This.GetTag]: X.1.accept executed"\n'
+        "\t\tadd_stability = 0.1\n"
+        "\t\tai_chance = { base = 0.5 }\n"
+        "\t}\n"
+        "\n"
+        "\toption = {\n"
+        "\t\tname = X.1.b\n"
+        "\t\tai_chance = { base = 3 }\n"
+        "\t}\n"
+        "}"
+    )
+    assert result["loc_yml_keys"][2:] == [
+        {"key": "X.1.accept", "value": "Accept"},
+        {"key": "X.1.b", "value": "Continue"},
+    ]
 
 
 def test_event_too_many_options_rejected():
@@ -153,9 +218,10 @@ def test_event_too_many_options_rejected():
         generate_event(namespace="X", number=1, options=[{}] * 27)
 
 
-def test_event_invalid_ai_chance_rejected():
-    with pytest.raises(ValueError, match="ai_chance must be an integer"):
-        generate_event(namespace="X", number=1, options=[{"ai_chance": "bad"}])
+@pytest.mark.parametrize("ai_chance", ["bad", "nan", "1 }", True, float("inf")])
+def test_event_invalid_ai_chance_rejected(ai_chance):
+    with pytest.raises(ValueError, match=r"options\[1\]\.ai_chance must be a number"):
+        generate_event(namespace="X", number=1, options=[{}, {"ai_chance": ai_chance}])
 
 
 @pytest.mark.parametrize(
@@ -190,6 +256,17 @@ def test_event_invalid_ai_chance_rejected():
             generate_event,
             {"namespace": "tst", "number": 1, "options": [{"effects": ["a = b"]}]},
             "options[0].effects must be script text, got list",
+        ),
+        (
+            generate_event,
+            {"namespace": "tst", "number": 1, "options": [{"effect": "a = b", "trigger": ""}]},
+            "options[0] does not take 'effect', 'trigger'. "
+            "Its fields: name, label, ai_chance, effects",
+        ),
+        (
+            generate_event,
+            {"namespace": "tst", "number": 1, "options": [{"name": "not a key"}]},
+            "options[0].name must be a plain identifier",
         ),
         (generate_decision, {"id": "TST dec"}, "id must be a plain identifier"),
         (generate_decision, {"id": "TST_dec", "icon": "bad icon"}, "icon must be one name"),
@@ -290,7 +367,23 @@ def test_idea_round_trips():
     root = parse_string(wrapped)
     records = extract_idea_records(root)
     assert [rec["id"] for rec in records] == ["TST_idea"]
-    assert "original_tag = TST" in r["txt"]
+    # The mod rejects `allowed` in a category without a slot, such as `country`.
+    assert "allowed" not in r["txt"]
+
+
+@pytest.mark.parametrize(
+    ("generate", "arguments", "title"),
+    [
+        (generate_focus, {"id": "TST_new_road", "tag": "TST"}, "New Road"),
+        (generate_focus, {"id": "new_road", "tag": "TST"}, "New Road"),
+        (generate_decision, {"id": "TST_new_road", "tag": "tst"}, "New Road"),
+        (generate_decision, {"id": "TST_new_road"}, "Tst New Road"),
+        (generate_idea, {"id": "TST_new_road", "tag": "TST"}, "New Road"),
+        (generate_idea, {"id": "TST_new_road", "tag": "TST", "title": "A Road"}, "A Road"),
+    ],
+)
+def test_placeholder_title_leaves_out_the_country_tag(generate, arguments, title):
+    assert generate(**arguments)["loc_yml_keys"][0]["value"] == title
 
 
 def test_decision_icon_contract_is_verbatim():
@@ -315,7 +408,9 @@ def test_decision_blocks_render_exactly():
         available="has_stability > 0.5\n\nhas_war = no",
         days_remove=30,
         cancel_trigger="has_war = yes",
+        complete_effect="add_political_power = 50",
         remove_effect="add_stability = -0.05",
+        ai_base=5,
     )
     assert r["txt"] == "\n".join(
         [
@@ -349,10 +444,16 @@ def test_decision_blocks_render_exactly():
             "",
             "\t\tcomplete_effect = {",
             '\t\t\tlog = "[GetDateText]: [Root.GetTag]: Decision TST_dec completed"',
+            "\t\t\tadd_political_power = 50",
             "\t\t}",
             "",
             "\t\tremove_effect = {",
+            '\t\t\tlog = "[GetDateText]: [Root.GetTag]: Decision TST_dec removed"',
             "\t\t\tadd_stability = -0.05",
+            "\t\t}",
+            "",
+            "\t\tai_will_do = {",
+            "\t\t\tbase = 5",
             "\t\t}",
             "\t}",
         ]
@@ -369,7 +470,7 @@ def test_idea_picture_contract_is_verbatim():
     assert "\t\t\tpicture = x\n" not in full["txt"]
 
     default = generate_idea(id="TST_none")
-    assert "\t\t\tpicture = generic_idea" in default["txt"]
+    assert "\t\t\tpicture = WIP_idea" in default["txt"]
 
 
 def test_idea_blocks_render_exactly():
@@ -386,7 +487,7 @@ def test_idea_blocks_render_exactly():
     assert r["txt"] == "\n".join(
         [
             "\t\tTST_idea = {",
-            "\t\t\tpicture = generic_idea",
+            "\t\t\tpicture = WIP_idea",
             "\t\t\tavailable = {",
             "\t\t\t\thas_war = no",
             "\t\t\t}",
@@ -443,9 +544,9 @@ def test_event_and_focus_blocks_render_exactly():
     ) in event["txt"]
 
     focus = generate_focus(id="TST_f", tag="TST", available="has_war = no")
-    assert (
-        "\n\t\tavailable = {\n\t\t\thas_war = no\n\t\t}\n\n\t\tcompletion_reward = {\n"
-    ) in focus["txt"]
+    assert ("\n\t\tavailable = {\n\t\t\thas_war = no\n\t\t}\n\n\t\tai_will_do = {\n") in focus[
+        "txt"
+    ]
 
 
 @pytest.mark.parametrize(
@@ -467,8 +568,8 @@ def test_focus_icon_keeps_full_gfx_id_and_prefixes_bare_suffix(icon, emitted):
 @pytest.mark.parametrize(
     ("picture", "emitted"),
     [
-        (None, "GFX_event_generic"),
-        ("", "GFX_event_generic"),
+        (None, "GFX_placeholder_events"),
+        ("", "GFX_placeholder_events"),
         ("event_custom", "GFX_event_custom"),
         ("GFX_event_custom", "GFX_event_custom"),
         ("gfx_event_custom", "GFX_gfx_event_custom"),
@@ -478,6 +579,12 @@ def test_event_picture_keeps_full_gfx_id_and_prefixes_bare_suffix(picture, emitt
     r = generate_event(namespace="TST", number=1, picture=picture)
 
     assert f"\tpicture = {emitted}" in r["txt"].splitlines()
+
+
+def test_news_event_defaults_to_the_wide_placeholder_picture():
+    r = generate_event(namespace="TST", number=1, kind="news_event")
+
+    assert "\tpicture = GFX_placeholder_news" in r["txt"].splitlines()
 
 
 def test_resolved_sprite_name_round_trips_through_focus_and_event(fake_mod_root, cache_dir):
@@ -1438,3 +1545,55 @@ def test_generate_gfx_merge_requires_both_paths(tmp_path, texture_dir, gfx_file,
     r = generate_gfx_merge(tmp_path, texture_dir=texture_dir, gfx_file=gfx_file, prefix="GFX_")
 
     assert r == {"ok": False, "error": error, "texture_dir": texture_dir, "gfx_file": gfx_file}
+
+
+@pytest.mark.integration
+def test_integration_the_mods_validators_accept_the_default_output(real_mod_root, tmp_path):
+    copy_tools(real_mod_root, tmp_path)
+    # Everything the validators look names up in, without the content they would check.
+    written_below = shutil.ignore_patterns("decisions", "ideas", "national_focus")
+    shutil.copytree(real_mod_root / "common", tmp_path / "common", ignore=written_below)
+    shutil.copytree(real_mod_root / "interface", tmp_path / "interface")
+
+    effect = "add_political_power = 50"
+    focuses = [
+        generate_focus(id="FRA_draft", tag="FRA"),
+        generate_focus(id="FRA_draft_two", tag="FRA", y=2, completion_reward=effect),
+    ]
+    events = [
+        generate_event(namespace="draft", number=1),
+        generate_event(namespace="draft", number=2, options=[{"effects": effect}, {}]),
+        generate_event(namespace="draft", number=3, kind="news_event"),
+    ]
+    decisions = [
+        generate_decision(id="FRA_draft_decision"),
+        generate_decision(
+            id="FRA_draft_decision_two", complete_effect=effect, days_remove=5, remove_effect=effect
+        ),
+    ]
+    ideas = [
+        generate_idea(id="FRA_draft_idea"),
+        generate_idea(id="FRA_draft_idea_two", tag="FRA", modifier="stability_factor = 0.05"),
+    ]
+    drafts = {
+        "common/national_focus/draft_focuses.txt": ("focus_tree = {\n\tid = draft", focuses, "}"),
+        "events/draft_events.txt": ("add_namespace = draft", events, ""),
+        "common/decisions/draft_decisions.txt": ("FRA_draft_category = {", decisions, "}"),
+        "common/ideas/draft_ideas.txt": ("ideas = {\n\tcountry = {", ideas, "\t}\n}"),
+    }
+    for relpath, (start, blocks, end) in drafts.items():
+        path = tmp_path / relpath
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = "\n\n".join([start, *(made["txt"] for made in blocks), end])
+        path.write_text(text, encoding="utf-8")
+
+    runner = ValidatorRunner(tmp_path)
+    errors = []
+    for name in ("common_mistakes", "decisions", "events", "focus_tree", "ideas", "style"):
+        result = runner.run(name, files=list(drafts))
+        assert result["ok"], result
+        errors += [issue for issue in result["issues"] if issue["severity"] == "error"]
+
+    # The mod asks for real art as long as an event draws its placeholder picture.
+    assert {issue["category"] for issue in errors} == {"placeholder-event-picture"}, errors
+    assert len(errors) == len(events)

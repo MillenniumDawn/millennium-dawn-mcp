@@ -605,15 +605,15 @@ def build_server(settings: Settings):
     )(_generator(generate_focus))
     mcp.tool(
         name="generate_event",
-        description="Scaffold a country/news/state event block. Returns {txt, namespace_directive, loc_yml_keys}.",
+        description="Scaffold a country/news/state event block. options is a list of {label, effects, ai_chance, name}, all optional. Returns {txt, namespace_directive, loc_yml_keys}.",
     )(_generator(generate_event))
     mcp.tool(
         name="generate_decision",
-        description="Scaffold a decision block. Goes inside an existing `<category> = { ... }`.",
+        description="Scaffold a decision block. Goes inside an existing `<category> = { ... }`. tag adds `allowed = { original_tag = TAG }`; leave it out when the category has that.",
     )(_generator(generate_decision))
     mcp.tool(
         name="generate_idea",
-        description="Scaffold an idea block. Goes inside `ideas = { <category> = { ... } }`.",
+        description="Scaffold an idea block. Goes inside `ideas = { <category> = { ... } }`. Pass allowed only for a category with a slot, not for `country`.",
     )(_generator(generate_idea))
     mcp.tool(
         name="generate_gfx_entry",

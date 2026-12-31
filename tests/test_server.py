@@ -482,7 +482,7 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
         ),
     ),
     "lookup_docs": ({"kind": "doc"}, {"ok": False, "file": ".claude/docs"}),
-    "find_references": ({"kind": "focus", "target": "TST_root"}, {"ok": True, "total": 2}),
+    "find_references": ({"kind": "focus", "target": "TST_root"}, {"ok": True, "total": 4}),
     "find_unreferenced": (
         {"kind": "scripted_effect", "file": "common/scripted_effects/test_effects.txt"},
         {

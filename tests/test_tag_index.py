@@ -122,7 +122,7 @@ def test_tag_lookups_match_case_insensitive_prefix_scan(tmp_path, cache_dir):
 
 def test_tag_maps_follow_incremental_update_remove_and_cache_reload(tmp_path, cache_dir):
     root = tmp_path / "Mod"
-    first = _write(root, "common/tags/a.txt", ["USA_dup", "UsA_case"])
+    _write(root, "common/tags/a.txt", ["USA_dup", "UsA_case"])
     winner = _write(root, "common/tags/z.txt", ["USA_dup", "usa_case2"])
     topic = _write(root, "common/tags/USA_topics.txt", ["file_only"])
     exact = _write(root, "common/tags/USA.txt", ["exact_file_only"])
@@ -142,7 +142,7 @@ def test_tag_maps_follow_incremental_update_remove_and_cache_reload(tmp_path, ca
     assert index.ids_for_tag("USA") == _scan_ids(index, "USA")
     duplicate = index.resolve("USA_dup")
     assert duplicate is not None
-    assert duplicate["file"] == str(first.relative_to(root))
+    assert duplicate["file"] == "common/tags/a.txt"
     assert "usa_case2" not in index.ids_for_tag("USA")
     assert "exact_file_only" not in index.ids_for_country_tag("USA")
     assert _indexed_country_records(index, "USA") == _scan_country_records(index, "USA")

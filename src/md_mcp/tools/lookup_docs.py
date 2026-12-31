@@ -337,7 +337,7 @@ def _windowed_entry(entry: dict, offset: int, limit: Optional[int]) -> dict:
 
 def _read_system_documents(directory: Path, relative_dir: Path) -> list[dict]:
     documents: list[dict] = []
-    for path in sorted(directory.rglob("*.md")):
+    for path in sorted(directory.rglob("*.md"), key=Path.as_posix):
         if not path.is_file():
             continue
         relative_path = relative_dir / path.relative_to(directory)

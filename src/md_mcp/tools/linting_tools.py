@@ -22,11 +22,12 @@ and wraps the result in `enforce_budget`.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable, Optional, Sequence
+from typing import Callable, Iterator, Optional, Sequence
 
 from ..analysis.suppressions import SUPPRESSION_SOURCE, suppressed_count
 from ..util.git import GitError, run_git
@@ -62,6 +63,9 @@ _LOC_ENC_BAD_RE = re.compile(r"^(?P<file>.+?):\s+Missing UTF-8 BOM.*$")
 
 # ANSI escape stripper for scripts that emit colour codes.
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+# Characters of file names one command line holds. Windows allows 32,767 in all.
+_ARGS_LIMIT = 30_000 if os.name == "nt" else 500_000
 
 
 def _review_payload(
@@ -195,10 +199,10 @@ def lint_common_mistakes_tool(
         timeout=300,
         combined=False,
         limit=None,
-        extra=lambda proc, issues: {
+        extra=lambda stderr, issues: {
             "count": len(issues),
             "mode": "files" if files else mode,
-            "stderr": proc.stderr[-2000:] if proc.stderr else "",
+            "stderr": stderr[-2000:],
         },
         cwd=submod_root,
     )
@@ -292,6 +296,20 @@ def _run_script(
     return proc, None
 
 
+def _batches(args: list[str]) -> Iterator[list[str]]:
+    """Split the arguments so that each part fits on one command line."""
+    batch: list[str] = []
+    size = 0
+    for arg in args:
+        length = len(subprocess.list2cmdline([arg])) + 1
+        if batch and size + length > _ARGS_LIMIT:
+            yield batch
+            batch, size = [], 0
+        batch.append(arg)
+        size += length
+    yield batch
+
+
 def _run_parsed_script(
     script: Path,
     mod_root: Path,
@@ -301,32 +319,43 @@ def _run_parsed_script(
     timeout: int = 120,
     combined: bool = True,
     limit: Optional[int] = 200,
-    extra: Optional[Callable[[subprocess.CompletedProcess, list[dict]], dict]] = None,
+    extra: Optional[Callable[[str, list[dict]], dict]] = None,
     cwd: Optional[Path] = None,
 ) -> dict:
-    """Run a script, parse its output, and shape its issue response."""
-    proc, err = _run_script(script, mod_root, args, timeout=timeout, cwd=cwd)
-    if proc is None:
-        return {"ok": False, "error": err}
+    """Run a script, parse its output, and shape its issue response.
 
-    output = (proc.stdout or "") + "\n" + (proc.stderr or "") if combined else proc.stdout or ""
+    A file list too long for one command line runs in several parts.
+    """
     issues: list[dict] = []
-    for raw in output.splitlines():
-        line = _ANSI_RE.sub("", raw).rstrip() if combined else raw.strip()
-        if not line.strip():
-            continue
-        issue = collect(line)
-        if issue is not None:
-            issues.append(issue)
+    stderr = ""
+    exit_code = 0
+    for batch in _batches(args):
+        proc, err = _run_script(script, mod_root, batch, timeout=timeout, cwd=cwd)
+        if proc is None:
+            return {"ok": False, "error": err}
 
-    failure = _completed_process_failure(script, proc, len(issues))
-    if failure is not None:
-        return failure
+        output = proc.stdout or ""
+        if combined:
+            output += "\n" + (proc.stderr or "")
+        before = len(issues)
+        for raw in output.splitlines():
+            line = _ANSI_RE.sub("", raw).rstrip() if combined else raw.strip()
+            if not line.strip():
+                continue
+            issue = collect(line)
+            if issue is not None:
+                issues.append(issue)
+
+        failure = _completed_process_failure(script, proc, len(issues) - before)
+        if failure is not None:
+            return failure
+        stderr += proc.stderr or ""
+        exit_code = max(exit_code, proc.returncode)
 
     result: dict = {"ok": True, "total": len(issues)}
     if extra is not None:
-        result.update(extra(proc, issues))
-    result.update({"exit_code": proc.returncode})
+        result.update(extra(stderr, issues))
+    result.update({"exit_code": exit_code})
     if limit is None:
         result["issues"] = issues
         return result
@@ -397,7 +426,7 @@ def lint_mod_encoding_tool(
         list(files),
         collect,
         limit=limit,
-        extra=lambda proc, issues: {"checked": checked + len(issues)},
+        extra=lambda stderr, issues: {"checked": checked + len(issues)},
         cwd=submod_root,
     )
 

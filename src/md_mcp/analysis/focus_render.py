@@ -728,7 +728,7 @@ def _files_mentioning_any(
     found: list[str] = []
     seen: set[str] = set()
     for root, directory in _focus_dirs(mod_root, vanilla_path, submod_root):
-        for path in sorted(directory.rglob("*.txt")):
+        for path in sorted(directory.rglob("*.txt"), key=Path.as_posix):
             relpath = path.relative_to(root).as_posix()
             if relpath in seen or not path.is_file():
                 continue

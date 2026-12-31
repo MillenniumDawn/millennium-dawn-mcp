@@ -92,18 +92,18 @@ def test_warm_edits_and_real_reload_match_scratch_with_parse_and_write_counts(
     check([], [], "unchanged")
     _write(root, kind, "b", [("TST_b", 6)], 10)
     force_refresh(index)
-    data = index._cache.data_path if kind == "focus" else index._cache.shard_path(str(b))
-    check([str(b)], [data, index._cache.manifest_path], "edit")
+    data = index._cache.data_path if kind == "focus" else index._cache.shard_path(b.as_posix())
+    check([b.as_posix()], [data, index._cache.manifest_path], "edit")
     assert index._by_key["TST_c" if kind == "focus" else ("l_english", "TST_c")] is untouched
     assert index.duplicates() == {}
     shared = index._by_key["TST_shared" if kind == "focus" else ("l_english", "TST_shared")]
-    assert shared["file"] == str(a)
+    assert shared["file"] == a.as_posix()
 
     z = _write(root, kind, "z", [("TST_shared", 7)], 11)
     force_refresh(index)
-    data = index._cache.data_path if kind == "focus" else index._cache.shard_path(str(z))
-    check([str(z)], [data, index._cache.manifest_path], "add")
-    assert list(index.duplicates().values()) == [[str(a)]]
+    data = index._cache.data_path if kind == "focus" else index._cache.shard_path(z.as_posix())
+    check([z.as_posix()], [data, index._cache.manifest_path], "add")
+    assert list(index.duplicates().values()) == [[a.as_posix()]]
     (root / z).unlink()
     force_refresh(index)
     expected = (
@@ -113,7 +113,7 @@ def test_warm_edits_and_real_reload_match_scratch_with_parse_and_write_counts(
     )
     check([], expected, "remove")
     if kind == "loc":
-        assert not index._cache.shard_path(str(z)).exists()
+        assert not index._cache.shard_path(z.as_posix()).exists()
 
 
 @pytest.mark.parametrize("kind", ["focus", "loc"])
@@ -148,10 +148,10 @@ def test_external_process_manifest_does_not_hide_changes_from_warm_index(
     index.ensure_fresh()
     if change == "edit":
         _write(root, kind, "b", [("TST_b", 4)], 10)
-        expected_parsed = [str(b)]
+        expected_parsed = [b.as_posix()]
     elif change == "add":
         z = _write(root, kind, "z", [("TST_shared", 5)], 10)
-        expected_parsed = [str(z)]
+        expected_parsed = [z.as_posix()]
     else:
         (root / b).unlink()
         expected_parsed = []
@@ -185,7 +185,7 @@ def test_external_process_manifest_does_not_hide_changes_from_warm_index(
     assert snapshot(index) == expected_state
     if change == "remove":
         key = "TST_shared" if kind == "focus" else ("l_english", "TST_shared")
-        assert index._by_key[key]["file"] == str(a)
+        assert index._by_key[key]["file"] == a.as_posix()
 
 
 @pytest.mark.parametrize(

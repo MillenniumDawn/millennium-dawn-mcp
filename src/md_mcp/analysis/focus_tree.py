@@ -59,7 +59,7 @@ def available_shared_files(
         directory = root / "common" / "national_focus"
         if not directory.is_dir():
             continue
-        for path in sorted(directory.rglob("*.txt")):
+        for path in sorted(directory.rglob("*.txt"), key=Path.as_posix):
             relpath = path.relative_to(root).as_posix()
             if relpath not in seen and path.is_file():
                 seen.add(relpath)

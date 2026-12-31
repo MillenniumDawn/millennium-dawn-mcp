@@ -934,6 +934,21 @@ def test_lookup_docs_lists_skill_frontmatter_and_references(fake_mod_root, cache
     assert lookup_docs_tool(settings, "skills", key="build/guide.md")["ok"] is True
 
 
+def test_skill_list_has_the_same_order_on_every_system(fake_mod_root, cache_dir) -> None:
+    # Windows sorts paths without regard to case, which would put README after add-leader.
+    for name in ("add-leader/SKILL", "README", "Zones/SKILL", "audit/SKILL"):
+        _write_system_doc(fake_mod_root, "skills", name, f"# {name}\n")
+
+    listing = lookup_docs_tool(in_process_settings(fake_mod_root, cache_dir), "skills")
+
+    assert [entry["key"] for entry in listing["entries"]] == [
+        ".claude/skills/README",
+        ".claude/skills/Zones/SKILL",
+        ".claude/skills/add-leader/SKILL",
+        ".claude/skills/audit/SKILL",
+    ]
+
+
 def test_skill_frontmatter_folded_description_and_escaped_quote(fake_mod_root, cache_dir) -> None:
     skill = fake_mod_root / ".claude" / "skills" / "diary" / "SKILL.md"
     skill.parent.mkdir(parents=True)

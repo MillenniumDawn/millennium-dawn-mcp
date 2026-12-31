@@ -124,7 +124,7 @@ list_country_content   USA                                                      
 check_refs             USA                                                                    ok=True err=False 1e70095809 
 focus_graph            USA                                                                    ok=True err=False 3328269ed7 
 list_country_content   CHI                                                                    ok=True err=False 05cb54b417 
-check_refs             CHI                                                                    ok=True err=False 840f5654a6 
+check_refs             CHI                                                                    ok=True err=False 0f163eee3a 
 focus_graph            CHI                                                                    ok=True err=False 68cb3819bb 
 list_country_content   SOV                                                                    ok=True err=False e1eba560c1 
 check_refs             SOV                                                                    ok=True err=False e778737c83 
@@ -150,7 +150,7 @@ fix_lint styling       common/decisions/New England.txt                         
 fix_lint log_ids       common/decisions/New England.txt                                       ok=True err=False be0addd77f 
 check_encoding         common/decisions/New England.txt                                       ok=True err=False d1d680172d 
 parse_file             common/decisions/New England.txt                                       ok=True err=False fd3c40d6eb 
-check_refs             common/decisions/05_CZE_decisions.txt                                  ok=True err=False 23aacc40ce 
+check_refs             common/decisions/05_CZE_decisions.txt                                  ok=True err=False ba58839cdd 
 generate_missing_loc   common/decisions/05_CZE_decisions.txt                                  ok=True err=False a3fedf24a6 
 fix_lint styling       common/decisions/05_CZE_decisions.txt                                  ok=True err=False 126e01ed54 
 fix_lint log_ids       common/decisions/05_CZE_decisions.txt                                  ok=True err=False 1153bc812d 
@@ -216,19 +216,19 @@ fix_lint styling       common/characters/VAN.txt                                
 fix_lint log_ids       common/characters/VAN.txt                                              ok=True err=False 071304248a 
 check_encoding         common/characters/VAN.txt                                              ok=True err=False d1d680172d 
 parse_file             common/characters/VAN.txt                                              ok=True err=False 6e8175c183 
-check_refs             common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False c4b001ef1b 
+check_refs             common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False 4268f3307a 
 generate_missing_loc   common/military_industrial_organization/organizations/MD_COL_organizat ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
 fix_lint styling       common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False 57c649ed7e 
 fix_lint log_ids       common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False 6a950bee30 
 check_encoding         common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False d1d680172d 
 parse_file             common/military_industrial_organization/organizations/MD_COL_organizat ok=True err=False ddefb30632 
-check_refs             common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False 0fab72545b 
+check_refs             common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False c13500d049 
 generate_missing_loc   common/military_industrial_organization/organizations/MD_IND_organizat ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
 fix_lint styling       common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False 985c9606c8 
 fix_lint log_ids       common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False 5c6fe8ddce 
 check_encoding         common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False d1d680172d 
 parse_file             common/military_industrial_organization/organizations/MD_IND_organizat ok=True err=False 7be5b3a4b5 
-check_refs             common/military_industrial_organization/organizations/MD_BLR_organizat ok=True err=False c74e92e5ba 
+check_refs             common/military_industrial_organization/organizations/MD_BLR_organizat ok=True err=False 1943c5a031 
 generate_missing_loc   common/military_industrial_organization/organizations/MD_BLR_organizat ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
 fix_lint styling       common/military_industrial_organization/organizations/MD_BLR_organizat ok=True err=False 763e5c66ad 
 fix_lint log_ids       common/military_industrial_organization/organizations/MD_BLR_organizat ok=True err=False 799c81e344 
@@ -264,7 +264,7 @@ fix_lint styling       common/units/equipment/upgrades/MD_naval_upgrades.txt    
 fix_lint log_ids       common/units/equipment/upgrades/MD_naval_upgrades.txt                  ok=True err=False a7294bc9a7 
 check_encoding         common/units/equipment/upgrades/MD_naval_upgrades.txt                  ok=True err=False d1d680172d 
 parse_file             common/units/equipment/upgrades/MD_naval_upgrades.txt                  ok=True err=False d1dbcb8fa3 
-check_refs             common/units/equipment/MD_floating_harbor.txt                          ok=True err=False 05b5f103a5 
+check_refs             common/units/equipment/MD_floating_harbor.txt                          ok=True err=False 31cf64468a 
 generate_missing_loc   common/units/equipment/MD_floating_harbor.txt                          ok=False err=False d2ba935989 Source file type is unsupported or contains no supported definitions.
 fix_lint styling       common/units/equipment/MD_floating_harbor.txt                          ok=True err=False 3157c2d0f8 
 fix_lint log_ids       common/units/equipment/MD_floating_harbor.txt                          ok=True err=False 81da4f9807 
@@ -393,7 +393,7 @@ show_definition mio    FRA_nexter_manufacturer                                  
 show_definition country_history UKR                                                                    ok=True err=False d1060dbc0e 
 show_definition country_history AUS                                                                    ok=True err=False 1b8ecab0b7 
 show_definition sprite GFX_goal_unknown                                                       ok=False err=False f8b0b4b581 Not found
-show_definition sprite GFX_lend_lease                                                         ok=False err=False 64903170fd Not found
+show_definition sprite GFX_lend_lease                                                         ok=True err=False 57751040fa 
 show_definition scripted_effect AB_war_main                                                            ok=True err=False 25dc5a42d3 
 show_definition scripted_effect AFG_build_infrastructure_or_internet                                   ok=True err=False f8f9d36b8a 
 show_definition scripted_trigger 10_percent_government_popularity                                       ok=True err=False ea94e1062c 
@@ -411,7 +411,7 @@ md://focus/ISR_national_camp                                 err=False 90801d7c4
 md://event/pmc_events.2                                      err=False 2021218f19 526
 md://decision/debt_default_main_mission                      err=False 3e6aad4d8f 3652
 md://idea/NATO_member                                        err=False 3c77a37f66 1052
-md://sprite/GFX_lend_lease                                   err=True 6730aaf16a 43
+md://sprite/GFX_lend_lease                                   err=False 4f3f3c6682 92
 md://loc/ISR                                                 err=True 5731f3235f 33
 lint                   5 files                                                                ok=True err=False c94d54ea55 
 lint                   5 files, native paths                                                  ok=True err=False c94d54ea55 
@@ -419,7 +419,7 @@ validate files         style                                                    
 validate files         variables                                                              ok=True err=False e4e9769d82 
 validate files         ideas                                                                  ok=True err=False d25f5871ce 
 validate files         events                                                                 ok=True err=False 0054f2f8d9 
-validate files         decisions                                                              ok=True err=False 0638726270 
+validate files         decisions                                                              ok=True err=False fe1282bc62 
 validate files         focus_tree                                                             ok=True err=False 3a4a0425c2 
 validate files         cosmetic_tags                                                          ok=True err=False 85d2373ad4 
 validate files         common_mistakes                                                        ok=True err=False 85867593c8 

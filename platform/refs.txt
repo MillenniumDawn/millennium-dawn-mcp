@@ -1,3 +1,2 @@
-main text
-fix/windows-paths suite text tour sweep
-chore/platform-merged suite
+fix/windows-paths suite text
+chore/platform-merged suite text tour sweep

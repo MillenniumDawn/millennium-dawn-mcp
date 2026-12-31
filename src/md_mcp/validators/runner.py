@@ -44,7 +44,7 @@ from ..analysis.suppressions import SUPPRESSION_SOURCE, suppress_issues
 from ..util.git import GitError, run_git
 from ..util.process import run_in_group
 from ..util.upstream_modules import UpstreamModules
-from .attribution import IssueAttributor
+from .attribution import BARE_NAME_FOLDERS, IssueAttributor
 from .batch_cache import BatchCache
 
 logger = logging.getLogger(__name__)
@@ -370,7 +370,13 @@ class ValidatorRunner:
 
         issues = payload.get("issues", [])
         if post_filter:
-            kept, unattributed = _filter_by_files(issues, files, self._attributor())
+            kept, unattributed = _filter_by_files(
+                issues,
+                files,
+                self._attributor(),
+                folders=BARE_NAME_FOLDERS.get(info.name, ()),
+                scoped=bool(payload.get("scoped")),
+            )
         else:
             kept, unattributed = issues, 0
         kept, suppressed = suppress_issues(kept, self.mod_root)
@@ -699,13 +705,19 @@ def _canonical_scope_files(mod_root: Path, files: Optional[list[str]]) -> Option
 
 
 def _filter_by_files(
-    issues: list[dict], files: Optional[list[str]], attributor: IssueAttributor
+    issues: list[dict],
+    files: Optional[list[str]],
+    attributor: IssueAttributor,
+    *,
+    folders: tuple[str, ...] = (),
+    scoped: bool = False,
 ) -> tuple[list[dict], int]:
     """Post-filter issues to a file scope.
 
     `Issue.file` isn't uniform (mod-relative, bare basename, "", "unknown"), so
-    each issue is resolved to a real path via `IssueAttributor` before the scope
-    test. Issues that won't resolve are counted, not guessed into scope.
+    each issue is resolved to real paths via `IssueAttributor` before the scope
+    test. An issue about several files stays when any of them is in scope. Issues
+    that won't resolve are counted, not guessed into scope.
     """
     if files is None:
         return issues, 0
@@ -713,11 +725,11 @@ def _filter_by_files(
     kept: list[dict] = []
     unattributed = 0
     for i in issues:
-        resolved = attributor.resolve(i)
-        if resolved is None:
+        paths = attributor.files(i, folders, files if scoped else ())
+        if not paths:
             unattributed += 1
-        elif os.path.normpath(resolved) in wanted:
-            kept.append(dict(i, file=resolved))
+        elif any(os.path.normpath(path) in wanted for path in paths):
+            kept.append(dict(i, file=paths[0]))
     return kept, unattributed
 
 

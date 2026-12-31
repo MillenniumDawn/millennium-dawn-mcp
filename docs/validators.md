@@ -376,12 +376,24 @@ varies within a single validator). `IssueAttributor`
 ([`attribution.py`](../src/md_mcp/validators/attribution.py)) resolves each
 issue to a real path first: an exact path passes through, a bare basename or
 partial path resolves within the validator's scan directories if it's
-unambiguous, an empty/placeholder field falls back to filename tokens scraped
-from the message, and anything left over is reported as an `unattributed` count
-plus a small sample. Two upstream shapes made this necessary — basename-only
-issues (`validate_localisation.py`) were dropped from the scope entirely, and
-fileless issues (`validate_events`, 762 on the real mod) flooded the response
-regardless of scope.
+unambiguous, an empty/placeholder field falls back to the file names in the
+message, and anything left over is reported as an `unattributed` count plus a
+small sample.
+
+Many countries have a decision, an event and a country file of the same name,
+such as `Cuba.txt`. `BARE_NAME_FOLDERS` lists the validators whose bare names
+all belong to one folder. For any other validator that reads only the files in
+scope, the name means the one in scope. If several files in scope have the
+name, the finding is kept and its `file` is the bare name.
+
+A finding about several files, such as a duplicate ID, is reported at one of
+them. The others count as its files too when the message gives a line in them
+(`also at interface/x.gfx:12`), so the finding is in scope for each.
+
+Two upstream shapes made the resolving necessary — basename-only issues
+(`validate_localisation.py`) were dropped from the scope entirely, and fileless
+issues (`validate_events`, 762 on the real mod) flooded the response regardless
+of scope.
 
 For current Millennium Dawn checkouts, `lint(validators=["auto"])` derives
 content routing from `tools/validation/change_groups.py` and the groups in

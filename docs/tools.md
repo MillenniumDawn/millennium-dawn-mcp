@@ -391,12 +391,15 @@ issues compared with a baseline snapshot.
   `MD_STAGED_FILES`; paths containing newline characters are rejected because
   upstream's environment format is newline-delimited.
 - **`files=[...]`** — scope validator inputs to these paths when the validator
-  supports input scoping, then post-filter issues to the same paths. Each path
-  is looked up in `submod_root`, then `mod_root`. If any is in neither, nothing
-  runs and the call returns `{ok: false, error: "scope file not found: …",
-  missing: [...]}`. The `error` names the first missing path. If the list is
-  over the response budget, `missing_dropped` and `size_truncated: true`
-  replace it.
+  supports input scoping, then post-filter issues to the same paths. An issue
+  about several files, such as a duplicate ID, stays when any of them is in
+  scope: `file` is where the validator reports it, and the message gives the
+  other places. `file` has no folder when the validator gives none and several
+  of the paths have that name. Each path is looked up in `submod_root`, then
+  `mod_root`. If any is in neither, nothing runs and the call returns `{ok:
+  false, error: "scope file not found: …", missing: [...]}`. The `error` names
+  the first missing path. If the list is over the response budget,
+  `size_truncated` is true and `missing_dropped` counts the paths left out.
 - **`strict=True`** — treat warnings as errors in the summary counts.
 - **`severity_min="info"`** — drop issues below this floor. `"info"`,
   `"warning"`, `"error"`.
@@ -536,10 +539,10 @@ for "check this code's quality."
     `["history"]` runs `history`, not `history` plus the default `style`.
 
   Validator issues are attributed back to real mod paths, then post-filtered to
-  the file scope. Each `validator:<name>` entry reports the on-scope `total`
-  and `total_mod_wide`, so a nonzero mod-wide count is visible even when your
-  files are clean. For `equipment_variants`, a context change may affect an
-  unchanged consumer. Context paths include `.txt` files under
+  the file scope, as in `validate`. Each `validator:<name>` entry reports the
+  on-scope `total` and `total_mod_wide`, so a nonzero mod-wide count is visible
+  even when your files are clean. For `equipment_variants`, a context change
+  may affect an unchanged consumer. Context paths include `.txt` files under
   `common/technologies/`, `common/technology_tags/`, `common/bookmarks/`,
   `history/countries/`, `common/decisions/categories/`,
   `common/national_focus/`, and `events/`, plus `.txt` files under `common/`,

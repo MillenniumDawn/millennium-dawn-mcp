@@ -415,7 +415,9 @@ issues compared with a baseline snapshot.
   Ref names may contain slashes (e.g. `origin/main`, `issue/21-...`); a
   missing or stale sidecar directory whose `baseline-meta.json` carries a
   `toolshash` that disagrees with the current validator generation errors
-  out instead of producing false NEW findings.
+  out instead of producing false NEW findings. The hash covers the files that
+  the mod's `validator-cache.yml` workflow names, so a baseline from the mod's
+  CI works for the same validators.
 
 Returns `{ok, validators, counts: {error, warning, info}, issues, issues_total_after_filter, truncated}`.
 
@@ -440,11 +442,10 @@ in an extra `unclassified` field. Each deduped issue is counted once in the
 per-validator `counts`, under the validator that reported its final severity,
 so the breakdown sums to the top-level `counts`.
 
-For line-level findings, the key includes the line number, so unrelated edits
-that shift lines make existing findings on those lines look NEW on the next
-delta run. If a branch shows a long list of "new" findings that
-look like the surrounding context, re-run the delta against a baseline taken
-after the line-shifting change.
+Findings on a line match on the mod's own key: severity, category, file and
+message, without the line numbers in the message. So an edit that moves a
+finding to another line doesn't make it NEW. When a file has more copies of the
+same finding than the baseline, the extra copies are NEW.
 
 ### `validate_list(limit?, offset?) -> dict`
 

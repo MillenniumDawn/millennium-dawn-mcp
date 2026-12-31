@@ -67,7 +67,8 @@ instead of guessing. A stale index is the usual cause; rebuild it.
 Look up a localisation key. Falls back to English if missing in the requested
 language. Returns `{value, file, line, lang}`. Only the configured `loc_langs`
 (default: `default_lang` plus `en`) are indexed; any other language is answered by a
-slower on-demand scan of that language's files.
+slower on-demand scan of that language's files. The codes are `en`, `pt-br`, `de`,
+`fr`, `es`, `pl`, `ru`, `ja`, `zh-cn` and `ko`; an unknown one is an error.
 
 Pass `keys` to look up many keys in one call (a `key` given too goes first;
 duplicates are dropped). The batch answer is `{ok, lang, total, offset, found,

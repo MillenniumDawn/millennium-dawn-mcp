@@ -17,6 +17,7 @@ from md_mcp.tools.resolver_tools import resolve_loc_tool
 from md_mcp.util.encoding import read_text
 from tests.support.indexes import bump_mtime, write_loc
 from tests.support.mod import make_mod_root
+from tests.support.real_mod import note_drift
 
 GERMAN = 'l_german:\n TST_root: "Die Wurzel"\n TST_only_de: "Nur Deutsch"\n'
 FRENCH = 'l_french:\n TST_root: "La Racine"\n'
@@ -103,7 +104,7 @@ def test_unknown_loc_lang_fails_loudly(tmp_path, monkeypatch):
         config.load(str(root))
 
 
-def test_unknown_default_lang_does_not_abort_startup(tmp_path, monkeypatch):
+def test_unknown_default_lang_means_english(tmp_path, monkeypatch, caplog):
     root = make_mod_root(tmp_path / "Mod")
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "no-such-config.toml")
     monkeypatch.delenv("MD_MCP_LOC_LANGS", raising=False)
@@ -111,8 +112,23 @@ def test_unknown_default_lang_does_not_abort_startup(tmp_path, monkeypatch):
 
     settings = config.load(str(root))
 
-    assert settings.default_lang == "english"
+    assert settings.default_lang == "en"
     assert settings.loc_langs == ("en",)
+    assert "unknown language 'english'; expected one of en, pt-br, de" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("toml", "expected"),
+    [
+        pytest.param('default_lang = " KO "\n', ("ko", ("ko", "en")), id="spaces-and-case"),
+        pytest.param('default_lang = ""\n', ("en", ("en",)), id="empty"),
+        pytest.param("default_lang = 5\n", ("en", ("en",)), id="number"),
+        pytest.param('default_lang = "xx"\nloc_langs = "de"\n', ("en", ("de", "en")), id="unknown"),
+    ],
+)
+def test_default_lang_from_toml(tmp_path, monkeypatch, toml, expected):
+    settings = _settings(tmp_path, monkeypatch, toml)
+    assert (settings.default_lang, settings.loc_langs) == expected
 
 
 @pytest.mark.parametrize(
@@ -272,6 +288,59 @@ def test_resolve_unindexed_language_without_any_files_is_english_fallback(fake_m
     li = LocalisationIndex(fake_mod_root, cache_dir, include_vanilla=False)
     hit = li.resolve("TST_root", lang="ru")
     assert hit is not None and hit["lang"] == "en"
+
+
+@pytest.mark.parametrize("langs", ["en", "ko"], ids=["scanned", "indexed"])
+def test_korean_resolves_and_falls_back_to_english(fake_mod_root, cache_dir, langs):
+    write_loc(fake_mod_root, "localisation/korean/a_l_korean.yml", "l_korean", "TST_root", "뿌리")
+    li = LocalisationIndex(fake_mod_root, cache_dir, include_vanilla=False, langs=langs)
+    settings = Settings(fake_mod_root, None, cache_dir)
+
+    result = resolve_loc_tool(None, settings, li, "ko", ["TST_root", "TST_branch_a"])
+
+    assert [(r["key"], r["lang"], r["value"]) for r in result["results"]] == [
+        ("TST_root", "ko", "뿌리"),
+        ("TST_branch_a", "en", "Branch A"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("line", "value"),
+    [
+        pytest.param(r'K: "a \"b\" c"', 'a "b" c', id="escaped"),
+        pytest.param('K: "a "b" c"', 'a "b" c', id="bare"),
+        pytest.param(r'K:0 "a \\"b\\" c" # note', 'a \\"b\\" c', id="escaped-twice"),
+        pytest.param('K: "a" # "note"', "a", id="quotes-in-a-comment"),
+        pytest.param('K: "a"`', "a", id="stray-end"),
+        pytest.param('K: "a', None, id="not-closed"),
+    ],
+)
+def test_quotes_inside_a_value(line, value):
+    keys = loc_mod._parse_loc_file(f"l_english:\n {line}\n", "a_l_english.yml")["keys"]
+    assert [k["value"] for k in keys] == ([] if value is None else [value])
+
+
+@pytest.mark.parametrize("keys", [None, ["TST_root"]], ids=["one-key", "many-keys"])
+@pytest.mark.parametrize("lang", ["xx", "l_german"])
+def test_an_unknown_language_is_not_a_missing_key(fake_mod_root, cache_dir, lang, keys):
+    li = LocalisationIndex(fake_mod_root, cache_dir, include_vanilla=False)
+    settings = Settings(fake_mod_root, None, cache_dir)
+
+    assert resolve_loc_tool("TST_root", settings, li, lang, keys) == {
+        "ok": False,
+        "error": f"unknown language {lang!r}; expected one of {', '.join(LANG_ISO_TO_SUFFIX)}",
+    }
+
+
+@pytest.mark.integration
+def test_every_language_of_the_real_mod_is_known(real_mod_root):
+    names = {
+        p.name.rpartition("_l_")[2][:-4] for p in real_mod_root.glob("localisation/*/*_l_*.yml")
+    }
+    known = {suffix.removeprefix("l_") for suffix in LANG_ISO_TO_SUFFIX.values()}
+    assert names & known, "no localisation file has a known language"
+    if new := names - known:
+        note_drift(f"LANG_ISO_TO_SUFFIX lacks languages of the mod: {sorted(new)}")
 
 
 def test_scan_invalidates_when_language_file_changes(multi_lang_root, cache_dir):

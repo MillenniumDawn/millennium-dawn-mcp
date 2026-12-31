@@ -136,8 +136,8 @@ Each index has `cache_version: int`. Bump it when the on-disk schema changes
 (adding fields to the cached record, changing key semantics). Old `v<N>/`
 directories are simply ignored; users can blow them away manually.
 
-Event, scripted effect and scripted trigger caches use v4. Focus, idea,
-decision and localisation use v5. Gfx uses v6.
+Event, scripted effect and scripted trigger caches use v4. Focus, idea and
+decision use v5. Localisation and gfx use v6.
 
 Indexes backed by the Paradox parser also include a parser generation in the cache
 name, currently `-parser368`. This invalidates old parser-derived records and errors
@@ -147,9 +147,10 @@ a rebuild. Localisation uses its own parser and retains its existing cache names
 
 ```
 .md-mcp-cache/
-├── v5/                           (focus v5 and localisation v5)
+├── v5/                           (focus v5)
 │   ├── focus-parser368.data.json
-│   ├── focus-parser368.manifest.json
+│   └── focus-parser368.manifest.json
+├── v6/                           (localisation v6)
 │   ├── loc-en.manifest.json      one cache per language set (loc-en, loc-de_en, ...)
 │   └── loc-en.data/              sharded: one JSON file per contributing .yml
 │       ├── MD_GCC_membership_l_english.yml-3fa9c1…json
@@ -163,7 +164,8 @@ and cross-language inspection / corruption diagnosis with `jq` is trivial.
 Loc cache v3 changed meaning twice over (only the configured languages are
 indexed; data is sharded), so v2 caches are ignored. Loc cache v4 rebuilds
 persisted values after localisation escape decoding changed. Loc cache v5 files
-keys under the filename language instead of the header language.
+keys under the filename language instead of the header language. Loc cache v6 adds
+values with bare quotes inside.
 
 ## Sharded cache
 
@@ -224,7 +226,8 @@ filename's language rather than the header's.
 
 Localisation values decode `\"`, `\\`, and `\n` in a single pass. A doubled
 backslash before `n` therefore resolves to the literal two-character sequence
-`\n`; a single `\n` resolves to a line feed.
+`\n`; a single `\n` resolves to a line feed. A value with bare quotes inside runs to
+the last quote on its line.
 
 ## What the cache stores (and doesn't)
 

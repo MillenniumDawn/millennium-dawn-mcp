@@ -580,7 +580,7 @@ def test_resolver_miss_says_the_index_dropped_a_file(
     hint = miss["index_errors"]
     assert hint["total"] == 1
     assert hint["truncated"] is False
-    assert hint["sample"][0]["file"] == str(Path(subdir) / "broken.txt")
+    assert hint["sample"][0]["file"] == f"{subdir}/broken.txt"
     assert hint["sample"][0]["error"].startswith("parse failed:")
     # A hit is a definite answer, so it carries no hint.
     assert "index_errors" not in resolve(ident, index)

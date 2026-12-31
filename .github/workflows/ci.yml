@@ -110,13 +110,9 @@ jobs:
       - run: uv sync --locked --extra dev
       - run: uv run --no-sync pytest -q -n auto
 
-  portable-cache:
+  test-windows:
+    runs-on: windows-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest]
-    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -145,11 +141,7 @@ jobs:
       - if: steps.scope.outputs.run == 'true'
         run: uv sync --locked --extra dev
       - if: steps.scope.outputs.run == 'true'
-        run: >-
-          uv run --no-sync pytest -q tests/test_index_reload.py tests/test_ast_cache.py
-          tests/test_process.py tests/test_refs.py tests/test_manifest.py
-      - if: steps.scope.outputs.run == 'true'
-        run: uv run --no-sync pytest -q tests/test_find_unreferenced.py -k "windows_index_paths or native_index_paths_work_after_cache_reload or scripted_effect_counts_calls_only or scripted_trigger_uses_its_own_index"
+        run: uv run --no-sync pytest -q -n auto
 
   # macOS runners are scarce, so this runs only for a PR that touches the code it
   # covers. nightly.yml runs the same tests on main.
@@ -179,7 +171,7 @@ jobs:
   result:
     name: CI result
     if: always() && github.event_name == 'pull_request'
-    needs: [lint, test, portable-cache, portable-cache-macos]
+    needs: [lint, test, test-windows, portable-cache-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -188,7 +180,7 @@ jobs:
         run: |
           jq -e '
             .lint.result == "success" and .test.result == "success" and
-            .["portable-cache"].result == "success" and
+            .["test-windows"].result == "success" and
             ([.lint.outputs.macos, .["portable-cache-macos"].result] |
               . == ["false", "skipped"] or . == ["true", "success"] or
               . == ["true", "cancelled"] or . == ["true", "abandoned"])

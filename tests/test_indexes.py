@@ -732,7 +732,7 @@ def test_signatures_key_a_path_outside_every_root_by_the_path_itself(tmp_path):
     outside = tmp_path / "outside.txt"
     outside.write_text("x", encoding="utf-8")
 
-    assert list(signatures_for([outside], [tmp_path / "Mod"])) == [str(outside)]
+    assert list(signatures_for([outside], [tmp_path / "Mod"])) == [outside.as_posix()]
 
 
 def test_resolve_root_returns_the_first_root_holding_the_file(tmp_path):

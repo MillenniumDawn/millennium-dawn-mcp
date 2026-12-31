@@ -63,18 +63,27 @@ def test_run_in_group_captures_output_and_exit_code(tmp_path):
     assert (proc.returncode, proc.stdout, proc.stderr) == (3, "''\n", "err\n")
 
 
-def test_run_in_group_pipes_input_with_explicit_encoding(tmp_path):
+def test_run_in_group_text_is_utf8_whatever_the_locale(tmp_path, monkeypatch):
+    # Without UTF-8 mode this child writes ASCII, as one on Windows writes its code page.
+    for name, value in {"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"}.items():
+        monkeypatch.setenv(name, value)
     script = tmp_path / "child.py"
     script.write_text(
-        "import sys\n"
-        "text = sys.stdin.buffer.read().decode('utf-8')\n"
-        "sys.stdout.buffer.write(text.upper().encode('utf-8'))\n",
-        encoding="utf-8",
+        "import sys\ntext = sys.stdin.read()\nprint(text.upper())\nprint(text, file=sys.stderr)\n"
     )
 
-    proc = run_in_group([sys.executable, str(script)], timeout=30, encoding="utf-8", input="ab界")
+    proc = run_in_group([sys.executable, str(script)], timeout=30, text=True, input="łódź 🚢")
 
-    assert (proc.returncode, proc.stdout) == (0, "AB界")
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "ŁÓDŹ 🚢\n", "łódź 🚢\n")
+
+
+def test_run_in_group_text_replaces_bytes_that_are_not_utf8(tmp_path):
+    script = tmp_path / "child.py"
+    script.write_text("import sys\nsys.stdout.buffer.write(b'caf\\xe9')\n")
+
+    proc = run_in_group([sys.executable, str(script)], timeout=30, text=True)
+
+    assert (proc.returncode, proc.stdout) == (0, "caf\N{REPLACEMENT CHARACTER}")
 
 
 @pytest.mark.parametrize(
@@ -89,7 +98,7 @@ def test_windows_timeout_kills_tree_and_reaps_child(monkeypatch, failure):
     popen = MagicMock()
     popen.return_value.__enter__.return_value = child
     taskkill = MagicMock(side_effect=failure)
-    monkeypatch.setattr(process, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(process, "os", SimpleNamespace(name="nt", environ={}))
     monkeypatch.setattr(subprocess, "Popen", popen)
     monkeypatch.setattr(subprocess, "run", taskkill)
 

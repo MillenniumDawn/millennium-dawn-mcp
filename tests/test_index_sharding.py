@@ -61,9 +61,9 @@ def _shard_mtimes(idx) -> dict[str, int]:
 
 
 def test_shard_filename_is_stable_safe_and_unique():
-    a = shard_filename(str(Path("localisation/english/a_l_english.yml")))
-    assert a == shard_filename(str(Path("localisation/english/a_l_english.yml")))
-    assert a != shard_filename(str(Path("localisation/german/a_l_english.yml")))
+    a = shard_filename("localisation/english/a_l_english.yml")
+    assert a == shard_filename("localisation/english/a_l_english.yml")
+    assert a != shard_filename("localisation/german/a_l_english.yml")
     assert "/" not in a and a.endswith(".json")
     assert shard_filename("x/ünï cödé?.yml").isascii()
 
@@ -109,14 +109,14 @@ def test_one_file_edit_rewrites_exactly_one_shard(loc_root, cache_dir):
     after = _shard_mtimes(idx)
     assert set(after) == set(before)
     changed = {name for name in after if after[name] != before[name]}
-    assert changed == {shard_filename(str(Path("localisation/english/b_l_english.yml")))}
+    assert changed == {shard_filename("localisation/english/b_l_english.yml")}
     assert idx.resolve("K_only_b")["value"] == "b2"  # type: ignore[index]
 
 
 def test_removed_file_deletes_its_shard(loc_root, cache_dir):
     idx = _mk(loc_root, cache_dir)
     idx.ensure_fresh()
-    shard = idx._cache.shard_path(str(Path("localisation/english/d_l_english.yml")))
+    shard = idx._cache.shard_path("localisation/english/d_l_english.yml")
     assert shard.exists()
 
     _loc(loc_root, "d").unlink()
@@ -167,15 +167,11 @@ def test_atomic_write_leaves_no_tmp_and_uses_a_per_process_name(cache_dir):
         "",
         "[]",
         '{"relpath": "some/other/file.yml", "records": []}',
-        json.dumps(
-            {"relpath": str(Path("localisation/english/c_l_english.yml")), "records": "nope"}
-        ),
-        json.dumps(
-            {"relpath": str(Path("localisation/english/c_l_english.yml")), "records": [1, 2]}
-        ),
+        json.dumps({"relpath": "localisation/english/c_l_english.yml", "records": "nope"}),
+        json.dumps({"relpath": "localisation/english/c_l_english.yml", "records": [1, 2]}),
         json.dumps(
             {
-                "relpath": str(Path("localisation/english/c_l_english.yml")),
+                "relpath": "localisation/english/c_l_english.yml",
                 "records": [],
                 "error": 5,
             }
@@ -185,18 +181,18 @@ def test_atomic_write_leaves_no_tmp_and_uses_a_per_process_name(cache_dir):
 def test_corrupt_shard_reparses_only_that_file(loc_root, cache_dir, tmp_path, garbage, monkeypatch):
     first = _mk(loc_root, cache_dir)
     first.ensure_fresh()
-    victim = first._cache.shard_path(str(Path("localisation/english/c_l_english.yml")))
+    victim = first._cache.shard_path("localisation/english/c_l_english.yml")
     victim.write_text(garbage, encoding="utf-8")
 
     second = _mk(loc_root, cache_dir)
     parsed = spy_parse(second, monkeypatch)
     second.ensure_fresh()
 
-    assert parsed == [[str(Path("localisation/english/c_l_english.yml"))]]
+    assert parsed == [["localisation/english/c_l_english.yml"]]
     assert index_state(second) == scratch_state(LocalisationIndex, loc_root, tmp_path, "corrupt")
     # The shard was healed, so the next start parses nothing.
     third = _mk(loc_root, cache_dir)
-    assert third._cache.load_shard(str(Path("localisation/english/c_l_english.yml"))) is not None
+    assert third._cache.load_shard("localisation/english/c_l_english.yml") is not None
     assert index_state(third) == index_state(second)
 
 
@@ -204,7 +200,7 @@ def test_transient_worker_failure_persists_null_shard_and_heals(
     loc_root, cache_dir, tmp_path, monkeypatch
 ):
     """An unchanged file recovers after a cached transient read failure."""
-    relpath = str(Path("localisation/english/a_l_english.yml"))
+    relpath = "localisation/english/a_l_english.yml"
     victim = _loc(loc_root, "a")
     sig = file_signature(victim)
     first = _mk(loc_root, cache_dir)
@@ -251,12 +247,12 @@ def test_transient_worker_failure_persists_null_shard_and_heals(
 def test_missing_shard_reparses_only_that_file(loc_root, cache_dir, tmp_path, monkeypatch):
     first = _mk(loc_root, cache_dir)
     first.ensure_fresh()
-    first._cache.shard_path(str(Path("localisation/english/a_l_english.yml"))).unlink()
+    first._cache.shard_path("localisation/english/a_l_english.yml").unlink()
 
     second = _mk(loc_root, cache_dir)
     parsed = spy_parse(second, monkeypatch)
     assert index_state(second) == scratch_state(LocalisationIndex, loc_root, tmp_path, "missing")
-    assert parsed == [[str(Path("localisation/english/a_l_english.yml"))]]
+    assert parsed == [["localisation/english/a_l_english.yml"]]
 
 
 def test_shard_round_trips_records_and_errors(cache_dir):
@@ -290,7 +286,7 @@ def test_sharded_parse_errors_survive_restart(tmp_path, cache_dir, monkeypatch):
 
     first = ShardedFocus(root, cache_dir, include_vanilla=False)
     first.ensure_fresh()
-    assert [e["file"] for e in first.parse_errors()] == [str(Path("common/national_focus/bad.txt"))]
+    assert [e["file"] for e in first.parse_errors()] == ["common/national_focus/bad.txt"]
 
     second = ShardedFocus(root, cache_dir, include_vanilla=False)
     parsed = spy_parse(second, monkeypatch)
@@ -310,9 +306,7 @@ def test_edit_one_file_matches_scratch_rebuild(loc_root, cache_dir, tmp_path):
     assert index_state(idx) == scratch_state(LocalisationIndex, loc_root, tmp_path, "edit")
     # c stopped defining K_shared, so b now wins it and a is the only shadowed file.
     assert idx.resolve("K_shared")["file"].endswith("b_l_english.yml")  # type: ignore[index]
-    assert idx.duplicates()[("l_english", "K_shared")] == [
-        str(Path("localisation/english/a_l_english.yml"))
-    ]
+    assert idx.duplicates()[("l_english", "K_shared")] == ["localisation/english/a_l_english.yml"]
 
 
 def test_incremental_does_not_reload_or_rewrite_unrelated_state(loc_root, cache_dir, monkeypatch):
@@ -354,9 +348,9 @@ def test_adding_a_later_file_shadows_existing_key(loc_root, cache_dir, tmp_path)
     assert idx.resolve("K_shared")["value"] == "from z"  # type: ignore[index]
     assert index_state(idx) == scratch_state(LocalisationIndex, loc_root, tmp_path, "add")
     assert idx.duplicates()[("l_english", "K_shared")] == [
-        str(Path("localisation/english/a_l_english.yml")),
-        str(Path("localisation/english/b_l_english.yml")),
-        str(Path("localisation/english/c_l_english.yml")),
+        "localisation/english/a_l_english.yml",
+        "localisation/english/b_l_english.yml",
+        "localisation/english/c_l_english.yml",
     ]
 
 
@@ -431,13 +425,13 @@ def test_incremental_equals_scratch_for_monolithic_index(tmp_path, cache_dir):
     write_stepped(ideas / "b.txt", idea("TST_dup", "TST_b"), 2)
     idx = IdeaIndex(root, cache_dir, include_vanilla=False)
     idx.ensure_fresh()
-    assert idx.duplicates() == {"TST_dup": [str(Path("common/ideas/a.txt"))]}
+    assert idx.duplicates() == {"TST_dup": ["common/ideas/a.txt"]}
 
     write_stepped(ideas / "b.txt", idea("TST_b"), 10)
     idx._stale_check.force_next()
     assert index_state(idx) == scratch_state(IdeaIndex, root, tmp_path, "m1")
     assert idx.duplicates() == {}
-    assert idx.resolve("TST_dup")["file"] == str(Path("common/ideas/a.txt"))  # type: ignore[index]
+    assert idx.resolve("TST_dup")["file"] == "common/ideas/a.txt"  # type: ignore[index]
 
     (ideas / "a.txt").unlink()
     idx._stale_check.force_next()
@@ -475,7 +469,7 @@ def test_incremental_tracks_parse_errors(tmp_path, cache_dir):
 
     write_stepped(focus_dir / "a.txt", "focus_tree = { focus = { id = TST_a x = {{{", 10)
     idx._stale_check.force_next()
-    assert [e["file"] for e in idx.parse_errors()] == [str(Path("common/national_focus/a.txt"))]
+    assert [e["file"] for e in idx.parse_errors()] == ["common/national_focus/a.txt"]
     assert idx.resolve("TST_a") is None
 
     write_stepped(focus_dir / "a.txt", "focus_tree = { focus = { id = TST_a x = 1 y = 0 } }", 20)
@@ -550,7 +544,7 @@ def test_file_removed_by_another_process_is_dropped_on_refresh(tmp_path):
     assert a.resolve("K_Z") is None
     hit = a.resolve("K_X")
     assert hit is not None and hit["value"] == "x2"
-    assert str(Path(_Z)) not in a._by_file
+    assert _Z not in a._by_file
 
 
 def test_file_removed_by_another_process_is_dropped_even_with_no_other_edit(tmp_path):
@@ -598,4 +592,4 @@ def test_file_removed_by_another_process_monolithic_index(tmp_path):
     force_refresh(b)
     force_refresh(a)
     assert a.resolve("Z_a") is None
-    assert a.list_files() == [str(Path("common/national_focus/x.txt"))]
+    assert a.list_files() == ["common/national_focus/x.txt"]

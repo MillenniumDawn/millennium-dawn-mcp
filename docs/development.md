@@ -282,17 +282,19 @@ Two workflows under `.github/workflows/`:
 - **`ci.yml`** (every PR + push to main): `lint` runs ruff check, ruff format
   check, mypy and actionlint, then installs the server without dev extras and
   starts it; `test` runs `pytest -q -n auto` on a 3.14/3.15 matrix, with the
-  coverage gates on 3.14. Integration tests (including the perf budget) skip
-  there — no `MD_MOD_ROOT` on the runner.
+  coverage gates on 3.14; `test-windows` runs the same tests on Windows.
+  Integration tests (including the perf budget) skip there — no `MD_MOD_ROOT` on
+  the runner.
 - **`nightly.yml`** (cron + manual dispatch): sparse-clones Millennium-Dawn
   main (~380 MB instead of the 8 GB full tree) and runs every fast validator
   through `pytest -m integration`. This is the validator-coupling drift check
   from [`docs/validators.md`](./validators.md). The read-only integration job
   does not persist checkout credentials. A dependent job with only
   `issues: write` opens or updates a `nightly-failure` issue after integration
-  failures or job timeouts. It also runs the parser comparison and the macOS
-  half of `portable-cache` on main. The issue and the run summary name the
-  Millennium-Dawn commit, the failed tests, and any drift that did not fail.
+  failures or job timeouts. It also runs the parser comparison and, on main,
+  the tests of `portable-cache (macos-latest)`. The issue and the run summary
+  name the Millennium-Dawn commit, the failed tests, and any drift that did not
+  fail.
 
 ### Required PR checks
 
@@ -304,7 +306,7 @@ from individual checks, land outstanding PRs that lack `CI result` first. Verify
 Actions. Adding a second ruleset would still require the old checks. Leave the
 review and push rules in place.
 
-`CI result` requires successful lint, Python tests and Windows cache checks.
+`CI result` requires successful lint and Python tests, on Linux and on Windows.
 Update both its `needs` list and its verdict when changing jobs. The Ubuntu
 26.04 trial and nightly integration are not merge gates.
 

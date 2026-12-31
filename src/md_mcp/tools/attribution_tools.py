@@ -43,7 +43,7 @@ def check_attribution_labels_tool(
         proc = run_in_group(
             [sys.executable, str(_SHIM), str(mod_root)],
             timeout=_TIMEOUT_SECONDS,
-            encoding="utf-8",
+            text=True,
             input=json.dumps(payload, ensure_ascii=True, allow_nan=False),
         )
     except subprocess.TimeoutExpired:

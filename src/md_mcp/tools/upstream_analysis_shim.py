@@ -1190,10 +1190,13 @@ def run(operation: str, mod_root: Path, payload: dict) -> dict:
 
 
 def main() -> int:
-    """Run the operation named on the command line and print one JSON result."""
+    """Run the operation named on the command line on the payload from stdin.
+
+    Prints one JSON result.
+    """
     try:
-        operation, root, encoded = sys.argv[1:4]
-        payload = json.loads(encoded)
+        operation, root = sys.argv[1:3]
+        payload = json.load(sys.stdin)
         with contextlib.redirect_stdout(io.StringIO()):
             result = run(operation, Path(root), payload)
     except Exception as exc:

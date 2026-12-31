@@ -107,7 +107,7 @@ jobs:
             echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
 
-  # The macOS half of ci.yml's portable-cache, which skips it on main.
+  # The same tests as portable-cache-macos in ci.yml, which skips it on main.
   portable-cache-macos:
     runs-on: macos-latest
     timeout-minutes: 10

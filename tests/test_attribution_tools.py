@@ -272,7 +272,7 @@ def test_wrapper_rejects_bad_input_before_spawn(
     "mode", ["spawn", "nonzero", "bad_json", "non_object", "timeout", "success"]
 )
 def test_wrapper_bounds_child_process_failures(tmp_path: Path, monkeypatch, mode: str):
-    def fake_run(cmd, *, timeout, encoding, input):
+    def fake_run(cmd, *, timeout, text, input):
         if mode == "spawn":
             raise OSError(MARKER)
         if mode == "timeout":

@@ -1224,7 +1224,7 @@ _AUDIT_FILES = ["common/national_focus/TST_audit.txt"]
 
 def _break(root: Path, subdir: str, name: str, text: str) -> str:
     (root / subdir / name).write_text(text, encoding="utf-8")
-    return str(Path(subdir) / name)
+    return f"{subdir}/{name}"
 
 
 def test_check_refs_reports_bounded_index_errors_per_kind(audit_mod):

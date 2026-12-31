@@ -132,6 +132,12 @@
 - `find_references` and `check_refs` recognize character recruitment, retirement,
   promotion, `is_character`, leader trait effects and trait lists. Idea searches
   find both sides of `swap_ideas`.
+- `check_refs` no longer reports names that exist. In an MIO file `relative_position_id` is an MIO
+  trait, and so is the name in `complete_mio_trait`. Decision, category and equipment icons are
+  found under the prefix HOI4 gives them. Division templates made by an effect, an advisor's
+  `idea_token` and country tag aliases are known. Names that script completes while the game runs,
+  such as `tribute_idea_[TAG]`, are counted as `dynamic`. On Millennium Dawn, 2,712 of 2,979
+  reports are gone. Issue #511.
 - `find_references` finds `has_completed_focus = X` for a focus, and ideas named inside
   `add_ideas = { A B }` or `remove_ideas = { A B }` lists. It missed both before.
 - `parse_file(top_level_only=True)` lists nodes even above the full AST size

@@ -8,22 +8,29 @@ this mod-wide with fixed rules, but they can't be scoped to a file, and
 
 Reference kinds and where they're harvested:
 
-  focus     — `prerequisite`/`mutually_exclusive` members, `relative_position_id`,
-              `has_completed_focus`, `complete_national_focus`
+  focus     — `prerequisite`/`mutually_exclusive` members, `relative_position_id`
+              outside MIO files, `has_completed_focus`, `complete_national_focus`
   event     — `country_event` / `news_event` (symbol form or `{ id = ... }` block)
   idea      — `add_ideas` / `remove_ideas` (symbol or block), `add_idea` /
-              `remove_idea` / `idea` / `has_idea`
-  sprite    — `icon` / `picture` (tries the raw name, then `GFX_<name>`, then
-              `GFX_idea_<name>` — HOI4 resolves idea `picture` fields as
-              `GFX_idea_<picture>`)
+              `remove_idea` / `idea` / `has_idea`. An advisor's `idea_token` counts
+              as an idea
+  sprite    — `icon` / `picture`: the raw name, then the names HOI4 makes of it in
+              that folder (`_SPRITE_FORMS`), such as `GFX_idea_<picture>` for an idea
+              and `GFX_decision_<icon>` for a decision
   loc       — `<focus_id>` and `<focus_id>_desc` for every focus defined in
               scope, plus `custom_effect_tooltip` keys
   decision  — `activate_decision`, `unlock_decision_tooltip`
-  country_tag — tag fields such as `original_tag` and `change_tag`.
+  country_tag — tag fields such as `original_tag` and `change_tag`. Aliases from
+              `common/country_tag_aliases` count as tags.
               `set_cosmetic_tag` takes a cosmetic-tag *name* (loc key), not a
               country tag, so it is intentionally not audited here.
   character — character fields such as `character` and `has_character`
-  trait — leader-trait fields such as `add_trait` and `has_trait`
+  trait — leader-trait fields such as `add_trait` and `has_trait`, and MIO traits in
+              `complete_mio_trait` and its like or placed by `relative_position_id`
+  division_template — `division_template = X`. The block form creates a template
+
+A name that script builds while the game runs (`var:x`, `tribute_idea_[ROOTTAG]`)
+cannot be looked up. `counts[kind]["dynamic"]` says how many of those a kind has.
 
 Only known direct scripted calls are counted; undefined calls are not detected.
 `not_checked` lists scripted calls, country flags, and variables. If vanilla is
@@ -39,8 +46,9 @@ unconfirmed, since the missing definition may sit in a file the index dropped.
 from __future__ import annotations
 
 import re
+from functools import cache
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional, Sequence, cast
+from typing import Any, Callable, Mapping, NamedTuple, Optional, Sequence, cast
 
 from ..content_registry import (
     AUDIT_NODE_SETS,
@@ -48,11 +56,14 @@ from ..content_registry import (
     REFERENCE_KIND_ALIASES,
     build_registry_views,
 )
+from ..indexes.base import collect_files
 from ..indexes.mio import MioIndex
 from ..paradox.nodes import Node, node_line, symbol_or_str
 from ..util.line_numbers import line_starts
+from ..util.pathing import roots_for
 from ..util.response import enforce_budget, summarize_index_errors
 from .scope import iter_scope_files
+from .text_cache import read_text
 
 _MAX_FILES = 200
 
@@ -70,6 +81,49 @@ _TECHNOLOGY_CONTROL_KEYS = cast(frozenset[str], AUDIT_NODE_SETS["technology_cont
 _DYNAMIC_MODIFIER_NODES = cast(frozenset[str], AUDIT_NODE_SETS["dynamic_modifier"])
 _OOB_NODES = cast(frozenset[str], AUDIT_NODE_SETS["oob"])
 _DIVISION_TEMPLATE_NODES = cast(frozenset[str], AUDIT_NODE_SETS["division_template"])
+_MIO_TRAIT_NODES = cast(frozenset[str], AUDIT_NODE_SETS["mio_trait"])
+
+# The sprites HOI4 looks for when it reads the name `{}`, by folder; the first folder that
+# matches counts. Tactics load a texture of that name, so theirs are no sprites at all.
+_SPRITE_FORMS = {
+    "common/decisions/categories/": ("{}", "GFX_decision_category_{}"),
+    "common/decisions/": ("{}", "GFX_{}", "GFX_decision_{}"),
+    "common/units/equipment/": ("{}", "GFX_{}", "GFX_{}_medium"),
+    "common/combat_tactics.txt": (),
+    "": ("{}", "GFX_{}", "GFX_idea_{}"),
+}
+# `icon = "GFX_some_strip:2"` picks the second frame of the sprite.
+_SPRITE_FRAME_RE = re.compile(r":\d+$")
+# `tag = original_tag` compares with a variable. Tags have three letters.
+_TAG_VARIABLE_RE = re.compile(r"(?:\w+\.)*[a-z]\w{3,}")
+
+_SCRIPT_DIRS = ("common", "events", "history")
+# Names that script makes outside the folders the indexes read: the folders to search, a word
+# in every file that makes one, and the pattern around the name.
+_MADE_BY_SCRIPT = {
+    "division_template": (
+        _SCRIPT_DIRS,
+        "division_template",
+        re.compile(
+            r"\bdivision_template\s*=\s*\{[^{}]*?"
+            r'\bname\s*=\s*(?P<name>"[^"\n]*"|[^\s{}"#=]+)'
+        ),
+    ),
+    # `generate_character` puts its `token_base` in front of the advisor's token.
+    "idea": (
+        _SCRIPT_DIRS,
+        "idea_token",
+        re.compile(
+            r'(?:\btoken_base\s*=\s*"?(?P<base>[\w.-]+)[^{}]*\badvisor\s*=\s*\{[^{}]*?)?'
+            r'\bidea_token\s*=\s*"?(?P<name>[\w.-]+)'
+        ),
+    ),
+    "country_tag": (
+        ("common/country_tag_aliases",),
+        "{",
+        re.compile(r"^\s*(?P<name>[A-Z][A-Z0-9]{2})\s*=\s*\{", re.MULTILINE),
+    ),
+}
 
 
 def check_refs(
@@ -183,6 +237,7 @@ def check_refs(
             focus_defs,
             focus_icons,
             referrer=None,
+            rules=_file_rules(parsed.relpath),
             character_scopes=character_scopes,
             symbol_ref_nodes=symbol_ref_nodes,
             scripted_calls=scripted_calls,
@@ -210,8 +265,17 @@ def check_refs(
                         "file": fd["file"],
                         "line": fd["line"],
                         "referrer": fd["id"],
+                        "lookup": "loc",
                     }
                 )
+
+    mio_index = indexes.get("mio_index")
+    if (
+        mio_index is not None
+        and any(r["lookup"] == "mio_trait" for r in refs)
+        and (errors := mio_index.parse_errors())
+    ):
+        index_errors.setdefault("trait", summarize_index_errors(errors))
 
     # Group per file, as upstream `tools/assets/duplicate_icon.py` does.
     icon_groups: dict[tuple[str, str], dict] = {}
@@ -249,31 +313,54 @@ def check_refs(
             resolvers[kind] = _field_index_resolver(index, resolver_field)
         else:
             resolvers[kind] = _index_resolver(index, localisation=kind == "loc")
-    resolvers["sprite"] = lambda ref: (
-        gfx_index.resolve(ref) is not None
-        or gfx_index.resolve(f"GFX_{ref}") is not None
-        or gfx_index.resolve(f"GFX_idea_{ref}") is not None
-        or ref in vanilla_sprites_set
-        or f"GFX_{ref}" in vanilla_sprites_set
-        or f"GFX_idea_{ref}" in vanilla_sprites_set
-    )
+
+    def _sprite_resolver(forms: tuple[str, ...]) -> Callable[[str], bool]:
+        def known(ref: str) -> bool:
+            names = [form.format(_SPRITE_FRAME_RE.sub("", ref)) for form in forms]
+            return any(
+                gfx_index.resolve(name) is not None or name in vanilla_sprites_set for name in names
+            )
+
+        return known
+
+    for folder, forms in _SPRITE_FORMS.items():
+        resolvers[f"sprite:{folder}"] = _sprite_resolver(forms)
+
+    # Both are read at most once per call, and only for a name that no index has.
+    @cache
+    def _script_names(kind: str) -> set[str]:
+        return _names_made_by_script(kind, roots_for(mod_root, vanilla_path, submod_root))
+
+    @cache
+    def _mio_traits() -> set[str]:
+        return _defined_mio_traits(mio_index) if mio_index is not None else set()
+
+    def _or_made_by_script(kind: str, indexed: Callable[[str], bool]) -> Callable[[str], bool]:
+        return lambda ref: indexed(ref) or ref in _script_names(kind)
+
+    for kind in _MADE_BY_SCRIPT:
+        resolvers[kind] = _or_made_by_script(kind, resolvers[kind])
+    resolvers["mio_trait"] = lambda ref: ref in _mio_traits()
 
     checked: dict[str, set[str]] = {k: set() for k in selected}
+    dynamic: dict[str, set[str]] = {}
     unresolved_by_key: dict[tuple, dict] = {}
     resolved_cache: dict[tuple, bool] = {}
 
     for r in refs:
-        kind, ref = r["kind"], r["ref"]
+        kind, ref, lookup = r["kind"], r["ref"], r["lookup"]
+        if _is_dynamic(kind, ref):
+            dynamic.setdefault(kind, set()).add(ref)
+            continue
         checked[kind].add(ref)
-        key = (kind, ref)
-        ok = resolved_cache.get(key)
+        ok = resolved_cache.get((lookup, ref))
         if ok is None:
-            ok = resolvers[kind](ref)
-            resolved_cache[key] = ok
+            ok = resolvers[lookup](ref)
+            resolved_cache[(lookup, ref)] = ok
         if ok:
             continue
         entry = unresolved_by_key.setdefault(
-            key, {"kind": kind, "ref": ref, "count": 0, "sites": []}
+            (kind, ref), {"kind": kind, "ref": ref, "count": 0, "sites": []}
         )
         entry["count"] += 1
         if len(entry["sites"]) < 3:
@@ -308,6 +395,8 @@ def check_refs(
         "returned": len(sliced),
         "truncated": (0 if counts_only else offset) + len(sliced) < total,
     }
+    for kind, names in dynamic.items():
+        result["counts"][kind]["dynamic"] = len(names)
     if parse_errors:
         result["parse_errors"] = parse_errors
     if index_errors:
@@ -340,6 +429,50 @@ def check_refs(
     return output
 
 
+class _FileRules(NamedTuple):
+    """What the folder of a file says about the names in it."""
+
+    sprite_lookup: Optional[str]
+    mio: bool
+
+
+def _file_rules(relpath: str) -> _FileRules:
+    # Callers may name the file by its absolute path.
+    path = "/" + relpath.replace("\\", "/")
+    folder = next(folder for folder in _SPRITE_FORMS if f"/{folder}" in path)
+    return _FileRules(
+        sprite_lookup=f"sprite:{folder}" if _SPRITE_FORMS[folder] else None,
+        mio=f"/{MioIndex.subdir}/" in path,
+    )
+
+
+def _names_made_by_script(kind: str, roots: list[Path]) -> set[str]:
+    """Every name of `kind` that the script files under `roots` make themselves."""
+    folders, word, pattern = _MADE_BY_SCRIPT[kind]
+    names: set[str] = set()
+    for path in collect_files(roots, folders, "*.txt"):
+        text = read_text(path)
+        if text is None or word not in text:
+            continue
+        for match in pattern.finditer(text):
+            start = match.start("name")
+            if "#" not in text[text.rfind("\n", 0, start) + 1 : start]:
+                base = match.groupdict().get("base")
+                name = match["name"].strip('"')
+                names.add(f"{base}_{name}" if base else name)
+    return names
+
+
+def _defined_mio_traits(mio_index: Any) -> set[str]:
+    return {
+        token
+        for relpath in mio_index.list_files()
+        for record in mio_index.records_for_file(relpath)
+        for change, token in record["trait_changes"]
+        if change != "remove_trait"
+    }
+
+
 _SCIENTIST_BLOCKS = frozenset({"scientist", "generate_scientist_character"})
 _EFFECT_WRAPPERS = frozenset(
     {"if", "else_if", "else", "hidden_effect", "effect_tooltip", "while", "random", "random_list"}
@@ -356,6 +489,7 @@ def _walk(
     focus_icons: list[dict],
     referrer: Optional[str],
     *,
+    rules: _FileRules,
     character_scopes: set[str],
     in_character_scope: bool = False,
     symbol_ref_nodes: list[tuple[str, frozenset[str]]],
@@ -382,6 +516,14 @@ def _walk(
                         }
                     )
 
+        if mio_traits := _mio_trait_targets(child, node, rules.mio):
+            if "trait" in kinds:
+                refs.extend(
+                    _ref("trait", ref, name or "trait", relpath, site, starts, ctx, "mio_trait")
+                    for ref, site in mio_traits
+                )
+            continue
+
         if "focus" in kinds and name in ("prerequisite", "mutually_exclusive"):
             for m in child.children():
                 if m.name == "focus":
@@ -390,7 +532,7 @@ def _walk(
                         refs.append(_ref("focus", ref, name, relpath, m, starts, ctx))
 
         if "mio" in kinds:
-            for target in _mio_targets(child, relpath):
+            for target in _mio_targets(child, rules.mio):
                 refs.append(_ref("mio", target, name or "mio", relpath, child, starts, ctx))
 
         if "event" in kinds and name in _EVENT_NODES:
@@ -410,16 +552,17 @@ def _walk(
                     if m.value is None and m.name:
                         refs.append(_ref("idea", m.name, name, relpath, m, starts, ctx))
 
-        if "sprite" in kinds and name in _SPRITE_NODES:
+        lookup = rules.sprite_lookup
+        if "sprite" in kinds and lookup and name in _SPRITE_NODES:
             ref = _symbol_or_str(child)
             if ref is None and isinstance(child.value, list):
                 for m in child.children():
                     if m.name == "value":
                         v = _symbol_or_str(m)
                         if v and not _is_texture_path(v):
-                            refs.append(_ref("sprite", v, name, relpath, m, starts, ctx))
+                            refs.append(_ref("sprite", v, name, relpath, m, starts, ctx, lookup))
             elif ref and not _is_texture_path(ref):
-                refs.append(_ref("sprite", ref, name, relpath, child, starts, ctx))
+                refs.append(_ref("sprite", ref, name, relpath, child, starts, ctx, lookup))
 
         for kind, names in symbol_ref_nodes:
             if name in names:
@@ -463,8 +606,6 @@ def _walk(
                         )
                     elif kind == "oob":
                         ref = _symbol_or_str(_child_get(child, "oob"))
-                    elif kind == "division_template":
-                        ref = _symbol_or_str(_child_get(child, "name"))
                 # In character scope the scalar is an ideology or yes, not a character ID.
                 if name == "promote_character" and (in_character_scope or ref == "yes"):
                     continue
@@ -486,6 +627,7 @@ def _walk(
                 focus_defs,
                 focus_icons,
                 ctx,
+                rules=rules,
                 character_scopes=character_scopes,
                 in_character_scope=name in character_scopes
                 or (
@@ -504,6 +646,7 @@ def _ref(
     node: Node,
     starts: list[int],
     referrer: Optional[str],
+    lookup: Optional[str] = None,
 ) -> dict:
     return {
         "kind": kind,
@@ -512,10 +655,27 @@ def _ref(
         "file": relpath,
         "line": node_line(node, starts),
         "referrer": referrer,
+        # The resolver to ask, where a kind has more than one.
+        "lookup": lookup or kind,
     }
 
 
-def _mio_targets(node: Node, relpath: str) -> list[str]:
+def _mio_trait_targets(node: Node, parent: Node, in_mio_file: bool) -> list[tuple[str, Node]]:
+    """The MIO traits that `node` names, each with the node to report."""
+    name = node.name
+    if in_mio_file and name == "traits":
+        return [(item.name, item) for item in node.children() if item.name and item.value is None]
+    if (
+        name in _MIO_TRAIT_NODES
+        or (name == "trait" and parent.name in _MIO_TRAIT_NODES)
+        or (in_mio_file and name in {"relative_position_id", "remove_trait"})
+    ):
+        value = _symbol_or_str(node)
+        return [(value, node)] if value else []
+    return []
+
+
+def _mio_targets(node: Node, in_mio_file: bool) -> list[str]:
     targets = []
     if node.name and node.name.startswith("mio:"):
         targets.append(node.name[4:])
@@ -524,7 +684,7 @@ def _mio_targets(node: Node, relpath: str) -> list[str]:
         targets.append(value[4:])
     elif value and (
         node.name in {"has_military_industrial_organization", "is_military_industrial_organization"}
-        or (node.name == "include" and relpath.replace("\\", "/").startswith(MioIndex.subdir + "/"))
+        or (node.name == "include" and in_mio_file)
     ):
         targets.append(value)
     return [ref for ref in targets if re.fullmatch(r"[\w-]+", ref) and not _is_scope_reference(ref)]
@@ -533,6 +693,15 @@ def _mio_targets(node: Node, relpath: str) -> list[str]:
 def _is_texture_path(value: str) -> bool:
     """`picture = foo.dds` in leader-creation effects is a texture file path, not a sprite id."""
     return value.lower().endswith((".dds", ".tga", ".png"))
+
+
+def _is_dynamic(kind: str, ref: str) -> bool:
+    """True for a name that only the running game can complete, such as `tribute_idea_[TAG]`."""
+    return (
+        "[" in ref
+        or ref.startswith(_DOTTED_SCOPE_PREFIXES)
+        or (kind == "country_tag" and _TAG_VARIABLE_RE.fullmatch(ref) is not None)
+    )
 
 
 def _is_scope_reference(value: str) -> bool:

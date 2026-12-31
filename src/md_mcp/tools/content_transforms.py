@@ -5,11 +5,13 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, Optional, cast
 
+from ..analysis.focus_scenario import check_country
 from ..util.pathing import PathAccessError, roots_for, validate_user_path
 from ..util.process import package_env, run_in_group
 from ..util.response import bounded_text, coerce_int, enforce_budget
@@ -66,18 +68,7 @@ def transform_tool(
     summary: dict = {}
     try:
         if transform == "apply_ai_path_weights":
-            module = _load(mod_root, "apply_ai_path_weights")
-            parsed = module.parse_mapping(mapping)
-            lines, notes = module.apply(content.splitlines(keepends=True), parsed, tag)
-            output = "".join(lines)
-            note_sample = notes[:20]
-            summary = {
-                "target_focuses": len(parsed.assignments),
-                "notes_count": len(notes),
-                "notes_sample": [note[:240] for note in note_sample],
-                "notes_truncated": len(notes) > len(note_sample)
-                or any(len(note) > 240 for note in note_sample),
-            }
+            output, summary = _ai_path_transform(mod_root, content, mapping, tag, path)
         elif transform == "logging_tool":
             output, count = _logging_transform(mod_root, content, action, content_type)
             summary = {"action": action, "content_type": content_type, "logs_changed": count}
@@ -96,6 +87,46 @@ def transform_tool(
         output,
         offset=start,
     )
+
+
+def _ai_path_transform(
+    mod_root: Path, content: str, mapping: str, tag: str, path: Optional[str]
+) -> tuple[str, dict]:
+    """Run upstream's rewrite with the checks its command line makes. Raises on a refusal."""
+    tag = check_country(tag, "tag")
+    for number, raw in enumerate(mapping.splitlines(), start=1):
+        words = raw.split("#", 1)[0].split()
+        if len(words) == 1:
+            raise ValueError(f"mapping line {number}: '{words[0]}' needs a value")
+    module = _load(mod_root, "apply_ai_path_weights")
+    if path is not None and any(
+        marker in Path(path).name for marker in getattr(module, "SHARED_MARKERS", ())
+    ):
+        raise ValueError(f"{path} is a shared focus file. AI paths belong to one country's focuses")
+    parsed = module.parse_mapping(mapping)
+    if not parsed.assignments:
+        raise ValueError("mapping names no focus")
+    lines, notes = module.apply(content.splitlines(keepends=True), parsed, tag)
+    # Upstream replaces only modifiers that name this tag, so a wrong tag keeps the old ones.
+    active_mapping = re.sub(r"#.*", "", mapping)
+    if not re.search(rf"\b{tag}_", "\n".join((active_mapping, *notes)), re.IGNORECASE):
+        raise ValueError(f"tag {tag} fits no focus, group or path modifier of this mapping")
+    if module.apply(lines, parsed, tag)[0] != lines:
+        raise ValueError(
+            "a second run would change the result again. Name group triggers "
+            f"{tag}_ai_..._path or {tag}_..._FOCUS_PATH, or upstream does not know them"
+        )
+    output = "".join(lines)
+    if "\r\n" in content:  # upstream ends the lines it writes with LF
+        output = re.sub(r"(?<!\r)\n", "\r\n", output)
+    note_sample = notes[:20]
+    return output, {
+        "target_focuses": len(parsed.assignments),
+        "notes_count": len(notes),
+        "notes_sample": [note[:240] for note in note_sample],
+        "notes_truncated": len(notes) > len(note_sample)
+        or any(len(note) > 240 for note in note_sample),
+    }
 
 
 def _logging_transform(mod_root: Path, content: str, action: str, content_type: str):

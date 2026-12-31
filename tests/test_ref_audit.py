@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -20,6 +21,7 @@ from md_mcp.indexes import (
     GfxIndex,
     IdeaIndex,
     LocalisationIndex,
+    MioIndex,
     ScriptedEffectIndex,
     ScriptedTriggerIndex,
     TechnologyIndex,
@@ -1290,3 +1292,315 @@ def test_check_refs_reports_an_incomplete_scripted_index(fake_mod_root, cache_di
     assert result["index_errors"]["scripted_effect"]["total"] == 1
     assert result["counts"]["scripted_effect"]["incomplete"] is True
     assert "incomplete" not in result["counts"]["scripted_trigger"]
+
+
+# ----- names that mean something else in their folder, or that script makes itself ----
+
+
+def _write(root: Path, relpath: str, text: str) -> str:
+    path = root / relpath
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return relpath
+
+
+def _audit_all(root: Path, cache: Path, file: str, kinds: list[str]) -> dict:
+    result = check_refs(
+        root,
+        files=[file],
+        kinds=kinds,
+        indexes=_indexes(root, cache)
+        | {
+            "country_tag_index": CountryTagIndex(root, cache, include_vanilla=False),
+            "trait_index": TraitIndex(root, cache, include_vanilla=False),
+            "unit_history_index": UnitHistoryIndex(root, cache, None),
+            "mio_index": MioIndex(root, cache, include_vanilla=False),
+        },
+    )
+    assert result["ok"] is True
+    return result
+
+
+def _missing(result: dict) -> set[tuple[str, str]]:
+    return {(entry["kind"], entry["ref"]) for entry in result["unresolved"]}
+
+
+_MIO_DIR = "common/military_industrial_organization/organizations"
+_MIO_FILE = """TST_organization = {
+    add_trait = { token = TST_mio_first name = a position = { x = 0 y = 0 } }
+    add_trait = { token = TST_mio_second name = b relative_position_id = TST_mio_first }
+    override_trait = { token = TST_mio_third relative_position_id = TST_mio_secnd }
+    remove_trait = TST_mio_inherited
+}
+"""
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_mio_traits_are_placed_by_other_mio_traits(fake_mod_root, cache_dir, absolute):
+    file = _write(fake_mod_root, f"{_MIO_DIR}/TST.txt", _MIO_FILE)
+    if absolute:
+        file = str(fake_mod_root / file)
+
+    result = _audit_all(fake_mod_root, cache_dir, file, ["focus", "trait"])
+
+    assert result["counts"]["focus"] == {"checked": 0, "unresolved": 0}
+    assert _missing(result) == {("trait", "TST_mio_secnd"), ("trait", "TST_mio_inherited")}
+    assert {entry["sites"][0]["line"] for entry in result["unresolved"]} == {4, 5}
+
+
+@pytest.mark.integration
+def test_real_mio_positions_match_the_tokens_in_the_text(real_mod_root, tmp_path):
+    """Every name in the longest organization file is either a token in some file or reported."""
+    texts = {
+        path: re.sub(r"#.*", "", path.read_text(encoding="utf-8-sig"))
+        for path in (real_mod_root / _MIO_DIR).glob("*.txt")
+    }
+    tokens = {
+        token for text in texts.values() for token in re.findall(r"\btoken\s*=\s*(\S+)", text)
+    }
+    longest = max(texts, key=lambda path: len(texts[path]))
+    placed = set(re.findall(r"\brelative_position_id\s*=\s*([\w-]+)", texts[longest]))
+    assert placed
+
+    result = check_refs(
+        real_mod_root,
+        files=[str(longest)],
+        kinds=["focus", "trait"],
+        limit=-1,
+        indexes={
+            "gfx_index": None,
+            "mio_index": MioIndex(real_mod_root, tmp_path, include_vanilla=False),
+        },
+    )
+
+    assert result["counts"]["focus"]["checked"] == 0
+    reported = {
+        entry["ref"]
+        for entry in result["unresolved"]
+        if any(site["via"] == "relative_position_id" for site in entry["sites"])
+    }
+    assert reported == placed - tokens
+
+
+def test_effects_and_triggers_name_mio_traits(fake_mod_root, cache_dir):
+    _write(fake_mod_root, f"{_MIO_DIR}/TST.txt", _MIO_FILE)
+    file = _write(
+        fake_mod_root,
+        "events/mio.txt",
+        """country_event = {
+    id = Testns.7
+    immediate = {
+        mio:TST_organization = {
+            complete_mio_trait = { trait = TST_mio_first show_modifiers = yes }
+            complete_mio_trait = TST_mio_second
+            unlock_mio_trait_tooltip = { trait = TST_mio_typo }
+            complete_mio_trait = TST_mio_inherited
+        }
+        limit = { has_mio_trait = TST_mio_third is_mio_trait_completed = TST_mio_thrid }
+        add_trait = { character = TST_leader trait = TST_mio_first }
+    }
+}
+""",
+    )
+
+    result = _audit_all(fake_mod_root, cache_dir, file, ["trait"])
+
+    # A leader has no MIO traits, so the last line is a mistake.
+    assert {(entry["ref"], entry["count"]) for entry in result["unresolved"]} == {
+        ("TST_mio_typo", 1),
+        ("TST_mio_inherited", 1),
+        ("TST_mio_thrid", 1),
+        ("TST_mio_first", 1),
+    }
+
+
+def test_mio_traits_are_incomplete_when_an_organization_file_is_broken(fake_mod_root, cache_dir):
+    _write(fake_mod_root, f"{_MIO_DIR}/broken.txt", "TST_broken = {{{")
+    file = _write(fake_mod_root, "events/mio.txt", "complete_mio_trait = TST_mio_first\n")
+    other = _write(fake_mod_root, "events/plain.txt", "has_trait = TST_nobody\n")
+
+    result = _audit_all(fake_mod_root, cache_dir, file, ["trait"])
+
+    assert result["counts"]["trait"] == {"checked": 1, "unresolved": 1, "incomplete": True}
+    assert result["index_errors"]["trait"]["total"] == 1
+    assert "index_errors" not in _audit_all(fake_mod_root, cache_dir, other, ["trait"])
+
+
+_SPRITES = """spriteTypes = {
+    spriteType = { name = "GFX_decision_TST_talks" texturefile = "gfx/a.dds" }
+    spriteType = { name = "GFX_decision_category_TST_economy" texturefile = "gfx/b.dds" }
+    spriteType = { name = "GFX_TST_rifle_medium" texturefile = "gfx/c.dds" }
+    spriteType = { name = "GFX_TST_strip" texturefile = "gfx/d.dds" noOfFrames = 3 }
+}
+"""
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+@pytest.mark.parametrize(
+    ("file", "known"),
+    [
+        ("common/decisions/TST.txt", {"TST_talks", "GFX_TST_strip:2"}),
+        ("common/decisions/categories/TST.txt", {"TST_economy", "GFX_TST_strip:2"}),
+        ("common/units/equipment/TST.txt", {"TST_rifle", "GFX_TST_strip:2"}),
+        ("common/ideas/TST.txt", {"GFX_TST_strip:2"}),
+        # A tactic names a texture, not a sprite.
+        ("common/combat_tactics.txt", None),
+    ],
+)
+def test_icons_take_the_prefix_of_their_folder(fake_mod_root, cache_dir, file, known, absolute):
+    names = {"TST_talks", "TST_economy", "TST_rifle", "GFX_TST_strip:2", "TST_typo"}
+    _write(fake_mod_root, "interface/TST.gfx", _SPRITES)
+    _write(fake_mod_root, file, "".join(f"a = {{ icon = {name} }}\n" for name in sorted(names)))
+
+    scope = str(fake_mod_root / file) if absolute else file
+    result = _audit_all(fake_mod_root, cache_dir, scope, ["sprite"])
+
+    expected = set() if known is None else names - known
+    assert _missing(result) == {("sprite", name) for name in expected}
+    assert result["counts"]["sprite"]["checked"] == (0 if known is None else len(names))
+
+
+def test_division_templates_made_by_an_effect_are_known(fake_mod_root, cache_dir):
+    _write(
+        fake_mod_root,
+        "common/scripted_effects/templates.txt",
+        """TST_make = {
+    division_template = {
+        division_names_group = TST_GUARD
+        name = "Guârd Brigade"
+        regiments = { infantry = { x = 0 y = 0 } }
+    }
+    # division_template = { name = "Old Brigade" regiments = { } }
+}
+""",
+    )
+    file = _write(
+        fake_mod_root,
+        "events/templates.txt",
+        """country_event = {
+    id = Testns.8
+    option = {
+        division_template = { name = Militia regiments = { infantry = { x = 0 y = 0 } } }
+        set_division_template_lock = { division_template = "Guârd Brigade" is_locked = yes }
+        delete_unit = { division_template = "Militia" }
+        delete_unit = { division_template = "Old Brigade" }
+        delete_unit = { division_template = "Guard Brigade" }
+    }
+}
+""",
+    )
+
+    result = _audit_all(fake_mod_root, cache_dir, file, ["division_template"])
+
+    assert result["counts"]["division_template"] == {"checked": 4, "unresolved": 2}
+    assert _missing(result) == {
+        ("division_template", "Old Brigade"),
+        ("division_template", "Guard Brigade"),
+    }
+
+
+def test_advisor_tokens_are_ideas(fake_mod_root, cache_dir):
+    file = _write(
+        fake_mod_root,
+        "common/characters/advisors.txt",
+        """characters = {
+    TST_minister = {
+        advisor = {
+            slot = political_advisor
+            idea_token = TST_minister_token
+            available = { NOT = { has_idea = TST_rival_token has_idea = TST_rivall_token } }
+        }
+    }
+    TST_rival = { advisor = { idea_token = "TST_rival_token" } }
+}
+""",
+    )
+    _write(
+        fake_mod_root,
+        "history/general/spies.txt",
+        """generate_character = {
+    token_base = TST_spy
+    advisor = { idea_token = head slot = political_advisor }
+}
+""",
+    )
+    other = _write(
+        fake_mod_root,
+        "events/advisors.txt",
+        "has_idea = TST_minister_token\nhas_idea = TST_spy_head\nhas_idea = head\n",
+    )
+
+    in_file = _audit_all(fake_mod_root, cache_dir, file, ["idea"])
+    assert _missing(in_file) == {("idea", "TST_rivall_token")}
+    assert _missing(_audit_all(fake_mod_root, cache_dir, other, ["idea"])) == {("idea", "head")}
+
+
+def test_country_tag_aliases_are_tags(fake_mod_root, cache_dir):
+    _write(
+        fake_mod_root,
+        "common/country_tag_aliases/TST.txt",
+        """# TSZ = { original_tag = TST }
+TSX = {
+    original_tag = TST
+    NAM = { always = yes }
+}
+""",
+    )
+    file = _write(
+        fake_mod_root, "events/tags.txt", "original_tag = TSX\ntag = TSY\ntag = TSZ\ntag = NAM\n"
+    )
+
+    result = _audit_all(fake_mod_root, cache_dir, file, ["country_tag"])
+
+    assert _missing(result) == {("country_tag", "TSY"), ("country_tag", "TSZ")}
+
+
+def test_names_built_while_the_game_runs_are_counted_apart(fake_mod_root, cache_dir):
+    file = _write(
+        fake_mod_root,
+        "events/dynamic.txt",
+        """country_event = Testns.1[TYPE]
+add_ideas = TST_tribute_[ROOT.GetTag]
+add_ideas = TST_tribute_
+remove_idea = var:TST_idea
+tag = original_tag
+tag = THIS.partner_tag
+tag = tst
+tag = var:TST_partner
+""",
+    )
+
+    result = _audit_all(fake_mod_root, cache_dir, file, ["event", "idea", "country_tag"])
+
+    assert _missing(result) == {("idea", "TST_tribute_"), ("country_tag", "tst")}
+    assert result["counts"] == {
+        "event": {"checked": 0, "unresolved": 0, "dynamic": 1},
+        "idea": {"checked": 1, "unresolved": 1, "dynamic": 2},
+        "country_tag": {"checked": 1, "unresolved": 1, "dynamic": 2},
+    }
+
+
+def test_script_is_searched_once_and_only_for_a_name_no_index_has(
+    fake_mod_root, cache_dir, monkeypatch
+):
+    searched = []
+
+    def search(kind, roots):
+        searched.append(kind)
+        return {"TST_made"}
+
+    monkeypatch.setattr("md_mcp.analysis.ref_audit._names_made_by_script", search)
+    known = _write(fake_mod_root, "events/known.txt", "has_idea = TST_simple_idea\n")
+    unknown = _write(
+        fake_mod_root,
+        "events/unknown.txt",
+        "has_idea = TST_made\nhas_idea = TST_nothing\nhas_idea = TST_nothing_else\n",
+    )
+
+    assert _missing(_audit_all(fake_mod_root, cache_dir, known, ["idea"])) == set()
+    assert searched == []
+    assert _missing(_audit_all(fake_mod_root, cache_dir, unknown, ["idea"])) == {
+        ("idea", "TST_nothing"),
+        ("idea", "TST_nothing_else"),
+    }
+    assert searched == ["idea"]

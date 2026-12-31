@@ -137,6 +137,13 @@
 - `parse_file(top_level_only=True)` lists nodes even above the full AST size
   limit without retaining nested syntax trees. `list_country_content` rejects
   unknown `include` categories.
+- `find_references` finds every use of a name. It read a fixed list of folders for each kind and
+  now reads all script, so event pictures, events fired by a scripted GUI and focuses in AI plans
+  count. It also knows more script forms: missions (`has_active_mission`, `activate_mission`),
+  `has_decision`, `relative_position_id`, `ai_national_focuses`, `random_events`,
+  `check_variable = { X > 5 }`, temporary variables, arrays, `[?X]` in texts and bare country tags.
+  Searches with thousands of hits are up to four times faster, and a rare name takes a quarter of
+  a second. Issues #512 and #513.
 - The localisation index files a key under the language in the file name, as
   HOI4 does, when the `l_<language>:` header names another language. Lookups in
   the filename language now find it. Rebuilds the localisation cache once. Issue #439.

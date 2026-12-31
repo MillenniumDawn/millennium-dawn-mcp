@@ -73,10 +73,11 @@ AUTO_ROUTING_EXCLUDED = frozenset({"common_mistakes"}) | IMPLICIT_RUN_ALL_EXCLUD
 # files. Localisation's *.yml domain is extension-keyed too. These are handled
 # as special cases below so non-script files don't select them.
 #
-# Deliberately absent: common_mistakes (lint_tool runs its dedicated checker),
-# variables, set_variables, cosmetic_tags (global cross-reference scans,
-# meaningless per-file) and the SLOW_VALIDATORS.
-# All stay reachable by explicit name; other fast validators also run under "*".
+# Only a fallback for checkouts without the mod's own router (change_groups.py),
+# which also selects variables, set_variables and cosmetic_tags. Absent here:
+# those three, common_mistakes (lint_tool runs its dedicated checker) and the
+# SLOW_VALIDATORS. All stay reachable by explicit name; other fast validators
+# also run under "*".
 VALIDATOR_AUTO_MAP: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "common/",

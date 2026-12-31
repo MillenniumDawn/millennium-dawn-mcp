@@ -70,6 +70,28 @@ def test_real_mod_scope_matches_full_run(real_mod_root, validator, preferred):
             "loc-unwritten-variable",
             "missing_variable",
         ),
+        ("events", "events/repeated.txt", "namespace-mismatch", "Absentns.1"),
+        ("events", "events/repeated.txt", "duplicate-event-id", "Testns.2"),
+        (
+            "cosmetic_tags",
+            "common/decisions/TST_decisions.txt",
+            "missing-cosmetic-tag",
+            "TST_tag_absent",
+        ),
+        (
+            "cosmetic_tags",
+            "common/decisions/TST_decisions.txt",
+            "unused-cosmetic-tag",
+            "TST_tag_unread",
+        ),
+        ("variables", "common/decisions/TST_decisions.txt", "clamp-range-conflict", "TST_clamped"),
+        ("variables", "common/decisions/TST_decisions.txt", "variables", "TST_flag_unread"),
+        (
+            "building_guards",
+            "history/countries/TST - Test.txt",
+            "reactor-owner-without-nuclear-status",
+            "TST_nuclear",
+        ),
     ],
 )
 def test_scope_keeps_cross_file_findings(
@@ -81,6 +103,10 @@ def test_scope_keeps_cross_file_findings(
     inputs = {
         "events/test.txt": (FIXTURES / "events_minimal.txt").read_text(encoding="utf-8")
         + "\ncountry_event = {\n id = Testns.2\n is_triggered_only = yes\n}\n",
+        "events/repeated.txt": (
+            "country_event = {\n id = Testns.2\n is_triggered_only = yes\n}\n"
+            "country_event = {\n id = Absentns.1\n is_triggered_only = yes\n}\n"
+        ),
         "common/national_focus/test.txt": (
             "focus_tree = {\n id = other_tree\n focus = {\n  id = TST_branch\n"
             "  prerequisite = { focus = TST_root }\n"
@@ -92,11 +118,31 @@ def test_scope_keeps_cross_file_findings(
         "localisation/english/test_l_english.yml": (
             '\ufeffl_english:\n TST_title:0 "[?known_variable] [?missing_variable]"\n'
             ' TST_used_tt:0 "Used from a script outside the scope."\n'
+            ' TST_timer:0 "[?TST_flag_with_timer:days_left] days left"\n'
+        ),
+        "common/decisions/TST_decisions.txt": (
+            "TST_category = {\n TST_decision = {\n"
+            "  visible = {\n   has_cosmetic_tag = TST_tag_set_elsewhere\n"
+            "   has_cosmetic_tag = TST_tag_absent\n  }\n"
+            "  available = { check_variable = { TST_clamped > 50 } }\n"
+            "  complete_effect = {\n   set_cosmetic_tag = TST_tag_read_elsewhere\n"
+            "   set_cosmetic_tag = TST_tag_unread\n   set_country_flag = TST_flag_with_timer\n"
+            "   set_country_flag = TST_flag_unread\n  }\n }\n}\n"
         ),
         "common/scripted_effects/other.txt": (
             "effect = {\n set_variable = { known_variable = 1 }\n"
-            " custom_effect_tooltip = TST_used_tt\n country_event = Testns.2\n}\n"
+            " custom_effect_tooltip = TST_used_tt\n country_event = Testns.2\n"
+            " if = {\n  limit = { has_cosmetic_tag = TST_tag_read_elsewhere }\n"
+            "  set_cosmetic_tag = TST_tag_set_elsewhere\n }\n"
+            " set_variable = { TST_clamped = 1 }\n"
+            " clamp_variable = { var = TST_clamped min = 0 max = 10 }\n}\n"
         ),
+        "common/ideas/other.txt": "ideas = {\n nuclear_status = {\n  TST_nuclear = {\n  }\n }\n}\n",
+        "history/states/1-Test.txt": (
+            "state = {\n id = 1\n history = {\n  owner = TST\n"
+            "  buildings = { nuclear_reactor = 1 }\n }\n}\n"
+        ),
+        "history/countries/TST - Test.txt": "capital = 1\n",
     }
     for name, source in inputs.items():
         path = tmp_path / name

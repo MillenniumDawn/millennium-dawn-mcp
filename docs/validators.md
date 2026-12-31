@@ -319,13 +319,27 @@ supports file scoping, while keeping definition passes unscoped; issues are
 also post-filtered to that file set. Explicit file selection is not staged mode.
 Staged mode skips the unreferenced event and localisation cross-reference checks.
 
-Run `pytest tests/test_validator_parity.py --md-mod-root ../Millennium-Dawn`
-to compare isolated file-scoped runs with full runs for events, focus trees and
-localisation. Each run starts a fresh process with disk caching disabled. The
-comparison uses file attribution, preserves duplicate findings and checks that
-scoping does not increase the unattributed count. Temporary mod fixtures check
-that an out-of-scope definition or caller counts and a missing one still produces
-a finding.
+A definition pass is unscoped when it asks the collector for that
+(`ignore_staged`), or when the runner names it. `_FULL_REPO_PASSES` in
+[`runner.py`](../src/md_mcp/validators/runner.py) lists the passes that must
+read the whole repo even though they ask for no more than the changed files,
+such as the duplicate event ID check. `_SCOPE_AWARE_PASSES` lists the passes
+that read the whole repo themselves once they know that the run is limited.
+Add an upstream pass there when it collects definitions with a plain
+`_collect_files` call: a limited run would otherwise report every name that
+another file defines.
+
+Two integration tests compare limited runs with full runs:
+
+- `tests/test_validators.py::test_run_all_fast_validators` runs every fast
+  validator on the whole mod and on twelve files, and fails when the limited run
+  finds something that the full run does not. It covers new validators by itself.
+- `tests/test_validator_parity.py` compares events, focus trees and localisation
+  finding by finding. Each run starts a fresh process with disk caching disabled.
+  The comparison uses file attribution, preserves duplicate findings and checks
+  that scoping does not increase the unattributed count. Temporary mod fixtures
+  check that an out-of-scope definition or caller counts and a missing one still
+  produces a finding.
 
 The `validate` tool checks each path before running anything. A path in neither
 root returns `{ok: false, error: "scope file not found: …", missing: [...]}`;

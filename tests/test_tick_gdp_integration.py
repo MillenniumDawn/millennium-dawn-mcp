@@ -92,12 +92,15 @@ def test_tick_audit_matches_upstream_cli_report_within_timeout(real_mod_root, tm
 @pytest.mark.integration
 def test_tick_audit_list_rows_and_tree_match_upstream_report(real_mod_root, tmp_path):
     report_path = tmp_path / "tick_report.json"
+    tree_path = tmp_path / "tick_tree.json"
     completed = subprocess.run(
         [
             sys.executable,
             str(real_mod_root / "tools" / "analysis" / "tick_audit.py"),
             "--json",
             str(report_path),
+            "--tree",
+            str(tree_path),
         ],
         check=True,
         capture_output=True,
@@ -153,12 +156,17 @@ def test_tick_audit_list_rows_and_tree_match_upstream_report(real_mod_root, tmp_
     for row in decisions["rows"]:
         assert row in expected_rows
 
-    tree = upstream_analysis.tick_audit_tool(real_mod_root, tree=True, node_limit=50)
-    assert tree["ok"] is True
-    assert tree["tree"]["kind"] == "root"
-    assert tree["node_limit"] == 50
-    assert tree["node_count"] > 0
-    assert isinstance(tree["tree_truncated"], bool)
+    for node_limit in (1, 50):
+        answer = upstream_analysis.tick_audit_tool(real_mod_root, tree=True, node_limit=node_limit)
+        assert answer["ok"] is True
+        assert answer["tree"]["kind"] == "root"
+        assert answer["node_limit"] == answer["node_count"] == node_limit
+        assert answer["tree_truncated"] is True
+        pairs = [(answer["tree"], json.loads(tree_path.read_text(encoding="utf-8")))]
+        while pairs:
+            shown, whole = pairs.pop()
+            assert (shown["name"], shown["total"]) == (whole["name"], whole["total"])
+            pairs.extend(zip(shown["children"], whole["children"], strict=False))
 
     rejected = upstream_analysis.tick_audit_tool(real_mod_root, list="hooks", cadence="hourly")
     assert rejected["ok"] is False and "cadence" in rejected["error"]

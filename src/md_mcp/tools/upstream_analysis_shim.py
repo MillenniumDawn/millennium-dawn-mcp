@@ -147,7 +147,7 @@ def _tick_tree_stats(tree: dict) -> tuple[int, bool]:
 
 
 def _prune_tick_tree(node: dict, limit: int) -> tuple[dict, int, bool]:
-    """Keep the first `limit` nodes. Upstream's node budget resets per hook."""
+    """Keep the first `limit` nodes. Their totals still cover the nodes left out."""
     kept = 0
     dropped = False
 
@@ -194,12 +194,11 @@ def _attach_tick_tree(
     cache = payload.get("flamegraph_cache")
     if not payload.get("tree") and not cache:
         return result
-    # The HTML uses the CLI's full per-hook budget, not the MCP response limit.
+    # Always the whole tree. A smaller one would leave costs out of every `total` above the cut.
     built = module.build_call_tree(
         module.index_scripted_effects(),
         module.index_events(),
         module.index_effect_locations(),
-        **({} if cache else {"max_nodes": node_limit}),
     )
     if cache:
         renders = Path(cache).resolve() / "renders"

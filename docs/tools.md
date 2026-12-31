@@ -814,24 +814,32 @@ root also has is read from that root only. If a selected scan file cannot be rea
 a scan directory cannot be traversed, the tool returns `{ok: false, error, kind, file}`
 instead of incomplete counts.
 
-**`idea` and `scripted_loc`** use the mod checkout's finders in `tools/analysis/`:
-`find_idea_references.py` and `find_scripted_loc_references.py`. Each supplies its
-own name extractor and search directories. If a finder is missing or lacks the
-expected API, that kind falls back to a local port.
+A name that nothing uses but that is still not safe to delete goes in `allowlisted`
+instead of `unreferenced`, with `allowlisted_total`. Both keys appear only when there is at
+least one such name:
 
-- The current idea finder searches every `.txt` under `common`, `events` and
-  `history`, including scripted triggers, scripted GUIs and characters. It takes
-  names from `name = {` lines at brace depth 2, excluding tags like `ABC` and
-  keywords like `modifier` and `limit`. A whole name counts in an idea command
-  such as `has_idea = X` or inside a block such as `add_ideas = { ... }`.
-  `remove_ideas = tribute_idea_[THISTAG]` matches every name starting with
-  `tribute_idea_`. The finder removes names before testing for idea keywords,
-  so `foo_idea = {` alone does not count as a reference to itself.
-- Scripted loc names are the `name = X` lines. A whole-word `X` counts anywhere in
-  `.txt/.gui/.gfx/.yml` under `interface`, `events`, `common/{decisions,national_focus,scripted_effects,on_actions,focuses,scripted_guis}`,
-  and `gfx/interface`. Under `localisation` (every language) only `[X]` in a `.yml` counts.
-  The `name = X` line of the analysed file is skipped when that file is itself scanned.
-- Both finders can count references in comments.
+- An idea in a slot of `common/idea_tags`, such as a law, a company or a military spirit.
+  The player and the AI can pick it without any script.
+- A scripted effect or trigger that `validation_config.json` lists under
+  `validate_unused_scripted`: engine hooks such as `DIPLOMACY_*_ENABLE_TRIGGER`, pending
+  work, whole files.
+
+**`idea` and `scripted_loc`** follow the mod checkout's finders in `tools/analysis/`,
+`find_idea_references.py` and `find_scripted_loc_references.py`. Their patterns decide what
+counts as a use, and a checkout without them gets the server's copy of those. The server
+adds the uses that the finders miss. A file that does not parse is an error.
+
+- Ideas come from the idea index. A name counts in an idea command such as
+  `has_idea = X`, inside a block such as `add_ideas = { ... }`, as `token:X`, and in the
+  lists of `common/synchronized_dynamic_tokens`. `remove_ideas = tribute_idea_[THISTAG]`
+  matches every name starting with `tribute_idea_`. The definition itself never counts.
+  Searched: every `.txt` under `common`, `events` and `history`.
+- Scripted loc names are the `name = X` of the `defined_text` blocks in the file. `[X]` counts,
+  alone or after a scope as in `[ROOT.X]`, in every `.txt/.gui/.gfx/.yml` under `common`, `events`,
+  `history`, `interface` and `gfx/interface`, and in the localisation of every language.
+  Where the finder looks for the bare name (`events`, `interface`, focuses, decisions,
+  scripted effects and GUIs, on_actions), a whole-word `X` counts too.
+- A name in a comment counts for both kinds.
 
 **`scripted_effect` and `scripted_trigger`** have no upstream finder. Names come from the
 scripted effect or trigger index for `file`; a file the index failed to parse is an
@@ -846,17 +854,10 @@ never counts. Searched: every `.txt` under `common`, `events`, and `history`, th
   uses one: `set_leader_[TAG]` counts for `set_leader_ABC`, compared without case. This
   is `validate_unused_scripted`'s rule, and it errs toward "referenced".
 
-An unreferenced name that `validation_config.json` lists under `validate_unused_scripted`
-(engine hooks such as `DIPLOMACY_*_ENABLE_TRIGGER`, pending work, whole files) goes in
-`allowlisted` instead of `unreferenced`, with `allowlisted_total`. Both keys appear only
-when there is at least one such name. Nothing in the mod calls these names, but they are
-not safe to delete.
-
-**Performance.** With the checkout finders installed, idea and scripted localisation
-searches read files through the checkout's helpers on every call. The scripted
-localisation scan checks whole words against the requested names and skips localisation
-lines without `[`. It still reads every language. Effect, trigger, and fallback scans
-use the shared text cache (`MD_MCP_TEXT_CACHE_BYTES`).
+**Performance.** Files are read through the shared text cache
+(`MD_MCP_TEXT_CACHE_BYTES`). The `scripted_loc` kind reads every language of the localisation,
+which does not fit in the cache, so each call takes about four seconds on Millennium Dawn. The
+other kinds take one to three.
 
 ### `focus_graph(tag, detail?, focus_ids?, node_limit?, edge_limit?, include_nodes?, include_edges?) -> dict`
 

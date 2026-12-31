@@ -18,7 +18,12 @@ import pytest
 from md_mcp.analysis import text_cache
 from md_mcp.analysis.refs import find_references
 from md_mcp.analysis.unreferenced import _has_word, analyse, find_unreferenced
-from md_mcp.indexes import GenericTxtIndex, ScriptedEffectIndex, ScriptedTriggerIndex
+from md_mcp.indexes import (
+    GenericTxtIndex,
+    IdeaIndex,
+    ScriptedEffectIndex,
+    ScriptedTriggerIndex,
+)
 from md_mcp.util.encoding import read_text
 from md_mcp.util.response import BUDGET_BYTES
 
@@ -32,9 +37,12 @@ def _write(root: Path, rel: str, text: str, *, encoding: str = "utf-8") -> str:
     return rel
 
 
-def _indexes(mod_root: Path, submod_root: Path | None = None) -> dict:
-    cache = mod_root.parent / ".md-mcp-cache"
+def _indexes(
+    mod_root: Path, submod_root: Path | None = None, cache: Path | None = None
+) -> dict[str, GenericTxtIndex]:
+    cache = cache or mod_root.parent / ".md-mcp-cache"
     return {
+        "idea": IdeaIndex(mod_root, cache, None, submod_root=submod_root),
         "scripted_effect": ScriptedEffectIndex(mod_root, cache, None, submod_root=submod_root),
         "scripted_trigger": ScriptedTriggerIndex(mod_root, cache, None, submod_root=submod_root),
     }
@@ -63,10 +71,6 @@ ideas = {
 		after_spirit = {
 		}
 		lonely_spirit = {
-		}
-		TST = {
-		}
-		hidden_ideas = {
 		}
 		small_spirit = { picture = c }
 	}
@@ -293,30 +297,107 @@ country_event = {
         "ok": True,
         "kind": "idea",
         "file": "common/ideas/extra.txt",
-        "total": 4,
+        "total": 5,
         "referenced": 2,
-        "unreferenced_total": 2,
-        "returned": 2,
+        "unreferenced_total": 3,
+        "returned": 3,
         "offset": 0,
         "limit": 200,
         "truncated": False,
-        "unreferenced": ["after_spirit", "lonely_spirit"],
+        "unreferenced": ["after_spirit", "lonely_spirit", "small_spirit"],
     }
 
 
-def test_idea_extraction_keeps_first_seen_order_without_keywords_or_tags(fake_mod_root):
-    _write(fake_mod_root, "common/ideas/extra.txt", IDEAS + IDEAS)
-
-    analysis = analyse(
+def test_every_idea_of_the_file_is_analysed_once_in_file_order(fake_mod_root):
+    _write(
         fake_mod_root,
-        "idea",
         "common/ideas/extra.txt",
-        submod_root=None,
-        indexes={},
-        samples=False,
+        """\
+ideas = {
+	country = {
+		zeta_spirit = { # a comment after the brace
+		}
+		empty_spirit = {}
+		alpha_spirit = {
+		}
+		zeta_spirit = {
+		}
+	}
+	hidden_ideas = { flat_spirit = { picture = a } }
+}
+""",
     )
 
-    assert analysis.names == ["used_spirit", "block_spirit", "after_spirit", "lonely_spirit"]
+    result = _run(fake_mod_root, "idea", "common/ideas/extra.txt")
+
+    names = ["zeta_spirit", "empty_spirit", "alpha_spirit", "flat_spirit"]
+    assert result["total"] == 4
+    assert result["unreferenced"] == names
+
+
+def test_dynamic_tokens_are_uses_of_an_idea(fake_mod_root):
+    _write(fake_mod_root, "common/ideas/extra.txt", IDEAS.replace("small_spirit", "small-spirit"))
+    _write(
+        fake_mod_root,
+        "common/scripted_effects/refs.txt",
+        "alpha = {\n"
+        "\tset_variable = { mood = token:used_spirit }\n"
+        "\tadd_to_array = { moods = token:small-spirit }\n"
+        "\tset_variable = { lonely_spirit = token:other }\n"
+        "}\n",
+    )
+    _write(fake_mod_root, "common/synchronized_dynamic_tokens/tokens.txt", "other\nblock_spirit\n")
+
+    result = _run(fake_mod_root, "idea", "common/ideas/extra.txt", include_hits=True)
+
+    assert result["unreferenced"] == ["after_spirit", "lonely_spirit"]
+    assert [(hit["name"], hit["samples"][0]["file"]) for hit in result["hits"]] == [
+        ("used_spirit", "common/scripted_effects/refs.txt"),
+        ("block_spirit", "common/synchronized_dynamic_tokens/tokens.txt"),
+        ("small-spirit", "common/scripted_effects/refs.txt"),
+    ]
+
+
+def test_ideas_in_a_slot_are_allowlisted(fake_mod_root):
+    _write(
+        fake_mod_root,
+        "common/idea_tags/tags.txt",
+        """\
+idea_categories = {
+	country = { type = national_spirit }
+	companies = { slot = tank_maker slot = ship_maker }
+	staff = { character_slot = army_chief }
+	retired = { hidden = yes slot = old_maker }
+}
+""",
+    )
+    groups = ("country", "tank_maker", "ship_maker", "army_chief", "old_maker")
+    ideas = "".join(f"\t{group} = {{ {group}_idea = {{ cost = 1 }} }}\n" for group in groups)
+    _write(fake_mod_root, "common/ideas/extra.txt", f"ideas = {{\n{ideas}}}\n")
+    _write(fake_mod_root, "events/refs.txt", "add_ideas = ship_maker_idea\n")
+
+    result = _run(fake_mod_root, "idea", "common/ideas/extra.txt")
+
+    assert result["referenced"] == 1
+    assert result["unreferenced"] == ["country_idea", "old_maker_idea"]
+    assert result["allowlisted_total"] == 2
+    assert result["allowlisted"] == ["tank_maker_idea", "army_chief_idea"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "file", "text"),
+    [
+        ("idea", "common/ideas/extra.txt", "ideas = { country = { a = {"),
+        ("scripted_loc", "common/scripted_localisation/loc.txt", "defined_text = { name = A"),
+    ],
+)
+def test_a_file_that_does_not_parse_is_an_error(fake_mod_root, kind, file, text):
+    _write(fake_mod_root, file, text)
+
+    result = _run(fake_mod_root, kind, file)
+
+    assert result["ok"] is False
+    assert f"{file} could not be parsed" in result["error"]
 
 
 def test_idea_commented_reference_counts_and_definition_line_does_not(fake_mod_root):
@@ -336,79 +417,36 @@ def test_idea_commented_reference_counts_and_definition_line_does_not(fake_mod_r
 
 
 def test_idea_references_follow_the_checkout_finder(fake_mod_root):
-    analysis = fake_mod_root / "tools" / "analysis"
-    analysis.mkdir(parents=True)
-    (analysis / "find_idea_references.py").write_text(
-        "SEARCH_DIRS = ['events']\n"
-        "REPO_ROOT = None\n"
-        "def extract_idea_names(path):\n"
-        "    return ['planted_idea']\n"
-        "def make_idea_searcher(search_dirs):\n"
-        "    def search(names):\n"
-        "        return {name: [('events/upstream.txt', 3, 'upstream hit')] for name in names}\n"
-        "    return search\n",
-        encoding="utf-8",
-    )
-    _write(fake_mod_root, "common/ideas/extra.txt", IDEAS)
-
-    result = _run(fake_mod_root, "idea", "common/ideas/extra.txt", include_hits=True)
-
-    assert result["unreferenced"] == []
-    assert result["hits"] == [
-        {
-            "name": "planted_idea",
-            "count": 1,
-            "samples": [{"file": "events/upstream.txt", "line": 3, "snippet": "upstream hit"}],
-        }
-    ]
-
-
-def test_idea_fast_searcher_reads_the_checkout_primitives(fake_mod_root):
-    analysis = fake_mod_root / "tools" / "analysis"
-    analysis.mkdir(parents=True)
-    (analysis / "find_idea_references.py").write_text(
-        "import re\n"
-        "from pathlib import Path\n"
-        "SEARCH_DIRS = ['events']\n"
-        "REPO_ROOT = None\n"
-        "PATTERNS = ['add_ideas', 'has_idea', 'remove_ideas']\n"
-        "IDEA_BLOCK_RE = re.compile(r'\\b(?:add_ideas|has_idea|remove_ideas)\\b')\n"
-        "META_REF_RE = re.compile(r'=\\s*(\\w+)\\[')\n"
-        "def compile_token_regex(names):\n"
-        "    pattern = r'(?<!\\w)(?:' + '|'.join(map(re.escape, names)) + r')(?!\\w)'\n"
-        "    return re.compile(pattern)\n"
-        "def strip_inline_comment(line):\n"
-        "    return line.split('#', 1)[0]\n"
-        "def extract_idea_names(path):\n"
-        "    return ['used_spirit', 'block_spirit', 'meta_spirit']\n"
-        "def iter_readable_files(search_dirs, patterns):\n"
-        "    for path in sorted(Path(REPO_ROOT, 'events').glob('*.txt')):\n"
-        "        yield path, path.read_text(encoding='utf-8').splitlines()\n"
-        "def make_idea_searcher(search_dirs):\n"
-        "    raise AssertionError('the fast path should run')\n",
-        encoding="utf-8",
-    )
-    _write(fake_mod_root, "common/ideas/extra.txt", IDEAS)
     _write(
         fake_mod_root,
-        "events/refs.txt",
-        "add_ideas = used_spirit\n"
-        "add_ideas = {\n"
+        "tools/analysis/find_idea_references.py",
+        """\
+import re
+
+SEARCH_DIRS = ["portraits"]
+PATTERNS = ["grant_idea"]
+IDEA_BLOCK_RE = re.compile(r"\\bidea_pool\\b")
+META_REF_RE = re.compile(r"=\\s*(\\w+)<")
+""",
+    )
+    _write(fake_mod_root, "common/ideas/extra.txt", IDEAS)
+    _write(fake_mod_root, "events/refs.txt", "add_ideas = small_spirit\n")
+    _write(
+        fake_mod_root,
+        "portraits/refs.txt",
+        "grant_idea = used_spirit\n"
+        "idea_pool = {\n"
         "\tblock_spirit\n"
         "}\n"
-        "remove_ideas = meta_[THISTAG]\n",
+        "grant_idea = aft<TAG>\n"
+        "add_ideas = lonely_spirit\n",
     )
-    # No "idea" and no "[", so the file prefilter skips it entirely.
-    _write(fake_mod_root, "events/quiet.txt", "used_spirit\n")
 
     result = _run(fake_mod_root, "idea", "common/ideas/extra.txt", include_hits=True)
 
-    counts = {hit["name"]: hit["count"] for hit in result["hits"]}
-    assert counts == {"used_spirit": 1, "block_spirit": 1, "meta_spirit": 1}
-    samples = {hit["name"]: hit["samples"] for hit in result["hits"]}
-    assert samples["block_spirit"] == [
-        {"file": "events/refs.txt", "line": 3, "snippet": "block_spirit"}
-    ]
+    assert result["unreferenced"] == ["lonely_spirit", "small_spirit"]
+    lines = {hit["name"]: hit["samples"][0]["line"] for hit in result["hits"]}
+    assert lines == {"used_spirit": 1, "block_spirit": 3, "after_spirit": 5}
 
 
 def test_idea_meta_prefix_counts_without_treating_the_definition_as_a_pattern(fake_mod_root):
@@ -447,66 +485,67 @@ defined_text = {
 """
 
 
-def test_scripted_loc_uses_checkout_order_and_sees_overlay_edits(fake_mod_root, tmp_path):
+def test_scripted_loc_follows_the_checkout_finder_and_sees_overlay_edits(fake_mod_root, tmp_path):
     _write(
         fake_mod_root,
         "tools/analysis/find_scripted_loc_references.py",
-        """\
-SEARCH_DIRS = ['localisation', 'custom']
-REPO_ROOT = None
-
-def extract_scripted_loc_names(path):
-    return ['GetUsed', 'GetBare', 'GetOnly', 'SelfOnly']
-
-def iter_existing_dirs(directories):
-    return (directory for directory in directories if directory.is_dir())
-
-def iter_readable_files(directories, patterns):
-    for directory in directories:
-        for pattern in patterns:
-            for path in sorted(directory.glob(pattern)):
-                yield path, path.read_text(encoding='utf-8').splitlines()
-
-def make_scripted_loc_searcher(directories, source):
-    raise AssertionError('unexpected alternation scan')
-""",
+        "SEARCH_DIRS = ['localisation', 'custom']\n",
     )
-    source = _write(fake_mod_root, "custom/defs.txt", "name = SelfOnly\n# GetUsed\n")
+    definitions = "".join(
+        f"defined_text = {{\n\tname = {name}\n}}\n" for name in ("GetUsed", "GetOnly", "SelfOnly")
+    )
+    source = _write(fake_mod_root, "custom/defs.txt", f"{definitions}# GetUsed\n")
     overlay = tmp_path / "overlay"
     _write(fake_mod_root, "custom/ui.gui", "GetOnly\n")
-    _write(overlay, "custom/ui.gui", "GetUsed GetUsed GetBare\néGetOnly GetOnly_2\n")
+    _write(overlay, "custom/ui.gui", "GetUsed GetUsed\néGetOnly GetOnly_2\n")
     _write(fake_mod_root, "custom/menu.gfx", "GetUsed\n")
-    _write(fake_mod_root, "localisation/a.yml", "GetBare [GetUsed][GetUsed]\n[ROOT.GetOnly]\n")
+    _write(fake_mod_root, "events/refs.txt", "title = GetOnly\n")
+    _write(fake_mod_root, "localisation/a.yml", "GetOnly [GetUsed][GetUsed]\n")
     _write(fake_mod_root, "localisation/ignored.txt", "[GetOnly]\n")
 
     result = _run(fake_mod_root, "scripted_loc", source, submod_root=overlay, include_hits=True)
 
     assert result["unreferenced"] == ["GetOnly", "SelfOnly"]
-    used, bare = result["hits"]
+    [used] = result["hits"]
     assert (used["name"], used["count"]) == ("GetUsed", 4)
-    assert (bare["name"], bare["count"]) == ("GetBare", 1)
     assert [(s["file"], s["line"]) for s in used["samples"]] == [
         ("custom/ui.gui", 1),
-        ("localisation/a.yml", 1),
-        (source, 2),
+        (source, 10),
+        ("custom/menu.gfx", 1),
     ]
     _write(overlay, "custom/ui.gui", "GetOnly\n")
     edited = _run(fake_mod_root, "scripted_loc", source, submod_root=overlay)
-    assert edited["unreferenced"] == ["GetBare", "SelfOnly"]
+    assert edited["unreferenced"] == ["SelfOnly"]
 
 
-def test_scripted_loc_custom_finder_without_scan_helpers(fake_mod_root):
-    _write(
+@pytest.mark.parametrize(
+    ("file", "line", "used"),
+    [
+        ("localisation/english/a_l_english.yml", ' k: "[GetUsed]"', True),
+        ("localisation/french/a_l_french.yml", ' k: "[ROOT.GetUsed]"', True),
+        ("localisation/english/a_l_english.yml", ' k: "[?global.leader.GetUsed]"', True),
+        ("localisation/english/a_l_english.yml", ' k: "[GetName] GetUsed [GetTag]"', False),
+        ("localisation/english/a_l_english.yml", ' k: "[GetUsed_2]"', False),
+        ("common/scripted_localisation/b.txt", 'localization_key = "[GetUsed]"', True),
+        ("common/scripted_localisation/b.txt", "localization_key = GetUsed", False),
+        ("common/ideas/b.txt", 'text = "[THIS.GetUsed]"', True),
+        ("common/ideas/b.txt", "name = GetUsed", False),
+        ("interface/b.gui", 'text = "[GetUsed]"', True),
+        ("history/countries/TST.txt", 'log = "[GetUsed]"', True),
+    ],
+)
+def test_scripted_loc_counts_in_brackets_everywhere(fake_mod_root, file, line, used):
+    source = _write(
         fake_mod_root,
-        "tools/analysis/find_scripted_loc_references.py",
-        "SEARCH_DIRS = ['events']\n"
-        "def extract_scripted_loc_names(path): return ['Custom']\n"
-        "def make_scripted_loc_searcher(dirs, source):\n"
-        "    return lambda names: {'Custom': [('events/custom.txt', 1, source.name)]}\n",
+        "common/scripted_localisation/loc.txt",
+        "defined_text = { name = GetUsed text = { localization_key = GetUsed } }\n",
     )
-    source = _write(fake_mod_root, "common/scripted_localisation/loc.txt", LOC_DEFINITIONS)
-    result = _run(fake_mod_root, "scripted_loc", source, include_hits=True)
-    assert result["hits"][0]["samples"][0]["snippet"] == "loc.txt"
+    _write(fake_mod_root, file, f"{line}\n")
+
+    result = _run(fake_mod_root, "scripted_loc", source)
+
+    assert result["total"] == 1
+    assert result["unreferenced"] == ([] if used else ["GetUsed"])
 
 
 def test_scripted_loc_needs_brackets_only_in_localisation(fake_mod_root):
@@ -976,28 +1015,40 @@ def _upstream(mod_root: Path, script: str, rel: str) -> tuple[dict[str, int], li
     return referenced, unreferenced
 
 
-def _assert_parity(mod_root: Path, kind: str, script: str, rel: str) -> None:
+def _assert_upstream_uses_are_found(
+    mod_root: Path, cache: Path, kind: str, script: str, rel: str
+) -> None:
+    """The server may know more names and more uses than the script, never fewer."""
     referenced, unreferenced = _upstream(mod_root, script, rel)
 
-    analysis = analyse(mod_root, kind, rel, submod_root=None, indexes={}, samples=False)
+    analysis = analyse(
+        mod_root,
+        kind,
+        rel,
+        submod_root=None,
+        indexes=_indexes(mod_root, cache=cache),
+        samples=False,
+    )
 
-    assert {n: c for n, c in analysis.counts.items() if c} == referenced
-    assert [n for n in analysis.names if not analysis.counts[n]] == unreferenced
-    assert len(analysis.names) == len(referenced) + len(unreferenced)
+    assert referenced
+    assert {*referenced, *unreferenced} <= set(analysis.names)
+    assert {n: c for n, c in referenced.items() if analysis.counts[n] < c} == {}
 
 
 @pytest.mark.integration
-def test_idea_parity_with_upstream_on_the_largest_ideas_file(real_mod_root):
+def test_idea_uses_of_the_upstream_finder_are_found_in_the_largest_file(real_mod_root, cache_dir):
     largest = max(
         (real_mod_root / "common" / "ideas").glob("*.txt"), key=lambda p: p.stat().st_size
     )
     rel = largest.relative_to(real_mod_root).as_posix()
 
-    _assert_parity(real_mod_root, "idea", "find_idea_references.py", rel)
+    _assert_upstream_uses_are_found(
+        real_mod_root, cache_dir, "idea", "find_idea_references.py", rel
+    )
 
 
 @pytest.mark.integration
-def test_scripted_loc_parity_with_upstream(real_mod_root):
+def test_scripted_loc_uses_of_the_upstream_finder_are_found(real_mod_root, cache_dir):
     files = list((real_mod_root / "common" / "scripted_localisation").glob("*.txt"))
     if not files:
         pytest.skip("no scripted localisation files")
@@ -1007,7 +1058,9 @@ def test_scripted_loc_parity_with_upstream(real_mod_root):
 
     rel = max(files, key=definitions).relative_to(real_mod_root).as_posix()
 
-    _assert_parity(real_mod_root, "scripted_loc", "find_scripted_loc_references.py", rel)
+    _assert_upstream_uses_are_found(
+        real_mod_root, cache_dir, "scripted_loc", "find_scripted_loc_references.py", rel
+    )
 
 
 @pytest.mark.integration
@@ -1052,15 +1105,16 @@ def test_find_unreferenced_over_real_stdio_stays_in_budget(real_mod_root, tmp_pa
 
 
 @pytest.mark.integration
-def test_idea_warm_scan_of_the_largest_ideas_file_is_fast(real_mod_root):
+def test_idea_warm_scan_of_the_largest_ideas_file_is_fast(real_mod_root, cache_dir):
     largest = max(
         (real_mod_root / "common" / "ideas").glob("*.txt"), key=lambda p: p.stat().st_size
     )
     rel = largest.relative_to(real_mod_root).as_posix()
-    find_unreferenced(real_mod_root, "idea", rel, indexes={})
+    indexes = _indexes(real_mod_root, cache=cache_dir)
+    find_unreferenced(real_mod_root, "idea", rel, indexes=indexes)
 
     start = time.perf_counter()
-    result = find_unreferenced(real_mod_root, "idea", rel, indexes={})
+    result = find_unreferenced(real_mod_root, "idea", rel, indexes=indexes)
     elapsed = time.perf_counter() - start
 
     assert result["ok"] is True

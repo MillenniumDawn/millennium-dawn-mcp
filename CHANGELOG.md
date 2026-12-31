@@ -64,6 +64,10 @@
 - `fix_lint` pages long results with `offset`, so the fixed text of a large file, such as a
   focus tree, can be read whole. Before, anything over about 38 KB came back clipped, with no
   way to get the rest. Issue #477.
+- `fix_lint` fixes what the mod's own scripts fix today. `styling` re-indents a file by brace depth,
+  which clears the indentation errors `validate` reports. `log_ids` also covers ideas, events and
+  a country logged by name instead of tag. `changelog` tidies entries and drops duplicates.
+  Issue #517.
 - `transform_content` and `rename_focus_ids` with `path=` page long text with `offset`, so a
   whole country event or focus file can be read back. Before, anything over about 38 KB came
   back clipped, with no way to get the rest. Issue #479.

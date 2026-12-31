@@ -138,7 +138,10 @@ TOOL_SIGNATURES = {
         "limit=500, counts_only=False"
     ),
     "review_branch": "base='main', offset=None",
-    "fix_lint": "fixer, path=None, content=None, offset=None",
+    "fix_lint": (
+        "fixer, path=None, content=None, offset=None, fix_indent=None, "
+        "collapse_comment_alignment=False"
+    ),
     "generate_focus": (
         "id, tag, x=0, y=1, cost=10, icon=None, relative_position_id=None, "
         "prerequisites=None, mutually_exclusive=None, search_filters=None, available=None, "

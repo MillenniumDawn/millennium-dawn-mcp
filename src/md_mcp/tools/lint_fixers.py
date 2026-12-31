@@ -9,11 +9,12 @@ writes the returned `txt` via Edit/Write.
 Upstream pieces imported in-process (underscore API, same brittleness class as
 validator `_issues`; keep both sides in mind when upstream refactors):
 
-  * `fix_styling.fix_line`          — per-line styling fixes
+  * `fix_styling.fix_line` / `_reindent` / `_in_reindent_scope` — spacing, comments
+    and indentation
   * `fix_loc_yaml.check_line` / `fix_line` — per-line loc YAML fixes
-  * `check_common_mistakes._find_focus_log_mismatches` /
-    `_find_decision_log_mismatches` — log-id detection (shared with the checker)
-  * `check_changelog.check_lines` / `order_lines` — changelog validation and ordering
+  * `fix_log_ids._finder_for` / `_find_log_subject_names` — which detector a folder
+    gets, and the country getters of its logs
+  * `check_changelog.clean_lines` / `order_lines` — what `merge_changelog.py --fix` does
   * `cleanup_or.simplify_or_block` / `simplify_and_block` — OR/AND wrapper removal,
     counted with the `find_*` detectors the checker shares
 
@@ -25,12 +26,13 @@ from __future__ import annotations
 
 import io
 import re
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Optional
 
 from ..util.encoding import UTF8_BOM
-from ..util.pathing import PathAccessError, roots_for, validate_user_path
+from ..util.pathing import PathAccessError, contained, roots_for, validate_user_path
 from ..util.response import bounded_text, coerce_int, enforce_budget
 from ..util.upstream_modules import UpstreamModules
 from ..validators.attribution import normalize_path
@@ -45,14 +47,12 @@ FIXERS: tuple[str, ...] = (
     "cleanup_or",
 )
 
-# fix_log_ids only rewrites inside these directories (upstream _finder_for).
-LOG_ID_SCOPES: tuple[str, ...] = ("common/national_focus/", "common/decisions/")
-
 _UPSTREAM_MODULES: tuple[str, ...] = (
     "shared_utils",
     "fix_styling",
     "fix_loc_yaml",
     "check_common_mistakes",
+    "fix_log_ids",
     "check_changelog",
     "cleanup_or",
 )
@@ -62,12 +62,14 @@ _UPSTREAM_MODULES: tuple[str, ...] = (
 _UPSTREAM_IMPORTS: dict[str, tuple[str, ...]] = {
     "styling": ("shared_utils", "fix_styling"),
     "loc_yaml": ("fix_loc_yaml",),
-    "log_ids": ("check_common_mistakes",),
+    "log_ids": ("fix_log_ids",),
     "line_endings": (),
     "changelog": ("check_changelog",),
     "event_option_logs": (),
     "cleanup_or": ("shared_utils", "cleanup_or"),
 }
+
+_CONFLICT_MARKER = re.compile(r"^(?:<<<<<<< |\|{7} |=======\s*$|>>>>>>> )")
 
 _UPSTREAM = UpstreamModules("linting", _UPSTREAM_MODULES)
 _EVENTS_VALIDATION = UpstreamModules("validation", ("validate_events",))
@@ -92,6 +94,8 @@ def fix_lint_tool(
     content: Optional[str] = None,
     submod_root: Optional[Path] = None,
     offset: int | float | str | None = None,
+    fix_indent: Optional[bool] = None,
+    collapse_comment_alignment: bool = False,
 ) -> dict:
     """Apply one upstream lint fixer in-memory and return the fixed text.
 
@@ -108,15 +112,24 @@ def fix_lint_tool(
                   upstream's excluded directories.
         content — text to fix; no file access at all when given.
         offset  — character offset into the fixed text, to page a long result.
+        fix_indent, collapse_comment_alignment — `styling` only, the upstream flags.
+                  `fix_indent` defaults to on for a file and off for `content`, which
+                  can be a fragment without its enclosing braces.
     """
     if fixer not in FIXERS:
         return {"ok": False, "error": f"Unknown fixer '{fixer}'. Valid: {list(FIXERS)}"}
+    if fixer != "styling" and (fix_indent or collapse_comment_alignment):
+        return {
+            "ok": False,
+            "error": "fix_indent and collapse_comment_alignment only apply to fixer=styling",
+        }
     try:
         start = None if offset is None else coerce_int(offset, name="offset", default=0)
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
 
-    norm_path = normalize_path(path) if path else None
+    roots = roots_for(mod_root, None, submod_root)
+    norm_path = _mod_relative(path, roots) if path else None
     if content is None and norm_path is None:
         return {"ok": False, "error": "Provide content= or path=."}
     if fixer in {"log_ids", "event_option_logs"} and norm_path is None:
@@ -155,7 +168,6 @@ def fix_lint_tool(
                 "error": f"fixer=changelog only applies to Changelog.txt, got {norm_path}",
             }
         try:
-            roots = roots_for(mod_root, None, submod_root)
             resolved = validate_user_path(norm_path, roots, require_file=True)
         except PathAccessError as e:
             return {"ok": False, "error": str(e)}
@@ -198,7 +210,7 @@ def fix_lint_tool(
 
     if fixer == "log_ids":
         assert norm_path is not None
-        return _fix_log_ids(result, modules, text, norm_path, start)
+        return _fix_log_ids(result, modules["fix_log_ids"], text, norm_path, start)
     if fixer == "event_option_logs":
         assert norm_path is not None
         try:
@@ -227,17 +239,47 @@ def fix_lint_tool(
                 }
         fixed = "".join(line for number, line in enumerate(lines, 1) if number not in remove)
         summary = {"removed_log_lines": len(remove)}
-        return _finish(result, text, fixed, len(remove), summary, [], start)
+        return _finish(result, text, _keep_crlf(fixed, text), len(remove), summary, [], start)
     if fixer == "cleanup_or":
         return _fix_cleanup_or(result, modules["cleanup_or"], text, norm_path, mod_root, start)
     if fixer == "changelog":
-        fixed = "".join(modules["check_changelog"].order_lines(text.splitlines(keepends=True)))
-        return _finish(result, text, fixed, int(fixed != text), {}, [], start)
+        try:
+            fixed_lines, removed = fix_changelog(mod_root, text.splitlines(keepends=True))
+        except (AttributeError, ValueError) as e:
+            return {"ok": False, "fixer": fixer, "error": str(e)}
+        fixed = "".join(fixed_lines)
+        summary = {"duplicates_removed": len(removed)}
+        return _finish(result, text, fixed, int(fixed != text), summary, [], start)
     if fixer == "styling":
-        fixed, fixes, summary, warnings = _fix_styling(modules, text)
+        core = modules["fix_styling"]
+        if fix_indent is None:
+            fix_indent = source == "path" and hasattr(core, "_reindent")
+        if norm_path is not None and fix_indent:
+            fix_indent = core._in_reindent_scope(norm_path)
+        fixed, fixes, summary, warnings = _fix_styling(
+            modules, text, fix_indent, collapse_comment_alignment
+        )
     else:
         fixed, fixes, summary, warnings = _fix_loc_yaml(modules, text)
     return _finish(result, text, fixed, fixes, summary, warnings, start)
+
+
+def _mod_relative(path: str, roots: list[Path]) -> str:
+    """`path` below its content root, the shape the scope checks and upstream expect."""
+    path = normalize_path(path)
+    if Path(path).is_absolute():
+        for root in roots:
+            inside = contained(root, path)
+            if inside is not None:
+                return inside.relative_to(root.resolve()).as_posix()
+    return path
+
+
+def _keep_crlf(fixed: str, original: str) -> str:
+    """The line endings upstream's atomic_write_text gives a file that had any CRLF."""
+    if fixed != original and "\r\n" in original:
+        return fixed.replace("\r\n", "\n").replace("\n", "\r\n")
+    return fixed
 
 
 def _decode_error(file: Optional[str], e: UnicodeDecodeError) -> dict:
@@ -255,12 +297,20 @@ def _decode_error(file: Optional[str], e: UnicodeDecodeError) -> dict:
 def _fix_styling(
     modules: dict[str, ModuleType],
     text: str,
+    fix_indent: bool,
+    collapse_comment_alignment: bool,
 ) -> tuple[str, int, dict, list[str]]:
-    """Per-line styling fixes, mirroring upstream fix_file's line loop."""
-    fix_line = modules["fix_styling"].fix_line
+    """Upstream `fix_styling.fix_file` in memory: indentation, then each line."""
+    core = modules["fix_styling"]
+    fix_line = core.fix_line
+    if collapse_comment_alignment:
+        fix_line = partial(fix_line, collapse_comment_alignment=True)
     strip_inline_comment = modules["shared_utils"].strip_inline_comment
 
     lines = text.split("\n")
+    lines_reindented = 0
+    if fix_indent:
+        lines, lines_reindented = core._reindent(lines)
     fixed_lines: list[str] = []
     total_fixes = 0
     lines_fixed = 0
@@ -287,8 +337,22 @@ def _fix_styling(
     if len(warnings) > 50:
         warnings = [*warnings[:50], f"... and {len(warnings) - 50} more"]
 
-    summary = {"lines_fixed": lines_fixed, "line_fixes": total_fixes}
-    return "\n".join(fixed_lines), total_fixes, summary, warnings
+    summary = {
+        "lines_reindented": lines_reindented,
+        "lines_fixed": lines_fixed,
+        "line_fixes": total_fixes,
+    }
+    fixed_text = _keep_crlf("\n".join(fixed_lines), text)
+    return fixed_text, lines_reindented + total_fixes, summary, warnings
+
+
+def fix_changelog(mod_root: Path, lines: list[str]) -> tuple[list[str], list[str]]:
+    """The lines `merge_changelog.py --fix` writes, and the duplicate entries it removes."""
+    if any(_CONFLICT_MARKER.match(line) for line in lines):
+        raise ValueError("Resolve changelog conflict markers before sorting.")
+    core = _load_changelog_core(mod_root)
+    cleaned, removed = core.clean_lines(lines)
+    return core.order_lines(cleaned), removed
 
 
 def _fix_loc_yaml(
@@ -347,10 +411,7 @@ def _fix_cleanup_or(
         # Upstream writes nothing when the normalized lists match, whatever the endings.
         return _finish(result, text, text, 0, {"or_blocks": 0, "and_blocks": 0}, [], offset)
 
-    fixed = "".join(new_lines)
-    if "\r\n" in text:
-        # Upstream's atomic_write_text restores CRLF when the file had any.
-        fixed = fixed.replace("\n", "\r\n")
+    fixed = _keep_crlf("".join(new_lines), text)
     # The AND detector reads the OR pass output, where a collapsed OR can expose an AND.
     summary = {
         "or_blocks": len(core.find_single_condition_or_blocks(lines)),
@@ -409,37 +470,38 @@ def _finish_line_endings(result: dict, raw: bytes, offset: Optional[int] = None)
 
 def _fix_log_ids(
     result: dict,
-    modules: dict[str, ModuleType],
+    core: ModuleType,
     text: str,
     norm_path: str,
     offset: Optional[int] = None,
 ) -> dict:
-    """Rewrite mismatched focus/decision log ids via upstream detection."""
-    if "common/national_focus" in norm_path:
-        kind = "focus"
-    elif "common/decisions" in norm_path:
-        kind = "decision"
-    else:
+    """Upstream `fix_log_ids.fix_file` in memory: wrong IDs, then wrong country getters."""
+    finder = core._finder_for(norm_path)
+    if finder is None:
         result.update(
             {
                 "changed": False,
                 "fixes": 0,
                 "summary": {},
-                "note": f"path outside fixer scope ({', '.join(LOG_ID_SCOPES)})",
+                "note": "path outside fixer scope (common/ and events/)",
             }
         )
         return enforce_budget(result, heavy_keys=("txt", "warnings"))
 
-    finder = getattr(modules["check_common_mistakes"], f"_find_{kind}_log_mismatches")
     lines = text.splitlines(keepends=True)
-    mismatches = finder(lines)
-    if not mismatches:
-        result.update({"changed": False, "fixes": 0, "summary": {f"{kind}_log_ids": 0}})
-        return enforce_budget(result, heavy_keys=("txt", "warnings"))
+    ids = finder(lines)
+    getters = []
+    if hasattr(core, "_find_log_subject_names"):  # Newer than the rest of the script.
+        is_decision = finder is core._find_decision_log_mismatches
+        # A literal country name has no safe replacement and comes with None.
+        getters = [
+            span for span in core._find_log_subject_names(lines, is_decision) if span[3] is not None
+        ]
+    summary = {"log_ids": len(ids), "log_getters": len(getters)}
 
     by_line: dict[int, list[tuple[int, int, str]]] = {}
-    for line_idx, start, end, correct_id, _bad_token in mismatches:
-        by_line.setdefault(line_idx, []).append((start, end, correct_id))
+    for line_idx, start, end, replacement, _found in (*ids, *getters):
+        by_line.setdefault(line_idx, []).append((start, end, replacement))
 
     for line_idx, spans in by_line.items():
         line = lines[line_idx]
@@ -448,6 +510,5 @@ def _fix_log_ids(
             line = line[:start] + replacement + line[end:]
         lines[line_idx] = line
 
-    count = len(mismatches)
-    result.update({"changed": True, "fixes": count, "summary": {f"{kind}_log_ids": count}})
-    return bounded_text(result, "".join(lines), heavy_keys=("txt", "warnings"), offset=offset)
+    fixed = _keep_crlf("".join(lines), text)
+    return _finish(result, text, fixed, len(ids) + len(getters), summary, [], offset)

@@ -12,6 +12,7 @@ from typing import Any, cast
 import pytest
 
 import md_mcp.tools.upstream_analysis as upstream_analysis
+from md_mcp.util.response import BUDGET_BYTES, mcp_result_size
 
 
 def _write_tick_script(root: Path) -> None:
@@ -293,11 +294,10 @@ def test_tick_audit_enforces_budget(monkeypatch, tmp_path):
     result = upstream_analysis.tick_audit_tool(tmp_path, limit=20)
 
     assert result["size_truncated"] is True
-    assert result["hooks_dropped"] == 12
     assert result["total"] == 12
-    assert result["returned"] == 0
+    assert [hook["line"] for hook in result["hooks"]] == list(range(result["returned"]))
+    assert result["returned"] == 12 - result["hooks_dropped"] > 0
     assert result["truncated"] is True
-    assert "界" not in json.dumps(result, ensure_ascii=False)
 
 
 def test_tick_audit_rechecks_budget_after_metadata_correction(monkeypatch, tmp_path):
@@ -455,6 +455,32 @@ def test_tick_audit_budget_drops_tree_before_lists(monkeypatch, tmp_path):
     assert "hooks_dropped" not in result
 
 
+def test_tick_audit_cuts_a_tree_that_is_too_big(tmp_path):
+    _write_tick_script(tmp_path)
+    script = tmp_path / "tools" / "analysis" / "tick_audit.py"
+    with script.open("a", encoding="utf-8") as fh:
+        fh.write(
+            """
+def build_call_tree(effects, events, loc, max_nodes=9000):
+    leaves = [
+        {"name": f"fx_{n}", "kind": "effect", "ops": 1, "total": 1, "children": []}
+        for n in range(5000)
+    ]
+    return {"name": "ticks", "kind": "root", "ops": 0, "total": 5000, "children": leaves}
+"""
+        )
+
+    result = upstream_analysis.tick_audit_tool(tmp_path, tree=True, node_limit=100_000)
+
+    assert result["ok"] is True
+    assert "tree_dropped" not in result
+    assert result["returned"] == len(result["hooks"]) == 3
+    kept = result["node_count"]
+    assert 100 < kept == result["node_limit"] == len(result["tree"]["children"]) + 1 < 5001
+    assert result["tree_truncated"] is result["size_truncated"] is True
+    assert mcp_result_size(result) <= BUDGET_BYTES
+
+
 def test_tick_audit_rows_dropped_resets_pagination_metadata(monkeypatch, tmp_path):
     def oversized_rows(*args, **kwargs):
         return {
@@ -524,9 +550,10 @@ def test_tick_spot_check_budget_drop_reconciles_pagination(monkeypatch, tmp_path
 
     result = upstream_analysis.tick_spot_check_tool(tmp_path, ["events/a.txt"])
 
-    assert result["findings_dropped"] == 100
-    assert result["diagnostics_dropped"] == 50
-    assert result["returned"] == result["diagnostics_returned"] == 0
+    kept = result["returned"]
+    assert kept == len(result["findings"]) == 100 - result["findings_dropped"] > 0
+    assert result["diagnostics_returned"] == len(result["diagnostics"]) == kept
+    assert result["diagnostics_dropped"] == 50 - kept
     assert result["truncated"] is result["diagnostics_truncated"] is True
     assert len(json.dumps(result).encode("utf-8")) <= 100_000
 
@@ -1148,11 +1175,17 @@ def busiest(days, window):
     assert invalid["ok"] is False
     invalid_num = _event_load(tmp_path, {"window": "bad"})
     assert invalid_num["ok"] is False
+    # The year stays and its events are cut, because `offset` pages events and not years.
     large = upstream_analysis.event_load_tool(tmp_path, limit=1800)
     assert large["size_truncated"] is True
-    assert large["total"] == 1
-    assert large["returned"] == 0
+    assert large["total"] == large["returned"] == 1
     assert large["truncated"] is True
+    [year] = large["years"]
+    kept = year["events_returned"]
+    assert 0 < kept == len(year["events"]) < year["events_total"] == 1800
+    assert year["events_truncated"] is True
+    rest = upstream_analysis.event_load_tool(tmp_path, limit=1800, offset=kept)
+    assert rest["years"][0]["events"][0] == {"id": f"e.{kept}", "day_offset": kept}
 
 
 def test_event_load_missing_upstream_script_is_reported(tmp_path):
@@ -1461,11 +1494,14 @@ def test_game_log_summary_budget_drop_updates_collection_metadata(monkeypatch, t
     result = upstream_analysis.game_log_summary_tool(tmp_path, str(log))
 
     assert result["size_truncated"] is True
-    assert result[f"{key}_dropped"] == 12
+    assert result[returned_key] == len(result[key]) == 12 - result[f"{key}_dropped"] > 0
+    assert result[key] == (
+        data[: len(result[key])]
+        if isinstance(data, list)
+        else dict(list(data.items())[: len(result[key])])
+    )
     assert result[total_key] == 12
-    assert result[returned_key] == 0
     assert result[truncated_key] is True
-    assert "界" not in json.dumps(result, ensure_ascii=False)
 
 
 def test_game_log_summary_budget_fallback_keeps_error_and_hides_payload(monkeypatch, tmp_path):
@@ -1681,6 +1717,41 @@ def build_report(root, tag, limit):
         upstream_analysis.ai_path_report_tool(tmp_path, "USA", limit=cast(Any, "bad"))["ok"]
         is False
     )
+
+
+def test_ai_path_report_cuts_lists_that_are_too_big(tmp_path):
+    script = tmp_path / "tools" / "analysis" / "ai_path_report.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        """
+SECTIONS = ("matrix", "plans", "mechanics")
+def build_report(root, tag, limit):
+    return {
+        "tag": tag,
+        "matrix": {"rows": [f"row_{n}" + "x" * 40 for n in range(3000)]},
+        "plans": {"items": ["a", "b"]},
+        "mechanics": {"burdens": [{"cures": list(range(900))} for _ in range(3)]},
+    }
+""",
+        encoding="utf-8",
+    )
+    rows: list[str] = []
+    cures: list[int] = []
+    more = True
+    while more:
+        page = upstream_analysis.ai_path_report_tool(
+            tmp_path, "USA", "all", limit=100_000, offset=len(rows)
+        )
+        assert page["ok"] is True
+        assert mcp_result_size(page) <= BUDGET_BYTES
+        assert page["matrix"]["rows"]
+        rows += page["matrix"]["rows"]
+        cures += page["mechanics"]["burdens"][2]["cures"]
+        partial = page["pagination"]["partial"]
+        assert page.get("size_truncated", False) is partial["matrix.rows"]["truncated"]
+        more = partial["matrix.rows"]["truncated"]
+    assert [row.rstrip("x") for row in rows] == [f"row_{n}" for n in range(3000)]
+    assert cures == list(range(900))
 
 
 def test_ai_path_report_tool_validates_offset_and_budget(monkeypatch, tmp_path):

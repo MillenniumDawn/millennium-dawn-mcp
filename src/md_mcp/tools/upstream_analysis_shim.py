@@ -16,7 +16,7 @@ import re
 import sys
 import tempfile
 from collections import Counter, UserDict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -60,6 +60,18 @@ def _load_helper(script: Path, label: str, api: tuple[str, ...]) -> Any:
     if missing:
         raise _Refused(f"Upstream {label} API is missing: {', '.join(missing)}", unsupported=True)
     return module
+
+
+def _fit_page(build: Callable[[int], dict], limit: int) -> dict:
+    """`build(limit)`, or the page for the largest smaller limit that fits one response."""
+    result = build(limit)
+    # The answer goes out twice, once with escaped quotes: three times this length at most.
+    # The import takes half a second, so skip it for a page that fits in any case.
+    if len(json.dumps(result)) < 30_000:
+        return result
+    from md_mcp.util.response import fit_prefix
+
+    return fit_prefix(result, limit, lambda size: {**build(size), "size_truncated": True})
 
 
 _TICK_LISTS = ("hooks", "events", "decisions")
@@ -211,13 +223,19 @@ def _attach_tick_tree(
         result.update(flamegraph_path=str(output), total_ops=built["total"])
     if not payload.get("tree"):
         return result
-    tree, node_count, pruned_away = _prune_tick_tree(built, node_limit)
-    _, flagged = _tick_tree_stats(tree)
-    result["tree"] = tree
-    result["node_limit"] = node_limit
-    result["node_count"] = node_count
-    result["tree_truncated"] = pruned_away or flagged
-    return result
+
+    def with_tree(size: int) -> dict:
+        tree, node_count, pruned_away = _prune_tick_tree(built, size)
+        _, flagged = _tick_tree_stats(tree)
+        return {
+            **result,
+            "tree": tree,
+            "node_limit": size,
+            "node_count": node_count,
+            "tree_truncated": pruned_away or flagged,
+        }
+
+    return _fit_page(with_tree, node_limit)
 
 
 def _tick_audit(mod_root: Path, payload: dict) -> dict:
@@ -555,38 +573,42 @@ def _event_load(mod_root: Path, payload: dict) -> dict:
         for year, deliveries in module.collect(tag, str(mod_root)).items()
         if deliveries
     }
-    years = []
-    flagged = []
-    for year in sorted(rows):
-        deliveries = sorted(rows[year], key=lambda item: item[1])
-        days = [day for _, day in deliveries]
-        peak = module.busiest(days, window)
-        events = deliveries[offset : offset + limit]
-        entry = {
-            "year": year,
-            "total": len(deliveries),
-            "busiest_window": peak,
-            "flagged": peak >= threshold,
-            "events_total": len(deliveries),
-            "events_returned": len(events),
-            "events_truncated": offset + limit < len(deliveries),
-            "events": [{"id": event, "day_offset": day} for event, day in events],
+
+    def page(size: int) -> dict:
+        years = []
+        flagged = []
+        for year in sorted(rows):
+            deliveries = sorted(rows[year], key=lambda item: item[1])
+            days = [day for _, day in deliveries]
+            peak = module.busiest(days, window)
+            events = deliveries[offset : offset + size]
+            entry = {
+                "year": year,
+                "total": len(deliveries),
+                "busiest_window": peak,
+                "flagged": peak >= threshold,
+                "events_total": len(deliveries),
+                "events_returned": len(events),
+                "events_truncated": offset + size < len(deliveries),
+                "events": [{"id": event, "day_offset": day} for event, day in events],
+            }
+            years.append(entry)
+            if peak >= threshold:
+                # The year's events are in `years`; repeating them here doubled the answer.
+                flagged.append({"year": year, "busiest_window": peak})
+        return {
+            "ok": True,
+            "tag": tag,
+            "window": window,
+            "threshold": threshold,
+            "total": len(years),
+            "returned": len(years),
+            "truncated": any(year["events_truncated"] for year in years),
+            "years": years,
+            "flagged_years": flagged,
         }
-        years.append(entry)
-        if peak >= threshold:
-            # The year's events are in `years`; repeating them here doubled the answer.
-            flagged.append({"year": year, "busiest_window": peak})
-    return {
-        "ok": True,
-        "tag": tag,
-        "window": window,
-        "threshold": threshold,
-        "total": len(years),
-        "returned": len(years),
-        "truncated": any(year["events_truncated"] for year in years),
-        "years": years,
-        "flagged_years": flagged,
-    }
+
+    return _fit_page(page, limit)
 
 
 def _game_log_summary(mod_root: Path, payload: dict) -> dict:
@@ -726,10 +748,14 @@ def _ai_path_report(mod_root: Path, payload: dict) -> dict:
         for name in module.SECTIONS:
             if name not in selected:
                 report.pop(name, None)
-    metadata: dict = {"lists": 0, "partial": {}}
-    result = _paginate_tree(report, "", limit, offset, metadata)
-    result.update({"ok": True, "sections": sections, "pagination": metadata})
-    return result
+
+    def page(size: int) -> dict:
+        metadata: dict = {"lists": 0, "partial": {}}
+        result = _paginate_tree(report, "", size, offset, metadata)
+        result.update({"ok": True, "sections": sections, "pagination": metadata})
+        return result
+
+    return _fit_page(page, limit)
 
 
 def _focus_reward_audit(mod_root: Path, payload: dict) -> dict:
@@ -1140,13 +1166,15 @@ def _rename_plan(
             changed.append({"path": rel, "root": root, "replacements": counting.changed})
     limit, offset = payload["limit"], payload["offset"]
     page = changed[offset : offset + limit]
+    mapping_page = dict(renames[offset : offset + limit])
     return {
         "ok": True,
         "tag": payload["tag"],
         **named["focus"],
-        "mapping": dict(renames[offset : offset + limit]),
+        "mapping": mapping_page,
         "mapping_count": len(mapping),
         "mapping_total": len(renames),
+        "mapping_returned": len(mapping_page),
         "mapping_truncated": offset + limit < len(renames),
         "changed_total": len(changed),
         "limit": limit,

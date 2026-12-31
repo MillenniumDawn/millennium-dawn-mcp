@@ -284,7 +284,7 @@ def test_check_equipment_variant_paginates_and_refreshes_cached_sources(fake_mod
     assert fourth["ok"] is True
 
 
-def test_check_equipment_variant_budget_guard_drops_oversized_issues(fake_mod_root):
+def test_check_equipment_variant_cuts_a_page_that_is_too_big(fake_mod_root):
     _install_helper(fake_mod_root)
     text = _VALID.replace("valid_slot", "oversized")
 
@@ -292,9 +292,8 @@ def test_check_equipment_variant_budget_guard_drops_oversized_issues(fake_mod_ro
 
     assert result["ok"] is True
     assert result["valid"] is False
-    assert result["issues_total"] == result["issues_dropped"] == 1_000
-    assert result["returned"] == 0
+    assert result["issues_total"] == 1_000
+    assert result["returned"] == len(result["issues"]) == 1_000 - result["issues_dropped"] > 0
     assert result["truncated"] is True
     assert result["size_truncated"] is True
-    assert "issues" not in result
     assert mcp_result_size(result) <= BUDGET_BYTES

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import cast
 
 import pytest
 
+from md_mcp.analysis import manifest
 from md_mcp.analysis.manifest import (
     _loc_files,
     _scan_files,
@@ -26,7 +28,7 @@ from md_mcp.indexes import (
     TraitIndex,
 )
 from md_mcp.indexes.event import _parse_event_file
-from md_mcp.util.response import BUDGET_BYTES, mcp_result_size
+from md_mcp.util.response import BUDGET_BYTES, enforce_budget, mcp_result_size
 from tests.support.indexes import write_loc
 from tests.support.mod import make_mod_root
 
@@ -117,6 +119,26 @@ def test_manifest_limit_per_category(fake_mod_root, cache_dir):
     )
     assert len(result["focuses"]) == 1
     assert result.get("focuses_truncated") is True
+
+
+def test_manifest_cuts_every_category_when_the_lists_are_too_big(
+    fake_mod_root, cache_dir, monkeypatch
+):
+    indexes = _build_indexes(fake_mod_root, cache_dir)
+    full = list_country_content("TST", fake_mod_root, include=["*"], indexes=indexes)
+    assert not any(full[f"{name}_truncated"] for name in full["counts"])
+    monkeypatch.setattr(
+        manifest, "enforce_budget", partial(enforce_budget, budget=mcp_result_size(full) - 1)
+    )
+
+    cut = list_country_content("TST", fake_mod_root, include=["*"], indexes=indexes)
+
+    longest = max(len(cut[name]) for name in cut["counts"])
+    assert 0 < longest < max(cut["counts"].values())
+    for name, count in cut["counts"].items():
+        assert cut[name] == full[name][:longest]
+        assert cut[f"{name}_truncated"] is (count > longest)
+    assert cut["size_truncated"] is True
 
 
 def test_scan_files_walks_submod_then_mod_with_dedupe(tmp_path):

@@ -142,12 +142,11 @@ def list_country_content(
     counts = {cat: len(items) for cat, items in raw.items()}
     result: dict = {"ok": True, "tag": tag_upper, "counts": counts}
 
+    limit = max(limit_per_category, 0)
     for cat, items in raw.items():
         if cat in wanted_full:
-            truncated = len(items) > limit_per_category
-            result[cat] = items[:limit_per_category]
-            if truncated:
-                result[f"{cat}_truncated"] = True
+            result[cat] = items[:limit]
+            result[f"{cat}_truncated"] = len(items) > limit
         else:
             # Small sample so the agent knows what shape the IDs take.
             sample = items[:5]

@@ -452,7 +452,7 @@ def test_lint_mixed_check_totals_include_wrapper_omissions(
     assert out["truncated"] is True
 
 
-def test_lint_encoding_wrapper_byte_budget_drop_preserves_counts(tmp_path):
+def test_lint_encoding_wrapper_byte_budget_cut_preserves_counts(tmp_path):
     count = 225
     # The localization collector uses a fixed diagnostic message, so oversized
     # message suffixes are discarded. Put the payload in the parsed file path
@@ -466,10 +466,8 @@ def test_lint_encoding_wrapper_byte_budget_drop_preserves_counts(tmp_path):
     wrapped = lint_loc_encoding_tool(tmp_path, limit=500)
     assert wrapped["total"] == count
     assert wrapped["size_truncated"] is True
-    assert wrapped["issues_dropped"] == count
-    assert wrapped["returned"] == 0
+    assert wrapped["returned"] == len(wrapped["issues"]) == count - wrapped["issues_dropped"] > 0
     assert wrapped["truncated"] is True
-    assert "issues" not in wrapped
 
     out = lint_tool(
         tmp_path,
@@ -482,7 +480,8 @@ def test_lint_encoding_wrapper_byte_budget_drop_preserves_counts(tmp_path):
     assert out["counts"]["error"] == count
     assert out["issues_total_after_filter"] == count
     assert out["truncated"] is True
-    assert out["issues"] == []
+    assert out["issues"]
+    assert [issue["file"] for issue in out["issues"]] == paths[: len(out["issues"])]
     assert len(json.dumps(out, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
 
 
@@ -1245,7 +1244,9 @@ def test_lint_overlay_scope_errors_stay_within_output_budget(tmp_path, monkeypat
         validator_runner=FakeRunner(names=["events"]),
     )
     assert out["ok"] is False
-    assert out["unsupported_overlay_files_dropped"] == len(paths)
+    listed = out["unsupported_overlay_files"]
+    assert out["unsupported_overlay_files_dropped"] == len(paths) - len(listed) > 0
+    assert listed == paths[: len(listed)] != []
     assert len(json.dumps(out).encode("utf-8")) <= BUDGET_BYTES
 
 

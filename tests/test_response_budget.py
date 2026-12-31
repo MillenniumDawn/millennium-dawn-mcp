@@ -104,6 +104,74 @@ def test_enforce_budget_resets_counters_of_a_dropped_key():
     assert out["other_returned"] == 3
 
 
+def test_enforce_budget_keeps_the_longest_page_of_a_list():
+    items = ["x" * 10] * 200
+    result = {
+        "total": 500,
+        "returned": 200,
+        "count": 200,
+        "truncated": False,
+        "items_returned": 200,
+        "items_truncated": False,
+        "limit": 200,
+        "items": items,
+    }
+
+    out = enforce_budget(result, budget=2000, page_keys=("items",))
+
+    kept = len(out["items"])
+    assert 0 < kept < 200
+    assert out == {
+        "total": 500,
+        "returned": kept,
+        "count": kept,
+        "truncated": True,
+        "items_returned": kept,
+        "items_truncated": True,
+        "limit": kept,
+        "items": items[:kept],
+        "items_dropped": 200 - kept,
+        "size_truncated": True,
+    }
+    assert _byte_size(out) <= 2000 < _byte_size({**out, "items": items[: kept + 1]})
+    assert result["items"] is items
+
+
+def test_enforce_budget_cuts_neighbouring_lists_to_one_length():
+    result: dict = {
+        "long": [f"l{n}" for n in range(300)],
+        "wide": [f"w{n}" + "x" * 40 for n in range(100)],
+        "short": ["s0", "s1"],
+        "limit": 300,
+    }
+
+    out = enforce_budget(result, budget=3000, heavy_keys=("long", "wide", "short"))
+
+    kept = len(out["wide"])
+    assert 2 < kept < 100
+    assert out["wide"] == result["wide"][:kept]
+    assert out["long"] == result["long"][:kept]
+    assert out["short"] == result["short"]
+    # The next page of every list starts at the same offset.
+    assert out["limit"] == kept
+    assert (out["long_dropped"], out["wide_dropped"]) == (300 - kept, 100 - kept)
+    assert "short_dropped" not in out
+
+
+def test_enforce_budget_cuts_a_dict_only_when_its_entries_are_counted():
+    entries = {f"country_{n}": "x" * 20 for n in range(100)}
+    result = {"page": entries, "page_returned": 100, "record": entries}
+
+    out = enforce_budget(result, budget=2000, heavy_keys=("record", "page"))
+
+    assert "record" not in out
+    assert out["record_dropped"] == 100
+    kept = out["page_returned"]
+    assert 0 < kept < 100
+    assert list(out["page"]) == list(entries)[:kept]
+    assert out["page_dropped"] == 100 - kept
+
+
 def test_enforce_budget_recounts_pages_before_deciding_what_else_to_drop():
     result = {"first": ["x" * 5000], "second": ["keep"], "returned": 2, "truncated": False}
     expected = {
@@ -204,6 +272,19 @@ def test_fit_prefix_keeps_the_longest_prefix_that_fits():
     assert out["truncated"] is True
     assert _byte_size(out) <= 1500
     assert _byte_size(build(kept + 1)) > 1500
+
+
+def test_fit_prefix_never_tries_more_items_than_the_budget_has_bytes_for():
+    sizes = []
+
+    def build(count: int) -> dict:
+        sizes.append(count)
+        return {"items": [1] * min(count, 5000)}
+
+    out = fit_prefix(build(10**9), 10**9, build, budget=1000)
+
+    assert 0 < len(out["items"]) < 500
+    assert max(sizes[1:]) <= 500
 
 
 def test_fit_prefix_returns_the_empty_prefix_when_nothing_fits():

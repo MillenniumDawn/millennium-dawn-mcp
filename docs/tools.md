@@ -15,6 +15,11 @@ Every list-returning tool is **output-budget aware**: see
 [`output-budgets.md`](./output-budgets.md). The defaults below are designed
 to fit in <5 KB; you opt into bigger responses explicitly.
 
+A page that is too big for one response is cut to the rows that fit, whatever `limit`
+asked for. `truncated` and `size_truncated` are then true, `returned` counts the rows you
+got and `<list>_dropped` the rows left out. The next page starts at `offset + returned`.
+When several lists share one `limit` and `offset`, all of them are cut to the same length.
+
 ---
 
 ## Resolvers — "where is X defined?"
@@ -220,7 +225,10 @@ says the index may be stale. A miss lists files the index could not read in
 Per-country manifest. **Default returns counts + 5-item samples only.** Pass
 `include=["focuses", "events"]` for full lists of those categories, or
 `include=["*"]` for everything. Each included category is capped at
-`limit_per_category` (default 100). An unknown category name returns `ok: false`
+`limit_per_category` (default 100), and `<category>_truncated` says whether it has more.
+If the lists together are too big for one response, all are cut to the same length:
+include fewer categories, or page one with its `find_*` tool, such as
+`find_scripted_triggers(query="UKR_")`. An unknown category name returns `ok: false`
 listing the valid ones.
 
 Categories: `focuses`, `events`, `event_files`, `decisions`, `ideas`,
@@ -802,8 +810,8 @@ grep loop with `find_references` per name.
 - **`include_hits=True`** — adds `hits: [{name, count, samples}]` for the referenced
   names, sliced by the same `limit`/`offset`. `count` is one per name per line.
   `samples` holds at most 3 `{file, line, snippet}` entries (snippet capped at 120
-  characters). A page of `hits` that overflows the 100 KB budget is dropped whole
-  (`hits_dropped`); lower `limit`.
+  characters). If the lists overflow the 100 KB budget, each is cut to the same length and
+  `limit` reports it, so the next page starts at `offset + limit`.
 
 Returns `{ok, kind, file, total, referenced, unreferenced_total, returned, offset,
 limit, truncated, unreferenced}`. `total` is the number of names analysed and
@@ -946,7 +954,7 @@ is common: `05_usa.txt` has 163 groups, about 49 KB. Icons are compared
 case-insensitively. Only a direct `icon = ...` on the focus is read, so icons
 set inside a conditional block are skipped. The list shares `limit` and
 `offset` with `unresolved`, and its `counts` entry reports focuses with an
-icon as `checked` and groups as `unresolved`. If the response budget drops the
+icon as `checked` and groups as `unresolved`. If the response budget cuts the
 list, `duplicate_icons_dropped` and `size_truncated` are set and the totals
 remain.
 
@@ -1132,8 +1140,8 @@ The file is read-only and checked for balanced Paradox syntax before the
 upstream scan. The MCP parser's focus ids are compared with the helper's parsed
 ids; compact or otherwise unrecognized definitions are refused instead of
 reported as empty results. Dates must be valid calendar dates; quoted focus ids
-are refused because the upstream helper strips their quotes. Oversized optional
-lists are dropped with explicit truncation metadata.
+are refused because the upstream helper strips their quotes. Oversized lists are
+cut to one length with explicit truncation metadata.
 
 ### `diff_summary(base?, kinds?, with_ids?, limit?, offset?) -> dict`
 
@@ -1147,8 +1155,8 @@ Structured branch diff vs `base` (default `main`).
   parsed for IDs, so later pages cost only their own files. `total_files` +
   `counts_by_kind` stay accurate regardless. Values below zero are treated as
   zero; keep paging from `offset + files_returned` while `truncated` is true. A
-  page over the response budget comes back without `files` and with
-  `files_dropped`; retry it with a smaller `limit` or `with_ids=False`.
+  page over the response budget is cut to the files that fit, and `files_dropped`
+  counts the others.
 
 Returns `{ok, base, total_files, files_returned, offset, counts_by_kind, truncated, files}`.
 Each file record is `{path, status, kind, added_ids?, removed_ids?, old_path?, id_diff?}`.
@@ -1199,7 +1207,8 @@ other value is rejected with `{ok: false, error}`, as is any `list` outside
 `tree=true` additionally runs upstream `build_call_tree` and adds
 `{tree, node_limit, node_count, tree_truncated}` to the summary or list
 response. `node_limit=100` caps the returned tree. Upstream resets its own
-node budget on every hook, so the response is pruned to that cap.
+node budget on every hook, so the response is pruned to that cap. A tree that is
+too big for the response is pruned further, and `node_limit` reports the cap used.
 
 `flamegraph=true` writes the upstream interactive HTML to
 `<cache_dir>/renders/tick_audit.html` and returns `flamegraph_path` and
@@ -1249,7 +1258,8 @@ details paginated by `limit`/`offset` independently within each year.
 `flagged_years` lists the `{year, busiest_window}` of each year at or over the
 threshold; that year's events are in its `years` entry, which is marked
 `flagged`. `years` retains all annual summaries so later event pages remain
-reachable. Defaults are USA, a 45-day
+reachable; if the events are too many for one response, every year gets a shorter
+page. Defaults are USA, a 45-day
 window, threshold 3, limit 20, and offset 0.
 
 ### `summarize_game_log(path, top?, limit?, offset?, countries?, since?, until?) -> dict`
@@ -1259,7 +1269,8 @@ Run upstream `tools/summarize_game_log.py` read-only for one explicit absolute
 countries, conflicts, politics, annexations, economy, and inflation. `top` caps
 ranked countries; optional `countries` requests country deep dives and `since`
 and `until` apply the upstream date filters. `limit`/`offset` page conflict,
-politics, annexation, economy, inflation, and country-detail maps.
+politics, annexation, economy, inflation, and country-detail maps. If they do not fit
+one response, all are cut to the length that `limit` then reports.
 After resolving symlinks, the file must be under the mod root, the configured
 `uploads_dir` (`MD_MCP_UPLOADS_DIR`), or `Paradox Interactive/Hearts of Iron IV/logs`
 under `~/Documents` or Linux's `~/.local/share`. Relative paths, escapes, other
@@ -1352,7 +1363,8 @@ select a report section (`rule`, `wiring`, `owners`, `matrix`, `graph`, `plans`,
 `offset` page every list independently. `pagination` gives `lists`, how many
 lists the report holds, and `partial`, the total, returned count and truncation of
 each list that did not come back whole, keyed by its path such as `matrix.rows`.
-A list missing from `partial` is complete. Output is budgeted; subprocess errors and invalid country
+A list missing from `partial` is complete. If the report is too big for one response, every
+list is cut as if `limit` had been smaller. Subprocess errors and invalid country
 tags return `{ok: false, error}`.
 
 ### `validation_timing_summary(content, limit?, offset?, include_steps?) -> dict`
@@ -1426,8 +1438,9 @@ never called). `focus_file` is a mod-relative focus `.txt` (or a path inside
 a configured submod overlay) and `tag` is the 2-4 character country tag.
 
 Plan mode returns `{ok, tag, focus_file, focus_changed, loc_file,
-loc_changed, mapping, mapping_count, mapping_total, mapping_truncated,
-changed_total, limit, offset, total, returned, truncated, files}`. `mapping`
+loc_changed, mapping, mapping_count, mapping_total, mapping_returned,
+mapping_truncated, changed_total, limit, offset, total, returned, truncated,
+files}`. `mapping`
 lists only IDs that change (`mapping_total` of them; `mapping_count` counts
 all upstream entries, including aliases and unchanged IDs). The same `limit`
 and `offset` apply to both lists. Keep paging while `mapping_truncated` or
@@ -1448,9 +1461,9 @@ instead.
 Unchanged files stay out of the
 plan, matching the upstream write list. Empty mappings and duplicate
 normalized IDs return the upstream error text. With `loc_file=` (a `.yml`
-path) localisation keys join the plan. If the page exceeds the budget,
-`mapping` is dropped before `files`. Retry the same offset with a smaller
-`limit` when `mapping_dropped` or `files_dropped` is present.
+path) localisation keys join the plan. If the page exceeds the budget, both
+lists are cut to one length and `limit` reports it: the next page starts at
+`offset + limit`.
 
 `path=` fetches one planned file's full new text instead of the page list:
 `{ok, tag, path, root, kind, changed, txt, txt_bytes, txt_returned_bytes,
@@ -1553,7 +1566,8 @@ so you pass `prefix` and it applies to the whole directory.
   `GFX_goal_unknown`).
 - **`limit=100` / `offset=0`** — paginate `txt` and the `new` / `changed` /
   `orphaned` / `deduped` / `conflicts` / `scan_duplicates` lists. Totals stay
-  accurate.
+  accurate. A page that is too big for the response is cut to fewer names, and `limit`
+  in the result is the number used: go on at `offset + limit` while `truncated` is true.
 - **`include_file=True`** — also return `file_txt`, the complete merged
   document. Large files (`goals.gfx`) will trip the output budget and drop it.
 
@@ -1579,7 +1593,7 @@ block is not detected.
 `changed` entries include a replacement `txt` for in-place Edit.
 
 Returns `{ok, txt, new, changed, orphaned, deduped, conflicts, scan_duplicates,
-would_write, exists, scanned, ...}` plus a `*_total` per list.
+would_write, exists, scanned, offset, limit, ...}` plus a `*_total` per list.
 
 ### `generate_missing_loc(focus_ids?, event_ids?, lang?, limit?, offset?, bom_prefix?, file?, target_file?) -> dict`
 

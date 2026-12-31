@@ -244,8 +244,9 @@ def test_focus_overlap_stdio_budget_and_no_write(real_mod_root: Path, tmp_path: 
             payload = json.loads(content.text)
             assert payload["ok"] is True, payload
             assert payload["adjacent_pairs_total"] == len(focus_ids) - 1
-            assert payload["adjacent_pairs_dropped"] == 100
-            assert payload["adjacent_pairs_returned"] == 0
+            kept = len(payload["adjacent_pairs"])
+            assert 0 < kept == payload["adjacent_pairs_returned"]
+            assert payload["adjacent_pairs_dropped"] == 100 - kept
             assert payload["adjacent_pairs_truncated"] is True
             assert len(content.text.encode("utf-8")) <= 100_000
 

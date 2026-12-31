@@ -100,7 +100,7 @@ def test_validate_list_paginates_and_normalizes_bounds(fake_mod_root):
     ]
 
 
-def test_validate_list_budget_guard_drops_oversized_validator_page(fake_mod_root, monkeypatch):
+def test_validate_list_cuts_a_page_that_is_too_big(fake_mod_root, monkeypatch):
     class _Info:
         def __init__(self, name):
             self.name = name
@@ -115,11 +115,10 @@ def test_validate_list_budget_guard_drops_oversized_validator_page(fake_mod_root
 
     assert result["ok"] is True
     assert result["total"] == 2_000
-    assert result["returned"] == 0
+    assert result["returned"] == len(result["validators"]) > 0
     assert result["truncated"] is True
     assert result["size_truncated"] is True
-    assert result["validators_dropped"] == 2_000
-    assert "validators" not in result
+    assert result["validators_dropped"] == 2_000 - result["returned"]
     assert len(json.dumps(result).encode("utf-8")) <= BUDGET_BYTES
 
 
@@ -268,7 +267,9 @@ def test_validate_large_missing_scope_list_is_budgeted(fake_mod_root):
 
     assert result["ok"] is False
     assert result["error"] == f"scope file not found: {files[0]}"
-    assert result["missing_dropped"] == len(files)
+    kept = len(result["missing"])
+    assert result["missing"] == files[:kept] != []
+    assert result["missing_dropped"] == len(files) - kept
     assert result["size_truncated"] is True
     assert len(json.dumps(result).encode("utf-8")) <= BUDGET_BYTES
 

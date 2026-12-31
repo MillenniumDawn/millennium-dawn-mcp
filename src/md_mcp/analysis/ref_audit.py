@@ -331,12 +331,12 @@ def check_refs(
             result["duplicate_icons"] = page
 
     output = enforce_budget(
-        result, heavy_keys=("duplicate_icons", "unresolved", "parse_errors", "index_errors")
+        result,
+        heavy_keys=("duplicate_icons", "unresolved", "parse_errors", "index_errors"),
+        page_keys=("unresolved",),
     )
     if "duplicate_icons_dropped" in output:
-        output["returned_duplicate_icons"] = 0
-    if "unresolved_dropped" in output:
-        output.update(returned=0, truncated=True)
+        output["returned_duplicate_icons"] = len(output.get("duplicate_icons", ()))
     return output
 
 

@@ -23,7 +23,7 @@ from md_mcp.analysis.focus_layout import focus_layout
 from md_mcp.analysis.scope import iter_scope_files
 from md_mcp.config import load as load_settings
 from md_mcp.indexes import FocusIndex
-from md_mcp.util.response import BUDGET_BYTES, enforce_budget, fit_prefix, mcp_result_size
+from md_mcp.util.response import BUDGET_BYTES, enforce_budget, mcp_result_size
 from tests.support.real_mod import focus_file, reference_only
 from tests.support.stdio import server_parameters
 
@@ -234,7 +234,9 @@ def test_positions_keep_a_prefix_over_budget(tmp_path, monkeypatch):
     rel = _write_tree(tmp_path)
     full = focus_layout(tmp_path, None, file=rel, include_positions=True)
     budget = mcp_result_size(full) - 1
-    monkeypatch.setattr(focus_layout_module, "fit_prefix", partial(fit_prefix, budget=budget))
+    monkeypatch.setattr(
+        focus_layout_module, "enforce_budget", partial(enforce_budget, budget=budget)
+    )
 
     out = focus_layout(tmp_path, None, file=rel, include_positions=True)
 
@@ -246,7 +248,6 @@ def test_positions_keep_a_prefix_over_budget(tmp_path, monkeypatch):
 def test_positions_metadata_also_fits_when_diagnostics_fill_budget(tmp_path, monkeypatch):
     rel = _write_tree(tmp_path)
     budget = mcp_result_size(focus_layout(tmp_path, None, file=rel))
-    monkeypatch.setattr(focus_layout_module, "fit_prefix", partial(fit_prefix, budget=budget))
     monkeypatch.setattr(
         focus_layout_module, "enforce_budget", partial(enforce_budget, budget=budget)
     )
@@ -688,7 +689,9 @@ def test_positions_are_trimmed_to_fit_when_over(tmp_path):
     assert out["positions_total"] == 2520
     assert 0 < out["positions_returned"] == len(out["positions"]) < 2520
     assert out["positions_truncated"] is True
-    assert "positions_dropped" not in out
+    # Every list holds the same page, so one offset continues them all.
+    assert out["spacing_warnings_total"] > len(out["spacing_warnings"]) == len(out["positions"])
+    assert out["spacing_warnings_truncated"] is True
     assert "collisions" in out
     assert "collisions_dropped" not in out
     assert out["collisions_total"] == 10

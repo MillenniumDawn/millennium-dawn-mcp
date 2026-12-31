@@ -50,7 +50,7 @@ def test_check_encoding_paginates_violations(fake_mod_root):
     assert result["violations"][0]["file"].split("/")[-1].startswith("bad_")
 
 
-def test_check_encoding_budget_guard_drops_oversized_page(fake_mod_root):
+def test_check_encoding_cuts_a_page_that_is_too_big(fake_mod_root):
     focus_dir = fake_mod_root / "common" / "national_focus"
     files = []
     for i in range(2_000):
@@ -61,11 +61,10 @@ def test_check_encoding_budget_guard_drops_oversized_page(fake_mod_root):
 
     assert result["ok"] is True
     assert result["total"] == 2_000
-    assert result["violations_dropped"] == 2_000
-    assert result["returned"] == 0
+    assert result["returned"] == len(result["violations"]) > 0
+    assert result["violations_dropped"] == 2_000 - result["returned"]
     assert result["truncated"] is True
     assert result["size_truncated"] is True
-    assert "violations" not in result
     assert len(json.dumps(result).encode("utf-8")) <= BUDGET_BYTES
 
 
@@ -73,7 +72,7 @@ def test_many_missing_files_do_not_truncate_empty_violations(fake_mod_root):
     files = ["common/national_focus/test.txt"] + ["missing/unknown_file.txt"] * 2_000
     result = check_encoding(fake_mod_root, files=files)
 
-    assert result["missing_dropped"] == 2_000
+    assert result["missing_dropped"] == 2_000 - len(result["missing"]) > 0
     assert result["violations"] == []
     assert result["truncated"] is False
 

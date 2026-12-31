@@ -15,7 +15,7 @@ from typing import Iterable, Iterator, Optional, Sequence
 
 from ..indexes.base import FileSig, file_signature
 from ..util.pathing import resolve_scope_file
-from ..util.response import coerce_int, enforce_budget, fit_prefix, paginate
+from ..util.response import coerce_int, enforce_budget, paginate
 from .focus_tree import (
     SupportsFilesForTag,
     assemble_tree_instances,
@@ -268,30 +268,13 @@ def focus_layout(
     if not include_positions:
         return enforce_budget(result, heavy_keys=heavy_keys)
     positions_page, positions_truncated, positions_total = paginate(output_positions, offset, limit)
-    # Even an empty page needs room for counters alongside the diagnostics.
     result.update(
         positions_total=positions_total,
-        positions_returned=0,
-        positions=[],
-        positions_truncated=positions_truncated or bool(positions_page),
+        positions_returned=len(positions_page),
+        positions=positions_page,
+        positions_truncated=positions_truncated,
     )
-    base = enforce_budget(result, heavy_keys=heavy_keys)
-    if not base["ok"]:
-        return base
-
-    def with_positions(n: int) -> dict:
-        trimmed = {"size_truncated": True} if n < len(positions_page) else {}
-        return {
-            **base,
-            **trimmed,
-            "positions_returned": n,
-            "positions": positions_page[:n],
-            "positions_truncated": positions_truncated or n < len(positions_page),
-        }
-
-    # Positions take the room the other lists leave, and keep a prefix rather than none.
-    fitted = fit_prefix(with_positions(len(positions_page)), len(positions_page), with_positions)
-    return enforce_budget(fitted, heavy_keys=heavy_keys)
+    return enforce_budget(result, heavy_keys=(*heavy_keys, "positions"))
 
 
 def load_tree_instances(

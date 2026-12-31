@@ -284,7 +284,8 @@ def signatures_for(paths: Iterable[Path], roots: Path | list[Path]) -> dict[str,
     `roots` may be a single root or a list. The first matching root is used for
     relativisation — this lets indexes that span mod + vanilla report a single
     relative path key (e.g. `common/national_focus/USA.txt`) regardless of which
-    base directory the absolute file lives under.
+    base directory the absolute file lives under. Keys use `/` on every platform:
+    tools return them, and compare them with paths the caller wrote.
     """
     root_list = [roots] if isinstance(roots, Path) else roots
     sigs: dict[str, FileSig] = {}
@@ -296,12 +297,12 @@ def signatures_for(paths: Iterable[Path], roots: Path | list[Path]) -> dict[str,
         if p.is_absolute():
             for root in root_list:
                 try:
-                    rel = str(p.relative_to(root))
+                    rel = p.relative_to(root).as_posix()
                     break
                 except ValueError:
                     continue
         if rel is None:
-            rel = str(p)
+            rel = p.as_posix()
         # If callers supply duplicate relative paths, preserve the first root's
         # signature just like resolve_root/collect_files do.
         if rel not in sigs:
@@ -340,9 +341,9 @@ def collect_files(
                     if not p.is_file() or (predicate is not None and not predicate(p)):
                         continue
                     try:
-                        relpath = str(p.relative_to(base))
+                        relpath = p.relative_to(base).as_posix()
                     except ValueError:
-                        relpath = str(p)
+                        relpath = p.as_posix()
                     if relpath in seen:
                         continue
                     seen.add(relpath)

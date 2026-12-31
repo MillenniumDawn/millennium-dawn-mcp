@@ -398,7 +398,7 @@ def test_shim_main_reads_payload_from_private_pipe(monkeypatch, fake_mod_root: P
 
 @pytest.mark.parametrize("mode", ["spawn", "nonzero", "bad_json", "non_object", "timeout"])
 def test_shim_process_failures_are_bounded(monkeypatch, fake_mod_root: Path, mode: str):
-    def fake_run(cmd, *, timeout, encoding, input):
+    def fake_run(cmd, *, timeout, text, input):
         if mode == "spawn":
             raise OSError("spawn denied")
         if mode == "timeout":

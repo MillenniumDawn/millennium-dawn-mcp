@@ -52,7 +52,7 @@ def _damage_entry(idx: GenericTxtIndex, relpath: str, bad_records: Any) -> None:
 
 
 def _rel(subdir: Path, name: str) -> str:
-    return str(subdir / f"{name}.txt")
+    return (subdir / f"{name}.txt").as_posix()
 
 
 @pytest.fixture
@@ -307,6 +307,37 @@ def test_repaired_error_file_recovers_when_source_is_fixed(tmp_path):
     assert second.resolve("TST_bad") is not None
 
 
+# ----- a cache from a version that kept Windows paths ---------------------------
+
+
+@pytest.mark.parametrize("index_cls", [IdeaIndex, LocalisationIndex])
+def test_cache_with_backslash_paths_is_replaced(tmp_path, monkeypatch, index_cls):
+    root = tmp_path / "Mod"
+    write_stepped(root / _IDEA_DIR / "a.txt", _idea("TST_a"), 1)
+    write_stepped(root / _LOC_DIR / "a_l_english.yml", 'l_english:\n K_a: "a"\n', 1)
+    cache = tmp_path / "cache"
+    old = index_cls(root, cache, include_vanilla=False)
+    [relpath] = old.list_files()
+    windows_path = relpath.replace("/", "\\")
+    manifest = old._cache.load_manifest()
+    old._cache.save_manifest({windows_path: manifest[relpath]})
+    if index_cls is IdeaIndex:
+        old._cache.save_data({"files": {windows_path: old._cache.load_data()["files"][relpath]}})
+    else:
+        old._cache.save_shard(windows_path, old._cache.load_shard(relpath)[0], None)
+        old._cache.delete_shard(relpath)
+
+    new = index_cls(root, cache, include_vanilla=False)
+
+    assert new.list_files() == [relpath]
+    assert index_state(new) == scratch_state(index_cls, root, tmp_path, "windows")
+    assert not old._cache.shard_path(windows_path).exists()
+    again = index_cls(root, cache, include_vanilla=False)
+    parsed = spy_parse(again, monkeypatch)
+    assert again.list_files() == [relpath]
+    assert parsed == []
+
+
 # ----- sharded fast path (recovery must not regress it) ------------------------
 
 
@@ -327,7 +358,7 @@ def test_sharded_unusable_records_reparse_only_that_file(tmp_path, monkeypatch, 
     cache = tmp_path / "cache"
     first = LocalisationIndex(root, cache, include_vanilla=False)
     first.ensure_fresh()
-    b = str(Path(_LOC_DIR) / "b_l_english.yml")
+    b = (_LOC_DIR / "b_l_english.yml").as_posix()
     if bad_records == "missing_records":
         first._cache.shard_path(b).write_text(json.dumps({"relpath": b}), encoding="utf-8")
     else:

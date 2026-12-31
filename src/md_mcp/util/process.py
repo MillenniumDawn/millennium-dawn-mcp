@@ -37,7 +37,6 @@ def run_in_group(
     timeout: float,
     cwd: Optional[str] = None,
     text: bool = False,
-    encoding: Optional[str] = None,
     env: Optional[Mapping[str, str]] = None,
     input: Optional[str] = None,
 ) -> subprocess.CompletedProcess:
@@ -45,6 +44,10 @@ def run_in_group(
 
     Raises ``subprocess.TimeoutExpired`` like ``subprocess.run``. Windows uses
     ``taskkill /T /F`` to terminate the process tree.
+
+    Every child is a Python script, so it runs in UTF-8 mode and ``text`` is UTF-8
+    here too. Windows would otherwise use the system code page, which cannot hold
+    most of the mod's text.
     """
     with subprocess.Popen(
         cmd,
@@ -52,9 +55,9 @@ def run_in_group(
         stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=text,
-        encoding=encoding,
-        env=env,
+        encoding="utf-8" if text else None,
+        errors="replace" if text else None,
+        env={**(os.environ if env is None else env), "PYTHONUTF8": "1"},
         start_new_session=True,
     ) as proc:
         try:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -72,7 +71,7 @@ def test_find_indexed_filters_by_query_and_kind_and_pages(fake_mod_root, cache_d
         {
             "id": "TST",
             "kind": "country_tag",
-            "file": str(Path("common/country_tags/test_tags.txt")),
+            "file": "common/country_tags/test_tags.txt",
             "line": 1,
             "country_file": "countries/Testland.txt",
         }

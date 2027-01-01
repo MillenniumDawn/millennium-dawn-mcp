@@ -279,10 +279,26 @@ class Validator:
     def _script_written_variables(self):
         self._seen("script_written_variables")
 
+    def validate_duplicate_event_ids(self):
+        self._seen("duplicate_event_ids")
+
+    def validate_namespace_mismatch(self):
+        self._seen("namespace_mismatch")
+
+    def validate_unused_cosmetic_tags(self):
+        self._seen("unused_cosmetic_tags")
+
+    def validate_unused_cosmetic_tag_colors(self):
+        self._seen("unused_cosmetic_tag_colors")
+
     def run_all_validations(self):
         self._parse_all_ideas()
         self.validate_orphaned_tooltip_keys()
         self._script_written_variables()
+        self.validate_duplicate_event_ids()
+        self.validate_namespace_mismatch()
+        self.validate_unused_cosmetic_tags()
+        self.validate_unused_cosmetic_tag_colors()
         self._seen("scoped_pass")
 """
 )
@@ -301,6 +317,10 @@ def _assert_full_repo_passes(root: Path, mode: str) -> None:
         "parse_all_ideas": "CAN.txt,USA.txt",
         "orphaned_tooltip_keys": "CAN.txt,USA.txt",
         "script_written_variables": "CAN.txt,USA.txt",
+        "duplicate_event_ids": "CAN.txt,USA.txt",
+        "namespace_mismatch": "CAN.txt,USA.txt",
+        "unused_cosmetic_tags": "CAN.txt,USA.txt",
+        "unused_cosmetic_tag_colors": "CAN.txt,USA.txt",
         "scoped_pass": "USA.txt",
     }
 
@@ -308,6 +328,81 @@ def _assert_full_repo_passes(root: Path, mode: str) -> None:
 def test_full_repo_passes_stay_unscoped_under_file_scope(tmp_path):
     for mode in ("isolated", "in_process"):
         _assert_full_repo_passes(tmp_path / mode / "Mod", mode)
+
+
+_SCOPE_AWARE_VALIDATOR = (
+    ISSUE_CLASS
+    + """
+from pathlib import Path
+
+
+class Validator:
+    def __init__(self, mod_path, use_colors=False, staged_only=False, **kwargs):
+        self.mod_path = Path(mod_path)
+        self.staged_only = staged_only
+        self.staged_files = None
+        self._issues = []
+
+    def _collect_files(self, patterns, extra_skip=None, ignore_staged=False):
+        files = sorted(self.mod_path.glob(patterns[0]))
+        if self.staged_only and not ignore_staged:
+            selected = set(self.staged_files or [])
+            files = [
+                path for path in files
+                if path.relative_to(self.mod_path).as_posix() in selected
+            ]
+        return files
+
+    def _seen(self, category):
+        found = {
+            "script": self._collect_files(["common/ideas/*.txt"]),
+            "facts": self._collect_files(["common/ideas/*.txt"], ignore_staged=self.staged_only),
+            "text": self._collect_files(["interface/*.gui"]),
+        }
+        parts = [f"{key}={','.join(p.name for p in files)}" for key, files in found.items()]
+        self._issues.append(
+            _Issue(severity="warning", category=category, file="",
+                   message=f"{self.staged_files} {' '.join(parts)}")
+        )
+
+    def validate_buildings(self):
+        self._seen("buildings")
+
+    def validate_missing_cosmetic_tags(self):
+        self._seen("missing_cosmetic_tags")
+
+    def _get_shared_scan(self):
+        self._seen("shared_scan")
+
+    def run_all_validations(self):
+        self.validate_buildings()
+        self.validate_missing_cosmetic_tags()
+        self._get_shared_scan()
+        self._seen("scoped_pass")
+"""
+)
+
+
+@pytest.mark.parametrize("mode", ["isolated", "in_process"])
+def test_scope_aware_passes_know_that_the_run_is_limited(tmp_path, mode):
+    _write_fixture(tmp_path, "aware_passes", _SCOPE_AWARE_VALIDATOR)
+    (tmp_path / "interface").mkdir()
+    (tmp_path / "interface" / "timers.gui").write_text("guiTypes = {}", encoding="utf-8")
+    scope = "common/ideas/USA.txt"
+
+    result = ValidatorRunner(tmp_path, mode=mode).run(
+        "aware_passes", files=[scope], post_filter=False
+    )
+
+    assert result["scoped"] is True
+    seen = {issue["category"]: issue["message"] for issue in result["issues"]}
+    aware = f"['{scope}'] script=USA.txt facts=CAN.txt,USA.txt text="
+    assert seen == {
+        "buildings": aware,
+        "missing_cosmetic_tags": aware,
+        "shared_scan": f"{aware}timers.gui",
+        "scoped_pass": "None script=USA.txt facts=USA.txt text=",
+    }
 
 
 _MEMO_VALIDATOR = (
@@ -322,8 +417,9 @@ class Validator:
         self.staged_only = staged_only
         self.staged_files = None
         self._issues = []
-        self._shared_cache = {"other": "preserved"}
-        self._shared_txt_memo = None
+        self._shared_cache = {"other": "kept"}
+        self._meta_cache = None
+        self._scans = []
 
     def _collect_files(self, patterns, ignore_staged=False):
         files = sorted(self.mod_path.glob(patterns[0]))
@@ -335,49 +431,73 @@ class Validator:
             ]
         return files
 
-    def _txt_files(self):
-        if "txt_files" not in self._shared_cache:
-            self._shared_cache["txt_files"] = self._collect_files(["common/ideas/*.txt"])
-        return self._shared_cache["txt_files"]
+    def _names(self, scan):
+        self._scans.append(scan)
+        return ",".join(path.name for path in self._collect_files(["common/ideas/*.txt"]))
 
-    def _scan(self):
-        if self._shared_txt_memo is None:
-            self._shared_txt_memo = [path.name for path in self._txt_files()]
-        return self._shared_txt_memo
-
-    def validate_add_resistance_tooltip(self):
-        self._scan()
-        self._fresh_scan_memo = ["scoped"]
-
-    def validate_orphaned_tooltip_keys(self):
-        names = ",".join(self._scan())
-        if getattr(self, "_fresh_scan_memo", None):
-            names = "stale:" + names
+    def _seen(self, category):
+        for key in ("txt_files", "cosmetic_both_tags"):
+            if key not in self._shared_cache:
+                self._shared_cache[key] = self._names(key)
+        if self._meta_cache is None:
+            self._meta_cache = self._names("_meta_cache")
+        for attr in ("_shared_txt_memo", "_shared_yml_memo", "_txt_key_refs_memo",
+                     "_script_written_vars", "_added_upstream"):
+            if getattr(self, attr, None) is None:
+                setattr(self, attr, self._names(attr))
+        values = {*self._shared_cache.values(), self._meta_cache, self._shared_txt_memo,
+                  self._shared_yml_memo, self._txt_key_refs_memo, self._script_written_vars,
+                  self._added_upstream}
         self._issues.append(
-            _Issue(severity="warning", category="orphan_scan", message=names, file="")
+            _Issue(severity="warning", category=category, message=" ".join(sorted(values)), file="")
         )
 
+    def validate_orphaned_tooltip_keys(self):
+        self._seen("first_full_pass")
+        self._script_written_variables()
+
+    def _script_written_variables(self):
+        self._seen("other_full_pass")
+
     def run_all_validations(self):
-        self.validate_add_resistance_tooltip()
+        self._seen("scoped_check")
         self.validate_orphaned_tooltip_keys()
+        self._script_written_variables()
+        self._seen("later_scoped_check")
         self._issues.append(
-            _Issue(severity="warning", category=self._shared_cache["other"],
-                   message=",".join(path.name for path in self._txt_files()), file="")
+            _Issue(severity="warning", category="scans", message=" ".join(self._scans), file="")
         )
 """
 )
 
 
-def test_full_repo_pass_rebuilds_a_memo_filled_by_an_earlier_scoped_check(tmp_path):
-    for mode in ("isolated", "in_process"):
-        root = tmp_path / mode / "Mod"
-        _write_fixture(root, "memo_scope", _MEMO_VALIDATOR)
-        runner = ValidatorRunner(root, mode=mode)
-        result = runner.run("memo_scope", files=["common/ideas/USA.txt"], post_filter=False)
-        assert result.get("scoped") is True, result
-        assert result["issues"][0]["message"] == "CAN.txt,USA.txt"
-        assert result["issues"][1]["category"] == "preserved"
-        assert result["issues"][1]["message"] == "USA.txt"
+@pytest.mark.parametrize("mode", ["isolated", "in_process"])
+def test_full_passes_and_scoped_checks_keep_their_own_scans(tmp_path, mode):
+    _write_fixture(tmp_path, "memo_scope", _MEMO_VALIDATOR)
+    result = ValidatorRunner(tmp_path, mode=mode).run(
+        "memo_scope", files=["common/ideas/USA.txt"], post_filter=False
+    )
+    assert result.get("scoped") is True, result
+    seen = [(issue["category"], issue["message"]) for issue in result["issues"]]
+    scans = seen.pop()[1].split()
+    assert seen == [
+        ("scoped_check", "USA.txt kept"),
+        ("first_full_pass", "CAN.txt,USA.txt kept"),
+        ("other_full_pass", "CAN.txt,USA.txt kept"),
+        ("other_full_pass", "CAN.txt,USA.txt kept"),
+        ("later_scoped_check", "USA.txt kept"),
+    ]
+    # One scoped scan and one full scan each. A name that upstream added is scanned again.
+    assert {name: scans.count(name) for name in scans} == {
+        "txt_files": 2,
+        "cosmetic_both_tags": 2,
+        "_meta_cache": 2,
+        "_shared_txt_memo": 2,
+        "_shared_yml_memo": 2,
+        "_txt_key_refs_memo": 2,
+        "_script_written_vars": 2,
+        "_added_upstream": 3,
+    }
 
 
 def test_public_scope_spellings_keep_the_same_findings(tmp_path):

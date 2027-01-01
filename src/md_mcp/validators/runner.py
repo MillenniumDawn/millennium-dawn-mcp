@@ -489,21 +489,32 @@ _FULL_REPO_PASSES = (
     "_parse_all_ideas",
     "validate_orphaned_tooltip_keys",
     "_script_written_variables",
+    "validate_duplicate_event_ids",
+    "validate_namespace_mismatch",
+    "validate_unused_cosmetic_tags",
+    "validate_unused_cosmetic_tag_colors",
 )
-# Scans memoized by an earlier scoped check. A later full-repo pass must rebuild them.
-_SCOPED_MEMOS = (
+# Upstream passes that read repo-wide facts themselves once they know that the run is
+# limited, and the extensions that they still need from the whole repo.
+_SCOPE_AWARE_PASSES: dict[str, tuple[str, ...]] = {
+    "validate_buildings": (),
+    "validate_missing_cosmetic_tags": (),
+    # A timer in this text can be the only reader of a flag.
+    "_get_shared_scan": (".yml", ".gui"),
+}
+# Scan results that the full passes must not share with the scoped checks.
+_SCAN_MEMOS = (
     "_shared_txt_memo",
     "_shared_yml_memo",
     "_txt_key_refs_memo",
     "_script_written_vars",
+    "_meta_cache",
 )
+_SCAN_CACHE_KEYS = ("txt_files", "cosmetic_both_tags")
 
 
-def _drop_cached_txt_files(inst) -> None:
-    # Localisation caches the input paths separately from the scan results.
-    cache = getattr(inst, "_shared_cache", None)
-    if isinstance(cache, dict):
-        cache.pop("txt_files", None)
+def _pop_all(mapping: dict[str, object], names: Iterable[str]) -> dict[str, object]:
+    return {name: mapping.pop(name) for name in names if name in mapping}
 
 
 def _configure_file_scope(inst, files: Optional[list[str]]) -> bool:
@@ -535,60 +546,93 @@ def _configure_file_scope(inst, files: Optional[list[str]]) -> bool:
         except OSError, RuntimeError, ValueError:
             return False
 
-    original_staged_only = getattr(inst, "staged_only", False)
-    original_staged_files = getattr(inst, "staged_files", None)
-    if original_staged_only:
+    if getattr(inst, "staged_only", False):
         # Upstream may further exclude extensions or deleted paths from the Git list.
-        accepted = set(_canonical_scope_files(mod_root, original_staged_files) or ())
+        staged_files = getattr(inst, "staged_files", None)
+        accepted = set(_canonical_scope_files(mod_root, staged_files) or ())
         normalized = [path for path in normalized if path in accepted]
 
-    unscoped_depth = 0
+    in_full_pass = False
+    full_extensions: tuple[str, ...] = ()
+
+    @contextlib.contextmanager
+    def limited():
+        saved = getattr(inst, "staged_only", False), getattr(inst, "staged_files", None)
+        inst.staged_only, inst.staged_files = True, normalized
+        try:
+            yield
+        finally:
+            inst.staged_only, inst.staged_files = saved
 
     def scoped_collect(*args, **kwargs):
-        if unscoped_depth:
+        if in_full_pass:
             return collector(*args, **kwargs)
         try:
             bound = signature.bind_partial(*args, **kwargs)
         except TypeError:
             return collector(*args, **kwargs)
+        if full_extensions and all(p.endswith(full_extensions) for p in bound.args[0]):
+            bound.arguments["ignore_staged"] = True
         if bound.arguments.get("ignore_staged", False):
+            return collector(*bound.args, **bound.kwargs)
+        with limited():
             return collector(*args, **kwargs)
-        try:
-            inst.staged_files = normalized
-            inst.staged_only = True
-            return collector(*args, **kwargs)
-        finally:
-            inst.staged_only = original_staged_only
-            inst.staged_files = original_staged_files
 
+    # Scoped and full scans stay apart: a full pass never reads a scoped scan, and all
+    # full passes share one scan of the repo.
+    attrs = vars(inst)
+    cache = getattr(inst, "_shared_cache", {})
     initial_attrs: set[str] = set()
+    unscanned = {name: attrs[name] for name in _SCAN_MEMOS if name in attrs}
+    full_memos: dict[str, object] = {}
+    full_cache: dict[str, object] = {}
 
-    def unscoped(method):
+    def full(method):
         @functools.wraps(method)
-        def run_unscoped(*args, **kwargs):
-            nonlocal unscoped_depth
-            # Drop scans filled by an earlier scoped check, including memos the
-            # current checkout added after this adapter was written.
-            for attr, value in list(inst.__dict__.items()):
-                if callable(value):
-                    continue
-                if attr in _SCOPED_MEMOS or attr not in initial_attrs:
-                    inst.__dict__[attr] = None
-            _drop_cached_txt_files(inst)
-            unscoped_depth += 1
+        def run_full(*args, **kwargs):
+            nonlocal in_full_pass, full_memos, full_cache
+            if in_full_pass:
+                return method(*args, **kwargs)
+            # Upstream may keep scans under names that it added after this adapter was written.
+            added = [k for k, v in attrs.items() if k not in initial_attrs and not callable(v)]
+            scoped_memos = _pop_all(attrs, {*_SCAN_MEMOS, *added})
+            scoped_cache = _pop_all(cache, _SCAN_CACHE_KEYS)
+            attrs.update(unscanned | full_memos)
+            cache.update(full_cache)
+            in_full_pass = True
             try:
                 return method(*args, **kwargs)
             finally:
-                unscoped_depth -= 1
-                _drop_cached_txt_files(inst)
+                in_full_pass = False
+                full_memos = _pop_all(attrs, _SCAN_MEMOS)
+                full_cache = _pop_all(cache, _SCAN_CACHE_KEYS)
+                attrs.update(scoped_memos)
+                cache.update(scoped_cache)
 
-        return run_unscoped
+        return run_full
+
+    def scope_aware(method, extensions):
+        @functools.wraps(method)
+        def run_limited(*args, **kwargs):
+            nonlocal full_extensions
+            full_extensions = extensions
+            try:
+                with limited():
+                    return method(*args, **kwargs)
+            finally:
+                full_extensions = ()
+
+        return run_limited
 
     try:
         for name in _FULL_REPO_PASSES:
             method = getattr(inst, name, None)
             if callable(method):
-                setattr(inst, name, unscoped(method))
+                setattr(inst, name, full(method))
+        for name, extensions in _SCOPE_AWARE_PASSES.items():
+            method = getattr(inst, name, None)
+            if callable(method):
+                setattr(inst, name, scope_aware(method, extensions))
         inst._collect_files = scoped_collect
         initial_attrs.update(inst.__dict__)
     except AttributeError, TypeError:

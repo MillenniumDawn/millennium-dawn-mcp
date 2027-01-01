@@ -134,6 +134,9 @@
   is, since `limit` only pages error lists. Issue #440.
 - `validate` keeps the first complete issues that fit the response budget and
   reports `truncated: true` when it omits details.
+- `validate` and `lint` limited to some files no longer report cosmetic tags,
+  variables, event namespaces or country files as missing when another file has
+  them. They also find an event ID that another file uses already. Issue #521.
 - `md-mcp build-index` reports a file that vanished before parsing as `file not
   found`, as the server does, instead of `parser worker failed`. Issue #436.
 - `parse_string` accepts a leading BOM without shifting source offsets.

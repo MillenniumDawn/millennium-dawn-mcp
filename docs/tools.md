@@ -521,17 +521,16 @@ for "check this code's quality."
   scopes from a distinct overlay worktree fail the validator checks before
   dispatch; other selected lint checks still run. Full-tree validator results
   report `validator_root: "base"` when an overlay is configured.
-  - `["auto"]` — select validators by the domain of the files in scope, e.g.
-    a change under `common/national_focus/` runs `focus_tree`,
-    `scripted_params`, `simplifications`, `modifiers`, and `style`; a change
-    under `events/` runs `events`, `on_actions`, and friends; loc `.yml`
-    changes run `localisation`. Relevant `.txt` files under `common/`,
-    `events/`, and `history/` also select `equipment_variants`, which reports
-    `equipment-variant-unavailable` warnings at the consuming variant's file
-    and line when equipment technology is not yet assured.
-    Global cross-reference validators (`variables`, `set_variables`,
-    `cosmetic_tags`) and the slow two
-    (`unused_scripted`, `unused_textures`) are never auto-selected.
+  - `["auto"]` — select validators by the files in scope, the way the mod's CI
+    does. That is about 40 for a script file and 20 for localisation or
+    interface files, and takes a minute or two. Global cross-reference
+    validators (`variables`, `set_variables`, `cosmetic_tags`) are among them:
+    they check your files and look names up in the whole mod. Relevant `.txt`
+    files under `common/`, `events/`, and `history/` also select
+    `equipment_variants`, which reports `equipment-variant-unavailable`
+    warnings at the consuming variant's file and line when equipment
+    technology is not yet assured. The slow two (`unused_scripted`,
+    `unused_textures`) are never auto-selected.
   - `["*"]` — every implicit run-all validator (same exclusions as `validate`).
   - Explicit names run exactly those; sentinels and names union. For example,
     `["history"]` runs `history`, not `history` plus the default `style`.

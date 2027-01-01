@@ -26,7 +26,7 @@ from md_mcp.validators import SLOW_VALIDATORS, ValidatorRunner, available_valida
 from md_mcp.validators import runner as runner_module
 from md_mcp.validators.runner import _collect
 from tests.support.mod import make_mod_root
-from tests.support.real_mod import note_drift
+from tests.support.real_mod import note_drift, script_file
 from tests.support.stdio import server_parameters
 from tests.support.upstream import ISSUE_CLASS, plant_validator
 
@@ -987,13 +987,50 @@ def test_validator_list_against_real_mod(real_mod_root):
         note_drift(f"SLOW_VALIDATORS names validators upstream no longer has: {sorted(gone)}")
 
 
+# One file of each kind that validators read. Most use names that other files define.
+_LIMITED_FILES = (
+    "common/ai_equipment/ARG_naval.txt",
+    "common/characters/ALG.txt",
+    "common/decisions/Country Flag Decisions.txt",
+    "common/ideas/99_ALG_ideas.txt",
+    "common/national_focus/05_algeria.txt",
+    "common/scripted_guis/01_research_scripted_gui.txt",
+    "events/Algeria.txt",
+    "history/countries/ALG - Algeria.txt",
+    "history/states/1-Central Plateau.txt",
+    "history/units/ALG_2000_nsb.txt",
+    "interface/EH_scripted_gui.gui",
+    "localisation/english/MD_focus_ALG_l_english.yml",
+)
+_SHARDS = 4
+
+
+def _only_when_limited(runner: ValidatorRunner, full: dict) -> list[str]:
+    """What a validator reports for a few files although a whole run does not."""
+    files = [script_file(runner.mod_root, path) for path in _LIMITED_FILES]
+    limited = runner.run(full["validator"], files=files)
+    if not limited["ok"]:
+        return [limited["error"]]
+    known = {(i["severity"], i["category"], i["message"]) for i in full["issues"]}
+    extra = [
+        str(issue)
+        for issue in limited["issues"]
+        if (issue["severity"], issue["category"], issue["message"]) not in known
+    ]
+    fileless = sum(runner._attributor().resolve(issue) is None for issue in full["issues"])
+    if limited.get("unattributed", 0) > fileless:
+        extra.append(f"{limited['unattributed']} findings without a file, not {fileless}")
+    return extra
+
+
 @pytest.mark.integration
-def test_run_all_fast_validators(real_mod_root):
+@pytest.mark.parametrize("shard", range(_SHARDS))
+def test_run_all_fast_validators(real_mod_root, shard):
     runner = ValidatorRunner(real_mod_root)
     names = [v.name for v in available_validators(real_mod_root) if v.name not in SLOW_VALIDATORS]
     args = _upstream_args(real_mod_root)
     failures = []
-    for name in names:
+    for name in names[shard::_SHARDS]:
         try:
             result = runner.run(name, args=args.get(name))
         except Exception as e:
@@ -1004,6 +1041,8 @@ def test_run_all_fast_validators(real_mod_root):
             continue
         if "counts" not in result or not isinstance(result.get("issues"), list):
             failures.append(f"{name}: invalid result shape")
+            continue
+        failures += [f"{name}, limited: {found}" for found in _only_when_limited(runner, result)]
 
     assert not failures, "Fast validator failures:\n" + "\n".join(failures)
 

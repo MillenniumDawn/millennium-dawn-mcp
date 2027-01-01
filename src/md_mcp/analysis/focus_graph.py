@@ -7,8 +7,8 @@ full-detail response would blow past every MCP client output cap. So the tool
 has three detail tiers:
 
   * `detail="summary"` (default)
-      Counts + roots + cycles + dangling_prereqs only. Fits in <5 KB.
-      Use this first to see the shape of the tree.
+      Counts + roots + cycles + dangling_prereqs + external_prereqs only. Fits
+      in <5 KB. Use this first to see the shape of the tree.
 
   * `detail="ids"`
       Adds `nodes: [{id, line, kind}]` and `edges: [{from, to, kind}]` — enough
@@ -27,13 +27,15 @@ has three detail tiers:
       cycle, mutex, and unresolved-prerequisite caveats.
       Entries are capped by `node_limit`.
 
-Cycles and dangling prereqs are always computed and returned because they're
-small and load-bearing for review.
+Cycles, dangling prereqs and external prereqs are always computed and returned
+because they're small and load-bearing for review. External prereqs are focuses of
+another tag, mostly shared ones. They are not nodes of the graph, but cycles and
+paths follow them.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Iterable, Iterator
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -43,6 +45,7 @@ from ..util.response import enforce_budget, fit_prefix, paginate
 from .scope import iter_scope_files
 
 _VALID_DETAIL = ("summary", "ids", "full", "paths")
+_SUMMARY_LISTS = ("external_prereqs", "dangling_prereqs", "cycles", "roots")
 
 _DEFAULT_FOCUS_COST = 10.0  # vanilla default when a focus omits `cost`
 _DAYS_PER_COST = 7.0
@@ -67,9 +70,10 @@ def focus_graph(
     """Prerequisite and mutual-exclusion graph of a tag's focuses.
 
     `detail` sets the size of the answer: `summary` gives counts, roots, cycles and
-    dangling ids, `ids` and `full` add nodes and edges, and `paths` adds prerequisite
-    chains with estimated days for `focus_ids`. `node_limit` and `edge_limit` cap the
-    lists. Files that cannot be read or parsed are left out of the graph.
+    prerequisites that are missing or belong to another tag, `ids` and `full` add nodes
+    and edges, and `paths` adds prerequisite chains with estimated days for `focus_ids`.
+    `node_limit` and `edge_limit` cap the lists. Files that cannot be read or parsed are
+    left out of the graph.
     """
     if detail not in _VALID_DETAIL:
         return {
@@ -83,40 +87,42 @@ def focus_graph(
 
     candidate_files = focus_index.files_for_tag(tag)
 
+    def read_focuses(files: Iterable[str]) -> Iterator[dict]:
+        # Files that fail to resolve or parse are left out of the graph.
+        for parsed in iter_scope_files(files, mod_root, vanilla_path, [], submod_root=submod_root):
+            for rec in extract_focus_records(parsed.root, source=parsed.text):
+                yield {**rec, "file": parsed.relpath}
+
     # Always parse fully internally — we need the prereq/mutex links for the
     # graph algorithms regardless of which detail tier the caller asked for.
-    full_nodes: list[dict] = []
-    by_id: dict[str, dict] = {}
-
-    # Files that fail to resolve or parse are left out of the graph.
-    for parsed in iter_scope_files(
-        candidate_files, mod_root, vanilla_path, [], submod_root=submod_root
-    ):
-        for rec in extract_focus_records(parsed.root, source=parsed.text):
-            if not rec["id"].upper().startswith(prefix):
-                continue
-            entry = {**rec, "file": parsed.relpath}
-            full_nodes.append(entry)
-            by_id[rec["id"]] = entry
+    full_nodes = [n for n in read_focuses(candidate_files) if n["id"].upper().startswith(prefix)]
+    by_id = {n["id"]: n for n in full_nodes}
+    external = _external_prerequisites(by_id, focus_index, read_focuses)
+    known = {**by_id, **external}
 
     # Edges + dangling — always computed; cheap relative to the parse.
     all_edges: list[dict] = []
     dangling: list[dict] = []
+    external_links: list[dict] = []
     for n in full_nodes:
         for group in n["prerequisites"]:
             for prereq in group:
                 all_edges.append({"from": prereq, "to": n["id"], "kind": "prereq"})
-                if prereq not in by_id:
+                if prereq not in known:
                     dangling.append({"focus": n["id"], "missing": prereq})
+                elif prereq in external:
+                    place = {key: external[prereq][key] for key in ("file", "line")}
+                    external_links.append({"focus": n["id"], "prereq": prereq, **place})
         for m in n["mutually_exclusive"]:
             all_edges.append({"from": m, "to": n["id"], "kind": "mutex"})
 
     roots = sorted([n["id"] for n in full_nodes if not n["prerequisites"]])
 
-    prereq_succ: dict[str, list[str]] = {n["id"]: [] for n in full_nodes}
-    for e in all_edges:
-        if e["kind"] == "prereq" and e["from"] in prereq_succ:
-            prereq_succ[e["from"]].append(e["to"])
+    prereq_succ: dict[str, list[str]] = {fid: [] for fid in known}
+    for n in (*full_nodes, *external.values()):
+        for prereq in _prerequisite_ids(n):
+            if prereq in prereq_succ:
+                prereq_succ[prereq].append(n["id"])
     cycles = _find_cycles(prereq_succ)
 
     # Subset to focus_ids if requested. Done before truncation so the caller's
@@ -138,6 +144,7 @@ def focus_graph(
         "roots": roots,
         "cycles": cycles,
         "dangling_prereqs": dangling,
+        "external_prereqs": external_links,
     }
 
     if detail == "paths":
@@ -145,9 +152,9 @@ def focus_graph(
             return {"ok": False, "error": "detail='paths' requires focus_ids=[...]"}
         cycle_ids = {fid for cyc in cycles for fid in cyc}
         requested, paths_truncated, paths_total = paginate(focus_ids, 0, node_limit)
-        by_upper = {fid.upper(): fid for fid in by_id}
+        by_upper = {fid.upper(): fid for fid in known}
         result["paths"] = [
-            _path_entry(req, by_upper.get(req.upper()), by_id, cycle_ids) for req in requested
+            _path_entry(req, by_upper.get(req.upper()), known, cycle_ids) for req in requested
         ]
         result["paths_total"] = paths_total
         result["paths_returned"] = len(requested)
@@ -158,7 +165,7 @@ def focus_graph(
             "prerequisite group, not a proven-optimal plan (see path caveats). "
             f"Focuses without an explicit cost count as {_DEFAULT_FOCUS_COST:g}."
         )
-        return enforce_budget(result, heavy_keys=("paths", "dangling_prereqs", "cycles", "roots"))
+        return enforce_budget(result, heavy_keys=("paths", *_SUMMARY_LISTS))
 
     if detail == "summary":
         # Sample a few node IDs so the agent has something concrete to query next.
@@ -168,7 +175,7 @@ def focus_graph(
             "graph, detail='full' with focus_ids=[...] for metadata on a subset, "
             "or detail='paths' with focus_ids=[...] for prereq chains + timing."
         )
-        return enforce_budget(result, heavy_keys=("dangling_prereqs", "cycles", "roots"))
+        return enforce_budget(result, heavy_keys=_SUMMARY_LISTS)
 
     # Pagination for ids/full tiers.
     nodes_total = len(visible_nodes)
@@ -195,9 +202,28 @@ def focus_graph(
         edges_truncated=include_edges and edges_total > len(edges_slice),
     )
     result = _fit_list(result, "edges")
-    return enforce_budget(
-        result, heavy_keys=("edges", "nodes", "dangling_prereqs", "cycles", "roots")
-    )
+    return enforce_budget(result, heavy_keys=("edges", "nodes", *_SUMMARY_LISTS))
+
+
+def _prerequisite_ids(node: dict) -> list[str]:
+    return [prereq for group in node["prerequisites"] for prereq in group]
+
+
+def _external_prerequisites(
+    by_id: dict[str, dict],
+    focus_index: FocusIndex,
+    read_focuses: Callable[[Iterable[str]], Iterator[dict]],
+) -> dict[str, dict]:
+    """Records of the other tags' focuses that those in `by_id` need, directly or indirectly."""
+    found: dict[str, dict] = {}
+    new: Collection[dict] = by_id.values()
+    while new:
+        wanted = {p for node in new for p in _prerequisite_ids(node)} - by_id.keys() - found.keys()
+        files = {fid: hit["file"] for fid in wanted if (hit := focus_index.resolve(fid))}
+        focuses = read_focuses(sorted(set(files.values())))
+        new = [node for node in focuses if files.get(node["id"]) == node["file"]]
+        found |= {node["id"]: node for node in new}
+    return found
 
 
 def _fit_list(result: dict, key: str) -> dict:

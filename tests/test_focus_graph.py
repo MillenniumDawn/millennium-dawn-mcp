@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from functools import partial
 
+import pytest
+
 from md_mcp.analysis import focus_graph as focus_graph_module
 from md_mcp.analysis.focus_graph import _completion_order, focus_graph
 from md_mcp.indexes import FocusIndex
@@ -454,6 +456,106 @@ def test_paths_reports_partially_dangling_group(fake_mod_root, cache_dir):
     assert p["estimated_days"] == 28.0
     assert p["dangling_prereqs"] == ["TST_h_missing"]
     assert "unresolved_prereq_groups" not in p
+
+
+def _write_alliance(fake_mod_root):
+    """TST_l_join needs OTH_l_summit, which needs THR_l_charter, which needs TST_l_root."""
+    _write_tree(
+        fake_mod_root,
+        "TST_alliance",
+        _tree(
+            "alliance_tree",
+            """    focus = { id = TST_l_root x = 0 y = 0 cost = 1 }
+    focus = {
+        id = TST_l_join x = 0 y = 1 cost = 2
+        prerequisite = { focus = OTH_l_summit }
+        prerequisite = { focus = OTH_l_sumit }
+    }
+""",
+        ),
+    )
+    _write_tree(
+        fake_mod_root,
+        "OTH_shared",
+        "# Shared by every member\n"
+        "shared_focus = { id = OTH_l_summit cost = 3 prerequisite = { focus = THR_l_charter } }\n",
+    )
+    _write_tree(
+        fake_mod_root,
+        "THR_shared",
+        "shared_focus = {\n"
+        "    id = THR_l_charter cost = 4\n"
+        "    prerequisite = { focus = TST_l_root }\n"
+        "    prerequisite = { focus = THR_l_missing }\n"
+        "}\n",
+    )
+
+
+def test_only_a_prerequisite_that_no_file_defines_is_dangling(fake_mod_root, cache_dir):
+    _write_alliance(fake_mod_root)
+    index = FocusIndex(fake_mod_root, cache_dir)
+
+    for detail in ("summary", "ids", "full"):
+        g = focus_graph("TST", fake_mod_root, index, detail=detail)
+
+        assert g["dangling_prereqs"] == [{"focus": "TST_l_join", "missing": "OTH_l_sumit"}]
+        assert g["external_prereqs"] == [
+            {
+                "focus": "TST_l_join",
+                "prereq": "OTH_l_summit",
+                "file": "common/national_focus/OTH_shared.txt",
+                "line": 2,
+            }
+        ]
+        assert all(node["id"].startswith("TST_") for node in g.get("nodes", []))
+
+
+def test_paths_follow_the_prerequisites_of_other_tags(fake_mod_root, cache_dir):
+    _write_alliance(fake_mod_root)
+
+    paths = _paths_for(fake_mod_root, cache_dir, ["TST_l_join", "oth_l_summit"])
+
+    join = paths["TST_l_join"]
+    assert join["chain"] == ["TST_l_root", "THR_l_charter", "OTH_l_summit", "TST_l_join"]
+    assert join["estimated_focus_count"] == 4
+    assert join["estimated_days"] == 70.0  # (1 + 4 + 3 + 2) * 7
+    assert join["dangling_prereqs"] == ["OTH_l_sumit", "THR_l_missing"]
+    assert join["unresolved_prereq_groups"] == [
+        {"focus": "TST_l_join", "group": ["OTH_l_sumit"]},
+        {"focus": "THR_l_charter", "group": ["THR_l_missing"]},
+    ]
+    assert paths["OTH_l_summit"]["chain"] == ["TST_l_root", "THR_l_charter", "OTH_l_summit"]
+
+
+def test_a_cycle_through_another_tag_is_reported(fake_mod_root, cache_dir):
+    _write_tree(
+        fake_mod_root,
+        "TST_loop",
+        "shared_focus = { id = TST_m_a prerequisite = { focus = OTH_m_b } }\n"
+        "shared_focus = { id = OTH_m_b prerequisite = { focus = TST_m_a } }\n",
+    )
+
+    g = focus_graph(
+        "TST",
+        fake_mod_root,
+        FocusIndex(fake_mod_root, cache_dir),
+        detail="paths",
+        focus_ids=["TST_m_a"],
+    )
+
+    assert g["cycles"] == [["TST_m_a", "OTH_m_b", "TST_m_a"]]
+    assert "prerequisite cycle" in g["paths"][0]["estimate_unreliable"]
+
+
+@pytest.mark.integration
+def test_real_dangling_prerequisites_are_defined_nowhere(real_mod_root, tmp_path):
+    index = FocusIndex(real_mod_root, tmp_path)
+
+    for tag in sorted({focus_id.partition("_")[0] for focus_id in index.list_keys()}):
+        graph = focus_graph(tag, real_mod_root, index)
+
+        assert [d for d in graph["dangling_prereqs"] if index.resolve(d["missing"])] == []
+        assert all(index.resolve(e["prereq"]) for e in graph["external_prereqs"])
 
 
 def test_paths_deterministic_tie_break(fake_mod_root, cache_dir):

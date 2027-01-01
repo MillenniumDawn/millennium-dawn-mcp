@@ -894,7 +894,7 @@ use the shared text cache (`MD_MCP_TEXT_CACHE_BYTES`).
 Prereq/mutex DAG for a tag's focuses, with **four detail tiers**:
 
 - **`detail="summary"`** (default) — `{node_count, edge_count, roots, cycles,
-  dangling_prereqs, sample_node_ids}`.
+  dangling_prereqs, external_prereqs, sample_node_ids}`.
 - **`detail="ids"`** — adds `nodes: [{id, line, kind, file}]` and `edges: [{from, to, kind}]`.
 - **`detail="full"`** — full per-node metadata (x, y, cost, icon, prereqs, mutex,
   ai_will_do). Always combine with `focus_ids=[...]` or `node_limit` for big tags.
@@ -913,7 +913,12 @@ Prereq/mutex DAG for a tag's focuses, with **four detail tiers**:
 `ids` and `full` return up to `node_limit=100` nodes and `edge_limit=500` edges.
 If the page exceeds the budget, nodes get priority over edges. Check `nodes_returned`,
 `nodes_truncated`, `edges_returned` and `edges_truncated` before using a partial graph.
-`cycles` and `dangling_prereqs` are computed from the whole tree.
+`cycles`, `dangling_prereqs` and `external_prereqs` are computed from the whole tree.
+
+`dangling_prereqs` lists prerequisites that no focus file defines. A prerequisite with
+another tag, such as a shared focus, is in `external_prereqs: [{focus, prereq, file, line}]`.
+It is not a node of the graph and does not count in `node_count`, but `cycles` and the
+paths follow it and count its days.
 
 ### `check_refs(tag?, files?, kinds?, limit?, offset?, counts_only?) -> dict`
 

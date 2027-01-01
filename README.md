@@ -130,8 +130,8 @@ Settings are resolved in this precedence order:
    `descriptor.mod` and `tools/validation/`; then check `cwd/Millennium-Dawn/`
    and `../Millennium-Dawn/`.
 
-Auto-discovery only runs when no mod root is set. A mod root that is set but is not a
-checkout is an error.
+Auto-discovery only runs when no mod root is set. An empty value or a path that
+does not point to a checkout is an error. To use the current directory, pass `.`.
 
 Vanilla HOI4 (`HOI4_PATH`) is **opt-in**. When set, indexes include vanilla
 content; when unset, validators that reference vanilla emit warnings, not

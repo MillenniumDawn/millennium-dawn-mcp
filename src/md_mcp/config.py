@@ -79,7 +79,7 @@ def load(mod_root: str | Path | None = None, submod_root: str | Path | None = No
                 (os.environ.get("MD_MOD_ROOT"), "MD_MOD_ROOT"),
                 (file_cfg.get("mod_root"), f"mod_root in {CONFIG_PATH}"),
             )
-            if value
+            if value is not None
         ),
         (None, ""),
     )

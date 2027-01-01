@@ -83,6 +83,34 @@ def test_a_wrong_mod_root_is_an_error_even_inside_a_checkout(tmp_path, monkeypat
     assert str(exc.value).startswith(f"{source} is not a Millennium-Dawn checkout: {wrong}\n")
 
 
+def test_empty_mod_root_does_not_fall_back_to_a_lower_priority_setting(tmp_path, monkeypatch):
+    checkout = make_mod_root(tmp_path / "Millennium-Dawn")
+    monkeypatch.chdir(checkout)
+    cfg = tmp_path / "config.toml"
+    monkeypatch.setattr(config, "CONFIG_PATH", cfg)
+    cfg.write_text(f"mod_root = '{checkout}'\n", encoding="utf-8")
+    monkeypatch.setenv("MD_MOD_ROOT", str(checkout))
+    with pytest.raises(ModRootNotFound, match="--mod-root must be a nonempty path"):
+        config.load("")
+
+    monkeypatch.setenv("MD_MOD_ROOT", "")
+    with pytest.raises(ModRootNotFound, match="MD_MOD_ROOT must be a nonempty path"):
+        config.load()
+
+
+@pytest.mark.parametrize("value", ['""', '"  "', "false", "123"])
+def test_invalid_config_root_does_not_trigger_discovery(tmp_path, monkeypatch, value):
+    monkeypatch.chdir(make_mod_root(tmp_path / "Millennium-Dawn"))
+    monkeypatch.delenv("MD_MOD_ROOT", raising=False)
+    cfg = tmp_path / "config.toml"
+    monkeypatch.setattr(config, "CONFIG_PATH", cfg)
+    cfg.write_text(f"mod_root = {value}\n", encoding="utf-8")
+
+    with pytest.raises(ModRootNotFound) as exc:
+        config.load()
+    assert str(exc.value) == f"mod_root in {cfg} must be a nonempty path"
+
+
 def test_unrecognized_validator_mode_fails_loudly(tmp_path, monkeypatch):
     root = make_mod_root(tmp_path / "Mod")
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "no-such-config.toml")

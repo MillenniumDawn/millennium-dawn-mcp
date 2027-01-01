@@ -32,6 +32,8 @@ def find_mod_root(
     answer for another checkout. `source` names its setting in the message.
     """
     if explicit is not None:
+        if not isinstance(explicit, (str, Path)) or not str(explicit).strip():
+            raise ModRootNotFound(f"{source} must be a nonempty path")
         root = Path(explicit).expanduser().resolve()
         if _looks_like_mod_root(root):
             return root

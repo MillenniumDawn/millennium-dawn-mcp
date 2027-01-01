@@ -59,6 +59,7 @@ class ContentType:
     encoding_dirs: tuple[str, ...] = ()
     index_class: Any = None
     reference_pattern: Any = None
+    reference_lead: Any = None
     reference_dirs: tuple[str, ...] = ()
     reference_extensions: tuple[str, ...] = ()
     manifest_extractor: str | None = None
@@ -328,17 +329,32 @@ def classify_registered_path(path: str, content_types: tuple[ContentType, ...]) 
     return "other"
 
 
-# For each kind, define:
-#   * subdirs to scan (mod-relative)
-#   * extensions to match (.txt usually; .yml for loc)
-#   * a regex generator that, given the target id, returns the pattern to search for
+# How `find_references` finds each kind: a function that builds the pattern for one name, and
+# for names that also stand without a keyword, the text that has to come before it.
 def _identifier(target: str) -> str:
-    return _target_group(re.escape(target))
-
-
-def _target_group(body: str) -> str:
     # The only capture in each pattern: `_active_matches` judges this span.
-    return r'(?<![\w.])("' + body + r'"|' + body + r")(?![\w.])"
+    name = re.escape(target)
+    return rf'(?<![\w.])("{name}"|{name})(?![\w.])'
+
+
+# `UKR.treasury` uses UKR, but `UKR.1` is an event.
+_NOT_NUMBERED = r"(?!\w|\.\d)"
+
+
+def _bare(target: str, before: str = r"\w.", end: str = r"(?![\w.])") -> str:
+    """The target as a whole word anywhere. It comes first, so `re` can jump from hit to hit."""
+    name = re.escape(target)
+    return rf"({name})(?<![{before}]{name}){end}"
+
+
+def _assigned(keywords: str, target: str, fields: str = "") -> str:
+    """`keyword = target`, and `keyword = { field = target }` when `fields` are given.
+
+    `token:target` stores the name itself in a variable, so it counts for every kind.
+    """
+    value = _identifier(target)
+    block = rf"|\{{\s*(?:[^{{}}]*\s)?(?:{fields})\s*=\s*{value}" if fields else ""
+    return rf"\b(?:(?:{keywords})\s*=\s*(?:{value}{block})|token:{value})"
 
 
 def _list_entry(keywords: str, target: str) -> str:
@@ -351,13 +367,30 @@ def _list_entry(keywords: str, target: str) -> str:
     )
 
 
+def _pair_entry(keywords: str, target: str) -> str:
+    """`keyword = { 10 = target }` and `keyword = { target = 10 }`: one side of a pair."""
+    value = _identifier(target)
+    return (
+        rf"\b(?:{keywords})\s*=\s*\{{"
+        + r'(?:[^{}#"]|#[^\n]*+|"[^"\n]*")*?'
+        + rf"(?:=\s*{value}|{value}\s*=)"
+    )
+
+
 def _focus_pattern(target: str) -> re.Pattern:
-    # `focus = X`, `prerequisite = { focus = X }`, `mutually_exclusive = { focus = X }`,
-    # `has_completed_focus = X`, `complete_national_focus = X`,
-    # `mark_focus_tree_layout_dirty` style false-positives skipped.
+    # `focus = X` covers prerequisite, mutually_exclusive, focus_progress and the like;
+    # `target = X` is the one a tree's shortcut jumps to.
     return re.compile(
-        r"\b(?:focus|has_completed_focus|complete_national_focus|unlock_national_focus)\s*=\s*"
-        + _identifier(target)
+        _assigned(
+            "focus|has_completed_focus|complete_national_focus|unlock_national_focus"
+            "|relative_position_id|shared_focus|target|current|has_shine_effect_on_focus"
+            "|activate_shine_on_focus|deactivate_shine_on_focus",
+            target,
+        )
+        + "|"
+        + _list_entry("ai_national_focuses|focuses|focus", target)
+        + "|"
+        + _pair_entry("focus_factors", target)
     )
 
 
@@ -365,128 +398,124 @@ def _event_pattern(target: str) -> re.Pattern:
     # `country_event = X`, `country_event = { id = X ... }`, `news_event = X`, etc.
     event_kinds = "|".join(re.escape(kind) for kind in EVENT_KINDS)
     return re.compile(
-        rf"\b(?:{event_kinds})\s*=\s*(?:"
-        + _identifier(target)
-        + r"|\{\s*(?:[^{}]*\s)?id\s*=\s*"
-        + _identifier(target)
-        + r")"
+        _assigned(event_kinds, target, "id")
+        + "|"
+        + _assigned("on_win|on_lose|on_cancel", target)
+        + "|"
+        + _pair_entry("random_events", target)
     )
 
 
 def _decision_pattern(target: str) -> re.Pattern:
-    # `activate_decision = X`, `unlock_decision_tooltip = X`, decision target in tooltips.
+    # `decision = X` and `mission = X` name it inside the blocks of the other effects.
     return re.compile(
-        r"\b(?:activate_decision|unlock_decision_tooltip|remove_decision|decision)\s*=\s*"
-        + _identifier(target)
+        _assigned(
+            "has_decision|activate_decision|remove_decision|remove_decision_on_cooldown|decision"
+            "|unlock_decision_tooltip|unlock_decision_category_tooltip|decision_category"
+            "|has_active_mission|activate_mission|activate_mission_tooltip|remove_mission|mission",
+            target,
+        )
     )
 
 
 def _ai_strategy_pattern(target: str) -> re.Pattern:
-    return re.compile(r"\b(?:ai_strategy|has_ai_strategy)\s*=\s*" + _identifier(target))
+    return re.compile(_assigned("ai_strategy|has_ai_strategy", target))
 
 
 def _scripted_gui_pattern(target: str) -> re.Pattern:
-    return re.compile(r"\bscripted_gui\s*=\s*" + _identifier(target))
+    return re.compile(
+        _assigned(
+            "scripted_gui|parent_scripted_gui|send_scripted_gui|receive_scripted_gui"
+            "|ai_test_parent",
+            target,
+        )
+    )
 
 
 def _idea_pattern(target: str) -> re.Pattern:
     return re.compile(
         # Match each swap operand directly so the two sites cannot consume each other.
-        r"\b(?:has_idea|add_ideas?|remove_ideas?|swap_ideas|add_timed_idea)\s*=\s*"
-        + r"(?:"
-        + _identifier(target)
-        + r"|\{\s*(?:[^{}]*\s)?(?:idea|add)\s*=\s*"
-        + _identifier(target)
-        + r")|"
-        + _list_entry("add_ideas|remove_ideas", target)
+        _assigned(
+            "has_idea|add_ideas?|remove_ideas?|swap_ideas|add_timed_idea|modify_timed_idea",
+            target,
+            "idea|add",
+        )
+        + "|"
+        + _assigned("show_ideas_tooltip|activate_advisor|deactivate_advisor|ignore|idea", target)
+        + "|"
+        + _list_entry("add_ideas|remove_ideas|ideas|ignore", target)
+        + "|"
+        + _pair_entry("ideas", target)
     )
 
 
 def _flag_pattern(target: str) -> re.Pattern:
-    return re.compile(
-        r"\b(?:has_country_flag|set_country_flag|clr_country_flag|modify_country_flag"
-        r"|has_global_flag|set_global_flag|clr_global_flag|modify_global_flag"
-        r"|has_state_flag|set_state_flag|clr_state_flag"
-        r"|has_character_flag|set_character_flag|clr_character_flag)\s*=\s*"
-        + r"(?:"
-        + _identifier(target)
-        + r"|\{\s*flag\s*=\s*"
-        + _identifier(target)
-        + r")"
-    )
+    # Countries, states, characters, unit leaders, MIOs, projects and the world carry flags.
+    return re.compile(_assigned(r"(?:has|set|clr|modify)_[a-z_]+_flag", target, "flag"))
 
 
 def _variable_pattern(target: str) -> re.Pattern:
-    # References can be explicit (`var = X`), scoped (`var = ROOT.X`),
-    # or short-form assignments (`set_temp_variable = { X = 10 }`).
-    target_ref = _identifier(target)
-    if "." not in target:
-        target_ref = _target_group(r"(?:[A-Za-z_]\w*\.)?" + re.escape(target))
-    operators = (
-        r"var|has_variable|set_variable|set_temp_variable|add_to_variable|subtract_from_variable"
-        r"|multiply_variable|divide_variable|check_variable|clamp_variable|modulo_variable"
-    )
-    return re.compile(
-        r"\b(?:"
-        + operators
-        + r")\s*=\s*(?:"
-        + target_ref
-        + r"|\{\s*(?:[^{}]*?\s)?(?:var|name)\s*=\s*"
-        + target_ref
-        + r"(?:\s|\})|\{\s*(?:[^{}]*?\s)?"
-        + target_ref
-        + r"\s*=)"
-    )
+    # Scopes stand before it (`ROOT.X`), and more can be read from it (`var:X.gdp_total`).
+    # `_VARIABLE_LEAD` judges what is in front.
+    return re.compile(_bare(target, before=r"\w", end=_NOT_NUMBERED))
 
 
 def _loc_pattern(target: str) -> re.Pattern:
     # Both `KEY:` definitions and `[KEY]` / `$KEY$` references.
-    return re.compile(_identifier(target))
+    return re.compile(_bare(target))
 
 
 def _sprite_pattern(target: str) -> re.Pattern:
-    return re.compile(_identifier(target))
+    return re.compile(_bare(target))
 
 
 def _named_definition_pattern(target: str) -> re.Pattern:
     """Match a top-level definition or direct scripted call by name."""
-    return re.compile(_identifier(target) + r"\s*=\s*(?:\{|[^\s{}#]+)")
+    return re.compile(_bare(target) + r'"?\s*=\s*(?:\{|[^\s{}#]+)')
 
 
 def _country_tag_pattern(target: str) -> re.Pattern:
-    return re.compile(
-        r"\b(?:original_tag|tag|change_tag|set_cosmetic_tag|target_tag|"
-        r"original_tag_to_check|tag_to_check)\s*=\s*(?:"
-        + _identifier(target)
-        + r"|\{\s*(?:tag|original_tag)\s*=\s*"
-        + _identifier(target)
-        + r")"
-    )
+    # Most uses have no keyword of their own: `UKR = { }`, `owner = UKR`, `UKR.treasury`.
+    return re.compile(_bare(target, end=_NOT_NUMBERED))
 
 
 def _character_pattern(target: str) -> re.Pattern:
     return re.compile(
-        r"\b(?:character|has_character|create_character|remove_character|"
-        r"modify_character|set_character|recruit_character|retire_character|"
-        r"promote_character|is_character)\s*=\s*(?:"
+        _assigned(
+            "character|has_character|create_character|remove_character|modify_character"
+            "|set_character|recruit_character|retire_character|promote_character|is_character"
+            "|has_country_leader|can_be_country_leader|is_leader_visible|remove_unit_leader_role"
+            "|activate_advisor|deactivate_advisor|show_unit_leaders_tooltip|scientist"
+            "|override_leader_portrait",
+            target,
+            "character",
+        )
+        # The character as a scope, or its definition.
+        + "|"
         + _identifier(target)
-        + r"|\{\s*character\s*=\s*"
-        + _identifier(target)
-        + r")"
+        + r"\s*=\s*\{"
     )
 
 
 def _trait_pattern(target: str) -> re.Pattern:
     return re.compile(
-        r"\b(?:trait|has_trait|add_trait|remove_trait|remove_leader_trait"
-        r"|add_country_leader_trait|remove_country_leader_trait|has_country_leader_with_trait"
-        r"|add_unit_leader_trait|remove_unit_leader_trait)\s*=\s*(?:"
-        + _identifier(target)
-        + r"|\{\s*trait\s*=\s*"
-        + _identifier(target)
-        + r")|"
+        _assigned(
+            "trait|has_trait|add_trait|remove_trait|remove_leader_trait|can_select_trait"
+            "|add_country_leader_trait|remove_country_leader_trait|has_country_leader_with_trait"
+            "|add_unit_leader_trait|remove_unit_leader_trait|replace_unit_leader_trait"
+            "|add_timed_unit_leader_trait|add_scientist_trait|has_idea_with_trait"
+            "|remove_ideas_with_trait|specialist_advisor_trait|expert_advisor_trait"
+            "|genius_advisor_trait|parent|mutually_exclusive|idea",
+            target,
+            "trait",
+        )
+        + "|"
+        + _assigned("swap_ruler_traits|swap_country_leader_traits", target, "add|remove")
         # Character roles and leader effects list traits as `traits = { a b }`.
-        + _list_entry("traits", target)
+        + "|"
+        + _list_entry("traits|any_parent|all_parents|add_random_trait|idea", target)
+        + "|"
+        + _pair_entry("trait_xp_factor", target)
     )
 
 
@@ -509,167 +538,76 @@ _REFERENCE_PATTERN_BUILDERS = {
 }
 
 
-# Directories to scan per reference kind. Keep the set small to minimise false positives.
-_REFERENCE_DIRS = {
-    "ai_strategy": [
-        "common/ai_strategy",
-        "common/ai_strategy_plans",
-        "common/national_focus",
-        "common/decisions",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "events",
-    ],
-    "scripted_gui": [
-        "common/decisions",
-        "common/scripted_guis",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "events",
-    ],
-    "focus": [
-        "common/national_focus",
-        "events",
-        "common/decisions",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "common/on_actions",
-        "common/ideas",
-    ],
-    "event": [
-        "events",
-        "common/national_focus",
-        "common/decisions",
-        "common/on_actions",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "common/ideas",
-    ],
-    "decision": [
-        "events",
-        "common/national_focus",
-        "common/decisions",
-        "common/on_actions",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-    ],
-    "idea": [
-        "events",
-        "common/national_focus",
-        "common/decisions",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "common/ideas",
-        "common/on_actions",
-        "common/scripted_guis",
-        "common/bop",
-        "common/special_projects/projects",
-        "common/military_industrial_organization/organizations",
-        "history/countries",
-    ],
-    "flag": [
-        "events",
-        "common/national_focus",
-        "common/decisions",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "common/ideas",
-    ],
-    "variable": [
-        "events",
-        "common/national_focus",
-        "common/decisions",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "common/ideas",
-    ],
+# Every bare word in these files is a name that script reads as `token:X`.
+TOKEN_LIST_DIR = "common/synchronized_dynamic_tokens/"
+
+
+def token_list_pattern(target: str) -> re.Pattern:
+    """The target as a bare word, for the files in `TOKEN_LIST_DIR`."""
+    return re.compile(_bare(target))
+
+
+# What stands in front of a name that is also used without a keyword. Group 1 is the
+# keyword; a name that no alternative leads up to is not a reference.
+_FLAT = r"(?:[^{}#]|#[^\n]*\n)*"
+# These name a text, a picture or another definition, which can share a variable's name.
+_NAMING_KEYS = (
+    "name|title|desc|text|tooltip|localization_key|picture|icon|type|ideology|building|group|sfx"
+    r"|id|focus|relative_position_id|has_completed_focus|has_idea|has_tech"
+    r"|\w+_(?:text|tooltip|flag)"
+)
+_VARIABLE_LEAD = re.compile(
+    r"\b("
+    r"(?:set|has|check|clear|clamp|round|randomize|multiply|divide|modulo|add_to|subtract_from)"
+    r"_(?:temp_)?variable(?:_to_random)?"
+    r"|(?:add_to|remove_from|is_in|clear|resize)_(?:temp_)?array|var)\s*=\s*"
+    # `= X`, `= { var = X`, and X as a key of the block: `= { X > 10`.
+    rf"(?:(?:\{{(?:{_FLAT}\s)?(?:var|name|array)\s*=\s*)?"
+    rf"|\{{(?:(?:{_FLAT}[^{{}}#=<>\s])?(?:\s|#[^\n]*\n)+)?)"
+    r'(?:[\w:^@.]*(?:\.|var:))?"?\Z'
+    # A value that is read (`factor = X`, `var:X`), an index (`array^X`, `opinion@X`), and
+    # `[?X]` in a text.
+    rf'|(?:(?<![\w:^@.])(?!(?:{_NAMING_KEYS})\s*=)[\w:^@.]+\s*[=<>]\s*"?|\bvar:|\[\?)'
+    r"(?:[\w:^@.]*(?:[.^]|\w@|var:))?\Z"
+    r"|(?:\^|\w@)\Z"
+)
+_COUNTRY_TAG_LEAD = re.compile(
+    r"(?:\b(original_tag|tag|change_tag|set_cosmetic_tag|target_tag|original_tag_to_check"
+    r"|tag_to_check)\s*=\s*(?:\{\s*(?:[^{}]*\s)?(?:tag|original_tag)\s*=\s*)?)?"
+    r'"?\Z'
+)
+_REFERENCE_LEADS = {"variable": _VARIABLE_LEAD, "country_tag": _COUNTRY_TAG_LEAD}
+
+
+# Every folder that holds script. `gfx` has tens of thousands of images, so only the
+# parts of it with script are walked.
+_SCRIPT_DIRS = (
+    "common",
+    "events",
+    "gfx/army_icons",
+    "gfx/interface/equipmentdesigner",
+    "gfx/train_gfx_database",
+    "history",
+    "interface",
+    "map",
+    "music",
+    "portraits",
+    "tests",
+    "tutorial",
+)
+_LOC_DIR = "localisation/english"
+
+_REFERENCE_DIR_OVERRIDES = {
     # Loc keys are *defined* in localisation/, but *referenced* across all script
     # files (focus titles, event descs, tooltips, custom_effect_tooltip targets).
-    "loc": [
-        "localisation/english",
-        "common/national_focus",
-        "events",
-        "common/decisions",
-        "common/ideas",
-        "common/scripted_localisation",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-    ],
-    "sprite": [
-        "common/national_focus",
-        "common/decisions",
-        "common/ideas",
-        "interface",
-    ],
-    "country_tag": [
-        "common/country_tags",
-        "common/national_focus",
-        "events",
-        "common/decisions",
-        "common/ideas",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "history/countries",
-    ],
-    "character": [
-        "common/characters",
-        "common/on_actions",
-        "common/national_focus",
-        "events",
-        "common/decisions",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "history/countries",
-        "history/units",
-    ],
-    "trait": [
-        "common/ideas",
-        "common/decisions",
-        "common/on_actions",
-        "common/ai_strategy",
-        "common/doctrines",
-        "common/scripted_guis",
-        "common/scripted_localisation",
-        "history/countries",
-        "common/country_leader",
-        "common/unit_leader",
-        "common/characters",
-        "common/national_focus",
-        "events",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "history/units",
-    ],
-    "scripted_effect": [
-        "common/ai_strategy",
-        "common/scripted_guis",
-        "common/scripted_effects",
-        "common/scripted_triggers",
-        "common/national_focus",
-        "events",
-        "common/decisions",
-        "common/ideas",
-        "common/on_actions",
-        "history/countries",
-    ],
-    "scripted_trigger": [
-        "common/ai_strategy",
-        "common/scripted_guis",
-        "common/scripted_triggers",
-        "common/scripted_effects",
-        "common/national_focus",
-        "events",
-        "common/decisions",
-        "common/ideas",
-        "common/on_actions",
-        "history/countries",
-    ],
+    "loc": (_LOC_DIR, *_SCRIPT_DIRS),
+    # Texts show variables as `[?name]`.
+    "variable": (*_SCRIPT_DIRS, _LOC_DIR),
 }
 
 _REFERENCE_EXTENSION_OVERRIDES = {
-    # Loc keys appear in both the defining .yml files and as bare identifiers in
-    # script (.txt) files used as titles / descriptions / tooltip targets.
-    "loc": (".yml", ".txt"),
+    "loc": (".yml", ".txt", ".gui"),
+    "variable": (".txt", ".gui", ".yml"),
     "sprite": (".txt", ".gui", ".gfx"),
 }
 
@@ -740,7 +678,10 @@ def prepare_content_types(content_types: tuple[ContentType, ...]) -> tuple[Conte
         replace(
             item,
             reference_pattern=_REFERENCE_PATTERN_BUILDERS.get(item.name, item.reference_pattern),
-            reference_dirs=tuple(_REFERENCE_DIRS.get(item.name, item.reference_dirs)),
+            reference_lead=_REFERENCE_LEADS.get(item.name, item.reference_lead),
+            reference_dirs=_REFERENCE_DIR_OVERRIDES.get(
+                item.name, item.reference_dirs or _SCRIPT_DIRS
+            ),
             reference_extensions=_REFERENCE_EXTENSION_OVERRIDES.get(
                 item.name, item.reference_extensions or (".txt",)
             ),
@@ -777,6 +718,11 @@ def build_registry_views(content_types: tuple[ContentType, ...]) -> dict[str, An
             item.name: item.reference_pattern
             for item in content_types
             if item.reference_pattern is not None
+        },
+        "reference_leads": {
+            item.name: item.reference_lead
+            for item in content_types
+            if item.reference_lead is not None
         },
         "reference_scan_dirs": {
             item.name: item.reference_dirs
@@ -818,6 +764,7 @@ _VIEWS = build_registry_views(CONTENT_TYPES)
 CONTENT_BY_NAME = _VIEWS["by_name"]
 INDEX_CLASSES = _VIEWS["index_classes"]
 REFERENCE_PATTERNS = _VIEWS["reference_patterns"]
+REFERENCE_LEADS = _VIEWS["reference_leads"]
 REFERENCE_SCAN_DIRS = _VIEWS["reference_scan_dirs"]
 REFERENCE_EXTENSIONS = _VIEWS["reference_extensions"]
 MANIFEST_CATEGORIES = _VIEWS["manifest_categories"]

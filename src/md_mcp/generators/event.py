@@ -43,8 +43,8 @@ def generate_event(
       is_triggered_only  — adds `is_triggered_only = yes`, so only a script can fire the event
       fire_only_once     — adds `fire_only_once = yes`
       picture            — sprite id. A full `GFX_...` id is kept as is; a bare suffix
-                           gets `GFX_` prepended. If omitted, the mod's own picture for
-                           missing art: `GFX_placeholder_news` or `GFX_placeholder_events`
+                           gets `GFX_` prepended. Only news events have a default picture:
+                           `GFX_news_press_conference`
       trigger            — raw paradox-script content for `trigger = { ... }`. The game checks
                            it for a triggered-only event too
       immediate          — raw paradox-script content for `immediate = { ... }`
@@ -79,11 +79,11 @@ def generate_event(
     parts.append(f"\tid = {eid}")
     parts.append(f"\ttitle = {eid}.t")
     parts.append(f"\tdesc = {eid}.d")
-    # The mod's own stand-ins. Its events validator asks for real art as long as they are there.
-    sprite = picture or ("placeholder_news" if kind == "news_event" else "placeholder_events")
-    if not sprite.startswith("GFX_"):
-        sprite = f"GFX_{sprite}"
-    parts.append(f"\tpicture = {sprite}")
+    if picture:
+        sprite = picture if picture.startswith("GFX_") else f"GFX_{picture}"
+        parts.append(f"\tpicture = {sprite}")
+    elif kind == "news_event":
+        parts.append("\tpicture = GFX_news_press_conference")
     parts.append("")
     if is_triggered_only:
         parts.append("\tis_triggered_only = yes")

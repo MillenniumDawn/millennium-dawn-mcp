@@ -167,7 +167,6 @@ def test_event_default_output():
         "\tid = X.1\n"
         "\ttitle = X.1.t\n"
         "\tdesc = X.1.d\n"
-        "\tpicture = GFX_placeholder_events\n"
         "\n"
         "\tis_triggered_only = yes\n"
         "\n"
@@ -565,26 +564,29 @@ def test_focus_icon_keeps_full_gfx_id_and_prefixes_bare_suffix(icon, emitted):
     assert f"\t\ticon = {emitted}" in r["txt"].splitlines()
 
 
+@pytest.mark.parametrize("picture", [None, ""])
+@pytest.mark.parametrize("kind", EVENT_KINDS)
+def test_only_news_events_need_a_default_picture(kind, picture):
+    result = generate_event(namespace="TST", number=1, kind=kind, picture=picture)
+
+    [node] = find_event_nodes(parse_string(result["txt"]), "TST.1")
+    expected = "GFX_news_press_conference" if kind == "news_event" else None
+    assert symbol_or_str(node.get("picture")) == expected
+
+
 @pytest.mark.parametrize(
     ("picture", "emitted"),
     [
-        (None, "GFX_placeholder_events"),
-        ("", "GFX_placeholder_events"),
         ("event_custom", "GFX_event_custom"),
         ("GFX_event_custom", "GFX_event_custom"),
         ("gfx_event_custom", "GFX_gfx_event_custom"),
     ],
 )
-def test_event_picture_keeps_full_gfx_id_and_prefixes_bare_suffix(picture, emitted):
-    r = generate_event(namespace="TST", number=1, picture=picture)
+@pytest.mark.parametrize("kind", ["country_event", "news_event"])
+def test_event_picture_keeps_full_gfx_id_and_prefixes_bare_suffix(kind, picture, emitted):
+    r = generate_event(namespace="TST", number=1, kind=kind, picture=picture)
 
     assert f"\tpicture = {emitted}" in r["txt"].splitlines()
-
-
-def test_news_event_defaults_to_the_wide_placeholder_picture():
-    r = generate_event(namespace="TST", number=1, kind="news_event")
-
-    assert "\tpicture = GFX_placeholder_news" in r["txt"].splitlines()
 
 
 def test_resolved_sprite_name_round_trips_through_focus_and_event(fake_mod_root, cache_dir):
@@ -1594,6 +1596,4 @@ def test_integration_the_mods_validators_accept_the_default_output(real_mod_root
         assert result["ok"], result
         errors += [issue for issue in result["issues"] if issue["severity"] == "error"]
 
-    # The mod asks for real art as long as an event draws its placeholder picture.
-    assert {issue["category"] for issue in errors} == {"placeholder-event-picture"}, errors
-    assert len(errors) == len(events)
+    assert not errors, errors

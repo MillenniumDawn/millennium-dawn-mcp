@@ -82,8 +82,9 @@
 - The generators write script that the mod's validators accept. An event option, a focus or a
   decision logs only next to an effect, a decision has an `ai_will_do`, and `generate_idea` adds
   no `allowed` from the tag. A focus gets only the political search filter unless you pass others.
-  Before, it also got a filter for its country, which only Israel has. Ideas and events without
-  a picture draw the mod's own placeholder. Issue #519.
+  Before, it also got a filter for its country, which only Israel has. Ideas default to `WIP_idea`.
+  News events default to `GFX_news_press_conference`. Other events omit `picture` unless you
+  supply it. Issue #519.
 - `generate_event` writes the `trigger` of a triggered-only event and the `name` of an option,
   keeps the fraction of an `ai_chance`, and refuses an option field it does not know. All of
   these were dropped without a word. Issue #549.

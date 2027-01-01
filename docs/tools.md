@@ -1510,10 +1510,9 @@ the id without the `tag` in front.
 Scaffold a `country_event`/`news_event`/`state_event` block.
 
 `picture` follows the same rule as the focus `icon`: a full `GFX_...` id is
-kept as is and a bare suffix gets `GFX_` prepended. Omitting it gives the
-picture that the mod uses while an event has no art, `GFX_placeholder_news` for
-a news event and `GFX_placeholder_events` for the others. The `events`
-validator reports it (`placeholder-event-picture`) until you replace it.
+kept as is and a bare suffix gets `GFX_` prepended. Only news events require
+a picture. They default to `GFX_news_press_conference`. Other events omit
+`picture` unless you supply it.
 
 `trigger` is written for a triggered-only event too, since the game checks it
 each time the event fires.

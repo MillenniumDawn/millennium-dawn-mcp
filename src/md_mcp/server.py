@@ -18,6 +18,7 @@ from typing import Any, Callable, Optional, TypeVar, cast
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 
+from . import __version__
 from .analysis.diff_summary import diff_summary
 from .analysis.encoding import check_encoding
 from .analysis.focus_graph import focus_graph
@@ -166,7 +167,7 @@ def build_server(settings: Settings):
 
     Returns the MCPServer instance.
     """
-    mcp = MdMcpServer("md-mcp")
+    mcp = MdMcpServer("md-mcp", version=__version__)
     blocking_tools = BoundedOffloader()
     # Embedders and tests close this pool before any subsequent fork.
     cast(Any, mcp)._md_blocking_tools = blocking_tools
@@ -1160,6 +1161,7 @@ def build_server(settings: Settings):
 def main() -> None:  # pragma: no cover — entry point
     """The `md-mcp` command: `serve`, `doctor` or `build-index`."""
     parser = argparse.ArgumentParser(prog="md-mcp", description="MCP server for Millennium Dawn")
+    parser.add_argument("--version", action="version", version=f"md-mcp {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_serve = sub.add_parser("serve", help="Start the MCP server (stdio transport)")
@@ -1181,10 +1183,10 @@ def main() -> None:  # pragma: no cover — entry point
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
 
-    settings = load(
-        getattr(args, "mod_root", None),
-        getattr(args, "submod_root", None),
-    )
+    try:
+        settings = load(args.mod_root, args.submod_root)
+    except RuntimeError as exc:
+        sys.exit(f"md-mcp: {exc}")
 
     if args.cmd == "doctor":
         # Intentional CLI output, not debug leftovers.
@@ -1194,6 +1196,7 @@ def main() -> None:  # pragma: no cover — entry point
             f"submod_root:    {settings.submod_root or '(not configured)'}\n"
             f"vanilla_path:   {settings.vanilla_path or '(not detected)'}\n"
             f"cache_dir:      {settings.cache_dir}\n"
+            f"uploads_dir:    {settings.uploads_dir or '(not configured)'}\n"
             f"validator_mode: {settings.validator_mode}\n"
             f"default_lang:   {settings.default_lang}\n"
             f"loc_langs:      {','.join(settings.loc_langs)}"

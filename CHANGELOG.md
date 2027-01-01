@@ -93,6 +93,13 @@
 - When the mod root cannot be found, the error names where a bad path came from:
   `MD_MOD_ROOT` once under its own name, and the config file `mod_root` as the
   config file, not as `--mod-root`. Issue #438.
+- A wrong `--mod-root`, `MD_MOD_ROOT` or `mod_root` in `config.toml` stops the server with an
+  error. It used to look further and to answer for another Millennium Dawn checkout nearby. A
+  missing `HOI4_PATH` folder and unknown keys in `config.toml` give a warning, `md-mcp doctor`
+  shows `uploads_dir`, configuration errors come without a traceback, and the server tells its
+  version (`md-mcp --version`). Issue #528.
+- Without Pillow, `render_focus_tree` says `pip install Pillow`. It named `md-mcp[render]`,
+  and `md-mcp` on PyPI is another project. Issue #531.
 - `standardize` withholds changed scripts if the input or output fails to parse
   or the formatter drops keys, such as fields in a one-line `focus` or
   `country_event` block. Issue #426. It still allows the empty or log-only reward,

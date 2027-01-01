@@ -174,7 +174,8 @@ def render_focus_tree(
     if args["format"] in ("png", "both") and pil is None:
         return {
             "ok": False,
-            "error": "PNG output needs Pillow (pip install 'md-mcp[render]'); use format='html'.",
+            "error": "PNG output needs Pillow. Run `pip install Pillow` in the environment of "
+            "the server, or use format='html'.",
         }
 
     errors: list[dict] = []

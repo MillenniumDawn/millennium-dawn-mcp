@@ -339,7 +339,9 @@ def test_png_without_pillow_asks_for_html(
     png = _render(mod, tmp_path / "cache", tag="RND")
     page = _render(mod, tmp_path / "cache", tag="RND", format="html")
 
-    assert png["ok"] is False and "Pillow" in png["error"]
+    # `md-mcp` on PyPI is another project, so the hint must not name it.
+    assert png["ok"] is False and "`pip install Pillow`" in png["error"]
+    assert "md-mcp" not in png["error"]
     assert page["ok"] is True and page["icons"]["pillow"] is False
     assert 'class="m"' in Path(page["outputs"]["html"]).read_text(encoding="utf-8")
 

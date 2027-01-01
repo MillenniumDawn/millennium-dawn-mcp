@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
+import sys
+
 import pytest
 
-from md_mcp import config
+from md_mcp import __version__, config
+from md_mcp.server import main
 from md_mcp.util.pathing import ModRootNotFound
 from tests.support.mod import make_mod_root
 
@@ -15,6 +19,30 @@ def test_malformed_config_file_fails_loudly(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CONFIG_PATH", bad)
     with pytest.raises(RuntimeError, match="Could not load configuration file"):
         config._load_file_config()
+
+
+def test_backslashes_in_the_config_file_get_a_hint(tmp_path, monkeypatch):
+    cfg = tmp_path / "config.toml"
+    cfg.write_text('mod_root = "C:\\Users\\me\\Millennium-Dawn"\n', encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_PATH", cfg)
+    with pytest.raises(RuntimeError, match="in single quotes"):
+        config._load_file_config()
+
+
+def test_unknown_config_keys_are_named(tmp_path, monkeypatch, caplog):
+    root = make_mod_root(tmp_path / "Mod")
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(
+        f"modroot = '{root}'\nmod_root = '{root}'\n[server]\nloc_langs = 'de'\n",
+        encoding="utf-8-sig",
+    )
+    monkeypatch.setattr(config, "CONFIG_PATH", cfg)
+    monkeypatch.delenv("MD_MOD_ROOT", raising=False)
+
+    assert config.load().mod_root == root
+
+    [warning] = caplog.messages
+    assert f"Unknown settings in {cfg} are ignored: modroot, server." in warning
 
 
 def test_env_mod_root_wins_over_config_file(tmp_path, monkeypatch):
@@ -35,36 +63,52 @@ def test_explicit_mod_root_wins_over_env(tmp_path, monkeypatch):
     assert config.load(str(explicit_root)).mod_root == explicit_root
 
 
-def test_bad_env_mod_root_is_reported_once_under_its_own_name(tmp_path, monkeypatch):
-    bad = tmp_path / "not-a-mod"
-    bad.mkdir()
-    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "no-such-config.toml")
-    monkeypatch.setenv("MD_MOD_ROOT", str(bad))
-    monkeypatch.chdir(tmp_path)
-
-    with pytest.raises(ModRootNotFound) as exc:
-        config.load()
-
-    message = str(exc.value)
-    assert message.count(str(bad)) == 1
-    assert f"MD_MOD_ROOT env var: {bad}" in message
-    assert "--mod-root:" not in message
-
-
-def test_bad_config_file_mod_root_is_labelled_as_the_config_file(tmp_path, monkeypatch):
-    bad = tmp_path / "not-a-mod"
-    bad.mkdir()
+@pytest.mark.parametrize("source", ["--mod-root", "MD_MOD_ROOT", "mod_root"])
+def test_a_wrong_mod_root_is_an_error_even_inside_a_checkout(tmp_path, monkeypatch, source):
+    checkout = make_mod_root(tmp_path / "Millennium-Dawn")
+    wrong = tmp_path / "md_wrok"
     cfg = tmp_path / "config.toml"
-    cfg.write_text(f'mod_root = "{bad.as_posix()}"\n', encoding="utf-8")
     monkeypatch.setattr(config, "CONFIG_PATH", cfg)
     monkeypatch.delenv("MD_MOD_ROOT", raising=False)
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.chdir(checkout)
+    if source == "MD_MOD_ROOT":
+        monkeypatch.setenv("MD_MOD_ROOT", str(wrong))
+    elif source == "mod_root":
+        cfg.write_text(f"mod_root = '{wrong}'\n", encoding="utf-8")
+        source = f"mod_root in {cfg}"
+
+    with pytest.raises(ModRootNotFound) as exc:
+        config.load(str(wrong) if source == "--mod-root" else None)
+
+    assert str(exc.value).startswith(f"{source} is not a Millennium-Dawn checkout: {wrong}\n")
+
+
+def test_empty_mod_root_does_not_fall_back_to_a_lower_priority_setting(tmp_path, monkeypatch):
+    checkout = make_mod_root(tmp_path / "Millennium-Dawn")
+    monkeypatch.chdir(checkout)
+    cfg = tmp_path / "config.toml"
+    monkeypatch.setattr(config, "CONFIG_PATH", cfg)
+    cfg.write_text(f"mod_root = '{checkout}'\n", encoding="utf-8")
+    monkeypatch.setenv("MD_MOD_ROOT", str(checkout))
+    with pytest.raises(ModRootNotFound, match="--mod-root must be a nonempty path"):
+        config.load("")
+
+    monkeypatch.setenv("MD_MOD_ROOT", "")
+    with pytest.raises(ModRootNotFound, match="MD_MOD_ROOT must be a nonempty path"):
+        config.load()
+
+
+@pytest.mark.parametrize("value", ['""', '"  "', "false", "123"])
+def test_invalid_config_root_does_not_trigger_discovery(tmp_path, monkeypatch, value):
+    monkeypatch.chdir(make_mod_root(tmp_path / "Millennium-Dawn"))
+    monkeypatch.delenv("MD_MOD_ROOT", raising=False)
+    cfg = tmp_path / "config.toml"
+    monkeypatch.setattr(config, "CONFIG_PATH", cfg)
+    cfg.write_text(f"mod_root = {value}\n", encoding="utf-8")
 
     with pytest.raises(ModRootNotFound) as exc:
         config.load()
-
-    assert f"mod_root in {cfg}: {bad}" in str(exc.value)
-    assert "--mod-root:" not in str(exc.value)
+    assert str(exc.value) == f"mod_root in {cfg} must be a nonempty path"
 
 
 def test_unrecognized_validator_mode_fails_loudly(tmp_path, monkeypatch):
@@ -139,7 +183,9 @@ def test_invalid_submod_root_fails_loudly(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("exists", [True, False])
-def test_vanilla_path_is_set_only_when_hoi4_path_is_a_directory(tmp_path, monkeypatch, exists):
+def test_vanilla_path_is_set_only_when_hoi4_path_is_a_directory(
+    tmp_path, monkeypatch, caplog, exists
+):
     root = make_mod_root(tmp_path / "Mod")
     vanilla = tmp_path / "Hearts of Iron IV"
     if exists:
@@ -148,3 +194,34 @@ def test_vanilla_path_is_set_only_when_hoi4_path_is_a_directory(tmp_path, monkey
     monkeypatch.setenv("HOI4_PATH", str(vanilla))
 
     assert config.load(str(root)).vanilla_path == (vanilla.resolve() if exists else None)
+    assert [str(vanilla) in message for message in caplog.messages] == ([] if exists else [True])
+
+
+def _run_cli(monkeypatch, *args):
+    monkeypatch.setattr(sys, "argv", ["md-mcp", *args])
+    with pytest.raises(SystemExit) as stop:
+        main()
+    return stop.value.code
+
+
+def test_doctor_prints_every_setting(tmp_path, monkeypatch, capsys):
+    root = make_mod_root(tmp_path / "Mod")
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "no-such-config.toml")
+
+    assert _run_cli(monkeypatch, "doctor", "--mod-root", str(root)) == 0
+
+    printed = [line.split(":")[0] for line in capsys.readouterr().out.splitlines()]
+    assert sorted(printed) == sorted(field.name for field in dataclasses.fields(config.Settings))
+
+
+def test_a_configuration_error_ends_with_its_message(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "no-such-config.toml")
+
+    code = _run_cli(monkeypatch, "doctor", "--mod-root", str(tmp_path))
+
+    assert str(code).startswith(f"md-mcp: --mod-root is not a Millennium-Dawn checkout: {tmp_path}")
+
+
+def test_version_option(monkeypatch, capsys):
+    assert _run_cli(monkeypatch, "--version") == 0
+    assert capsys.readouterr().out == f"md-mcp {__version__}\n"

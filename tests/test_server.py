@@ -16,6 +16,7 @@ from typing import Any, cast
 import pytest
 from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError, ToolError
 
+from md_mcp import __version__
 from md_mcp import server as server_module
 from md_mcp.config import Settings
 from md_mcp.server import build_server
@@ -230,6 +231,10 @@ def _signature(tool) -> str:
         name if name in required else f"{name}={prop.get('default')!r}"
         for name, prop in schema["properties"].items()
     )
+
+
+def test_the_server_tells_clients_its_version(shared_server):
+    assert shared_server.version == __version__
 
 
 def test_tool_signatures(shared_server):

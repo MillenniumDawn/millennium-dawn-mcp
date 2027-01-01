@@ -77,7 +77,8 @@ The arrows are import direction. Lower modules don't know about higher ones.
 [`config.py`](../src/md_mcp/config.py) for the fields).
 
 Resolution order: CLI flag > env var > `~/.config/md-mcp/config.toml` >
-auto-discovery (`util.pathing.find_mod_root`). Vanilla path is opt-in only;
+auto-discovery (`util.pathing.find_mod_root`). A mod root that is set but wrong is
+an error, never a reason to look for another checkout. Vanilla path is opt-in only;
 indexes degrade gracefully when it's `None`.
 
 `Settings` is constructed once at `serve` startup and threaded through to

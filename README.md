@@ -130,9 +130,13 @@ Settings are resolved in this precedence order:
    `descriptor.mod` and `tools/validation/`; then check `cwd/Millennium-Dawn/`
    and `../Millennium-Dawn/`.
 
+Auto-discovery only runs when no mod root is set. An empty value or a path that
+does not point to a checkout is an error. To use the current directory, pass `.`.
+
 Vanilla HOI4 (`HOI4_PATH`) is **opt-in**. When set, indexes include vanilla
 content; when unset, validators that reference vanilla emit warnings, not
-errors.
+errors. A folder that does not exist is ignored with a warning, as are unknown
+keys in `config.toml`.
 
 Full env-var reference:
 
@@ -164,6 +168,8 @@ default_lang   = "en"
 loc_langs      = "en"   # or ["en", "de"], or "*"
 ```
 
+On Windows, write a path with `/` or in single quotes: `'C:\Users\me\Millennium-Dawn'`.
+
 ### Submods and worktree overlays
 
 Set `MD_MCP_SUBMOD_ROOT` (or `submod_root` in the TOML config) to an existing
@@ -190,6 +196,7 @@ lint/diff tools for submod worktree changes.
 
 ```bash
 md-mcp doctor       # Print resolved configuration and exit
+md-mcp --version    # Print the version and exit
 md-mcp build-index  # Build all indexes and exit (good before first `serve`)
 md-mcp serve        # Run the MCP server on stdio
 ```

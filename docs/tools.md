@@ -674,25 +674,43 @@ can be read, the call returns `ok: false`. An empty `files=[]` checks nothing.
 `limit` (default 200) and `offset` (default 0) paginate violations while
 `checked` and `counts.violations` remain full-scan totals.
 
-### `fix_lint(fixer, path?, content?, offset?) -> dict`
+### `fix_lint(fixer, path?, content?, offset?, fix_indent?, collapse_comment_alignment?) -> dict`
 
 Apply an upstream lint fixer **in-memory** and return the fixed text. The
 `Millennium-Dawn/tools/linting/fix_*.py` scripts only run in pre-commit, so
 hook-less edits bypass them; this tool closes that gap without breaking the
 read-only rule — the caller writes the returned `txt` back via Edit/Write.
 
-- `fixer`: `styling` (tab indent, `===`→`---` in comments, spacing) /
-  `loc_yaml` (tabs, smart quotes, `key:0 "v"`, `key:"v"`, indent,
-  unescaped quotes) / `line_endings` (CRLF→LF) / `log_ids` (mismatched
-  focus/decision log ids) / `changelog` (order top-version entries by
-  untagged first, then alphabetic tag) / `event_option_logs` (remove
-  effect-free option log lines with the upstream detector; requires an
-  `events/` path and refuses logs sharing a physical line with other source) /
-  `cleanup_or` (upstream `tools/cleanup_or.py`: drop single-condition `OR`
-  wrappers, then `AND` wrappers outside an `OR`/`NOT`; `summary` is
-  `{or_blocks, and_blocks}` from upstream's detectors, which report only the
-  outermost redundant `AND` at each spot, so use `changed`, not `fixes`, to
-  tell whether text changed).
+- `fixer`:
+  - `styling` — spacing around `=`, comparisons and braces, and one newline at
+    the end. With `path` it also re-indents by brace depth (upstream's
+    `--fix-indent`), which clears the indentation errors of `validate`. Files
+    outside `common/`, `events/`, `history/` and `music/` keep their indentation.
+  - `loc_yaml` — tabs, smart quotes, `key:0 "v"`, `key:"v"`, indent, unescaped
+    quotes.
+  - `line_endings` — CRLF→LF.
+  - `log_ids` — log lines that name another focus, decision, idea or event
+    option than the one they are in, and `[X.GetName]` where `GetTag` belongs or
+    the reverse (the mod logs countries by tag and states by name). `summary` is
+    `{log_ids, log_getters}`. Covers `common/` and `events/`.
+  - `changelog` — what `merge_changelog.py --fix` does to the top version:
+    one entry format with a closing period, no duplicates
+    (`summary.duplicates_removed`), untagged entries first, then by tag.
+    Conflict markers are an error.
+  - `event_option_logs` — remove effect-free option log lines with the upstream
+    detector; requires an `events/` path and refuses logs sharing a physical
+    line with other source.
+  - `cleanup_or` — upstream `tools/cleanup_or.py`: drop single-condition `OR`
+    wrappers, then `AND` wrappers outside an `OR`/`NOT`; `summary` is
+    `{or_blocks, and_blocks}` from upstream's detectors, which report only the
+    outermost redundant `AND` at each spot, so use `changed`, not `fixes`, to
+    tell whether text changed.
+- `fix_indent`: `styling` only. Defaults to on for `path` and off for `content`,
+  which can be a fragment without its enclosing braces. Pass `true` when
+  `content` is a whole file.
+- `collapse_comment_alignment=true`: `styling` only, upstream's flag of that name.
+  One space before a comment at the end of a line, and `===` in comments becomes
+  `---`.
 - `content`: text to fix — no file access at all. `path`: mod-relative
   source when `content` is omitted; always required for `log_ids` and
   `event_option_logs` (scope is path-based). `loc_yaml` accepts `.yml` only (its tab→space rewrite

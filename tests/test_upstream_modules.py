@@ -180,8 +180,8 @@ def test_fix_lint_and_standardize_share_one_mod_root(tmp_path):
         "    return line.replace('XX', 'YY'), int('XX' in line)\n",
         encoding="utf-8",
     )
-    (tools / "linting" / "check_common_mistakes.py").write_text(
-        "import shared_utils\n\n\ndef _find_focus_log_mismatches(lines):\n    return []\n",
+    (tools / "linting" / "fix_log_ids.py").write_text(
+        "import shared_utils\n\n\ndef _finder_for(filepath):\n    return lambda lines: []\n",
         encoding="utf-8",
     )
     (tools / "standardization" / "standardize_api.py").write_text(

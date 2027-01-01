@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import difflib
-import re
 from pathlib import Path
 
 from ..analysis.diff_summary import GIT_TIMEOUT_READ, branch_changes
 from ..content_registry import classify_content_path
 from ..util.git import GitError, run_git
 from ..util.response import enforce_budget, fit_prefix, paginate
-from .lint_fixers import _load_changelog_core
+from .lint_fixers import _load_changelog_core, fix_changelog
 
 _CHANGELOG = "Changelog.txt"
 # The registry covers IDs, but game assets and some script folders have no index.
@@ -75,8 +74,7 @@ def _preview(mod_root: Path, before: list[str], lines: list[str], items: list[di
             "fix_would_change": False,
             "duplicates_removed": 0,
         }
-    if any(re.match(r"^(?:<<<<<<< |\|{7} |=======\s*$|>>>>>>> )", line) for line in lines):
-        raise ValueError("Resolve changelog conflict markers before sorting.")
+    fixed, removed = fix_changelog(mod_root, lines)
     core = _load_changelog_core(mod_root)
     top = core.top_version(lines)
     version = next((s for s in top if core.VERSION_RE.match(s.lstrip("\ufeff"))), None)
@@ -100,8 +98,6 @@ def _preview(mod_root: Path, before: list[str], lines: list[str], items: list[di
             {"kind": "entry" if in_version else "misplaced", "line": number, "text": line.strip()}
         )
 
-    cleaned, removed = core.clean_lines(lines)
-    fixed = core.order_lines(cleaned)
     for diff in difflib.unified_diff(lines, fixed, _CHANGELOG, _CHANGELOG, n=0):
         items.append({"kind": "fix", "text": diff.rstrip("\r\n")})
     return {

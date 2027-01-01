@@ -15,16 +15,14 @@ Two layers, matching the validator-wrapper convention:
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 from md_mcp.tools import lint_fixers
-from md_mcp.tools.lint_fixers import (
-    LOG_ID_SCOPES,
-    fix_lint_tool,
-)
+from md_mcp.tools.lint_fixers import fix_lint_tool
 from md_mcp.util.response import BUDGET_BYTES, MAX_TEXT_BYTES
 from tests.support.real_mod import copy_tools
 
@@ -94,11 +92,20 @@ def find_redundant_and_blocks(lines):
 
 
 def _standin_fix_styling(replacement: str) -> str:
-    return (
-        "def fix_line(line):\n"
-        '    n = line.count("XX")\n'
-        f'    return line.replace("XX", "{replacement}"), n\n'
-    )
+    return f"""
+def fix_line(line, collapse_comment_alignment=False):
+    n = line.count("XX")
+    if collapse_comment_alignment:
+        line = line.replace("===", "---")
+    return line.replace("XX", "{replacement}"), n
+
+def _in_reindent_scope(filepath):
+    return "interface" not in filepath.split("/")
+
+def _reindent(lines):
+    fixed = [line.replace("    ", "\\t") for line in lines]
+    return fixed, sum(old != new for old, new in zip(lines, fixed))
+"""
 
 
 _STANDIN_FIX_LOC_YAML = r"""
@@ -129,10 +136,38 @@ def _find_decision_log_mismatches(lines):
     return out
 """
 
+_STANDIN_FIX_LOG_IDS = r"""
+from check_common_mistakes import _find_decision_log_mismatches, _find_focus_log_mismatches
+
+def _finder_for(filepath):
+    if "common/national_focus" in filepath:
+        return _find_focus_log_mismatches
+    if "common/decisions" in filepath:
+        return _find_decision_log_mismatches
+    if "common/" in filepath:
+        return lambda _lines: []
+    return None
+"""
+
+# Upstream added this one later than the finders above.
+_STANDIN_LOG_GETTERS = r"""
+def _find_log_subject_names(lines, decisions=False):
+    for i, line in enumerate(lines):
+        start = line.find("GetName")
+        if start >= 0:
+            yield i, start, start + 7, "GetTarget" if decisions else "GetTag", "GetName"
+        if "Germany" in line:
+            yield i, line.find("Germany"), len(line), None, "Germany"
+"""
+
 _STANDIN_CHECK_CHANGELOG = r"""
 def check_lines(lines):
     return [f"line {i}: untagged entry must come before [USA] (line 2)"
             for i, line in enumerate(lines, 1) if line.startswith("- untagged-late")]
+
+def clean_lines(lines):
+    kept = [line for line in lines if "duplicate" not in line]
+    return kept, [line for line in lines if "duplicate" in line]
 
 def order_lines(lines):
     return [line.replace("untagged-late", "untagged-first") for line in lines]
@@ -148,6 +183,9 @@ def _plant_upstream(root: Path, *, styling_replacement: str = "YY") -> None:
     )
     (linting / "fix_loc_yaml.py").write_text(_STANDIN_FIX_LOC_YAML, encoding="utf-8")
     (linting / "check_common_mistakes.py").write_text(_STANDIN_CHECK_COMMON, encoding="utf-8")
+    (linting / "fix_log_ids.py").write_text(
+        _STANDIN_FIX_LOG_IDS + _STANDIN_LOG_GETTERS, encoding="utf-8"
+    )
     (linting / "check_changelog.py").write_text(_STANDIN_CHECK_CHANGELOG, encoding="utf-8")
     (root / "tools" / "cleanup_or.py").write_text(_STANDIN_CLEANUP_OR, encoding="utf-8")
 
@@ -173,6 +211,16 @@ def _plant_upstream(root: Path, *, styling_replacement: str = "YY") -> None:
         pytest.param({"fixer": "cleanup_or", "path": "loc.yml"}, ".txt", id="cleanup-or-given-yml"),
         pytest.param({"fixer": "styling", "path": "../outside.txt"}, "", id="path-traversal"),
         pytest.param({"fixer": "styling", "path": "common/nope.txt"}, "", id="missing-file"),
+        pytest.param(
+            {"fixer": "loc_yaml", "content": "a", "fix_indent": True},
+            "only apply to fixer=styling",
+            id="indent-option-of-another-fixer",
+        ),
+        pytest.param(
+            {"fixer": "changelog", "content": "<<<<<<< HEAD\n- untagged-late\n"},
+            "conflict markers",
+            id="changelog-with-conflicts",
+        ),
     ],
 )
 def test_fix_lint_rejects_bad_arguments(tmp_path, arguments, error):
@@ -186,16 +234,29 @@ def test_fix_lint_rejects_bad_arguments(tmp_path, arguments, error):
     assert error in out["error"]
 
 
-def test_changelog_fixer_uses_order_lines_without_writing(tmp_path):
+def test_changelog_fixer_cleans_and_orders_without_writing(tmp_path):
     _plant_upstream(tmp_path)
-    source = "- untagged-late\n- [USA] tagged\n"
+    source = "- untagged-late\n- duplicate\n- [USA] tagged\n"
 
     out = fix_lint_tool(tmp_path, fixer="changelog", content=source)
 
     assert out["ok"] is True
     assert out["changed"] is True
+    assert out["summary"] == {"duplicates_removed": 1}
     assert out["txt"] == "- untagged-first\n- [USA] tagged\n"
     assert not (tmp_path / "Changelog.txt").exists()
+
+
+def test_changelog_fixer_of_an_older_checkout_is_an_error(tmp_path):
+    _plant_upstream(tmp_path)
+    (tmp_path / LINTING / "check_changelog.py").write_text(
+        "def order_lines(lines):\n    return lines\n", encoding="utf-8"
+    )
+
+    out = fix_lint_tool(tmp_path, fixer="changelog", content="- entry\n")
+
+    assert out["ok"] is False
+    assert "clean_lines" in out["error"]
 
 
 def test_changelog_helpers_are_reloaded_when_mod_root_changes(tmp_path):
@@ -208,6 +269,7 @@ def test_changelog_helpers_are_reloaded_when_mod_root_changes(tmp_path):
         checker.parent.mkdir(parents=True, exist_ok=True)
         checker.write_text(
             "def check_lines(lines):\n    return []\n"
+            "def clean_lines(lines):\n    return lines, []\n"
             f"def order_lines(lines):\n    return [{label!r} + line for line in lines]\n",
             encoding="utf-8",
         )
@@ -244,6 +306,72 @@ def test_styling_normalizes_trailing_newline(tmp_path):
     assert out["txt"] == "a YY b\n"
     out = fix_lint_tool(tmp_path, fixer="styling", content="a XX b\n\n\n")
     assert out["txt"] == "a YY b\n"
+
+
+def test_styling_ends_a_crlf_file_with_crlf(tmp_path):
+    _plant_upstream(tmp_path)
+    out = fix_lint_tool(tmp_path, fixer="styling", content="a\r\nb")
+    assert out["txt"] == "a\r\nb\r\n"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "fixed"),
+    [
+        pytest.param({"path": "common/x.txt"}, "\ta === b\n", id="file"),
+        pytest.param({"path": "common/x.txt", "fix_indent": False}, None, id="file-opted-out"),
+        pytest.param({"path": "interface/x.txt"}, None, id="file-outside-upstream-scope"),
+        pytest.param({"content": "    a === b\n"}, None, id="content-can-be-a-fragment"),
+        pytest.param(
+            {"content": "    a === b\n", "fix_indent": True}, "\ta === b\n", id="content-on-request"
+        ),
+        pytest.param(
+            {"path": "common/x.txt", "collapse_comment_alignment": True},
+            "\ta --- b\n",
+            id="comments-on-request",
+        ),
+    ],
+)
+def test_styling_indentation_and_comments(tmp_path, arguments, fixed):
+    _plant_upstream(tmp_path)
+    for folder in ("common", "interface"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "x.txt").write_text("    a === b\n", encoding="utf-8")
+
+    out = fix_lint_tool(tmp_path, fixer="styling", **arguments)
+
+    assert out["ok"] is True
+    assert out.get("txt") == fixed
+    assert out["summary"]["lines_reindented"] == out["fixes"] == int(fixed is not None)
+
+
+def test_styling_works_on_a_checkout_without_reindent(tmp_path):
+    _plant_upstream(tmp_path)
+    (tmp_path / LINTING / "fix_styling.py").write_text(
+        "def fix_line(line):\n    return line.replace('XX', 'YY'), line.count('XX')\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "x.txt").write_text("    a XX b\n", encoding="utf-8")
+
+    out = fix_lint_tool(tmp_path, fixer="styling", path="x.txt")
+
+    assert out["txt"] == "    a YY b\n"
+
+
+def test_absolute_path_gives_the_same_answer(tmp_path):
+    _plant_upstream(tmp_path)
+    _write(tmp_path, "Changelog.txt", "- untagged-late\n")
+    _write(tmp_path, "common/decisions/x.txt", "DECBAD GetName    \n")
+    _write(tmp_path, "interface/x.txt", "    XX\n")
+
+    for fixer, rel in (
+        ("changelog", "Changelog.txt"),
+        ("log_ids", "common/decisions/x.txt"),
+        ("styling", "common/decisions/x.txt"),
+        ("styling", "interface/x.txt"),
+    ):
+        relative = fix_lint_tool(tmp_path, fixer=fixer, path=rel)
+        assert relative["changed"] is True
+        assert fix_lint_tool(tmp_path, fixer=fixer, path=str(tmp_path / rel)) == relative
 
 
 def test_path_as_metadata_only_with_content(tmp_path):
@@ -387,13 +515,12 @@ def test_log_ids_outside_scope_is_a_note(tmp_path):
     out = fix_lint_tool(
         tmp_path,
         fixer="log_ids",
-        path="events/my_events.txt",
+        path="history/countries/x.txt",
         content="LOGBAD",
     )
     assert out["ok"] is True
     assert out["changed"] is False
     assert "outside fixer scope" in out["note"]
-    assert set(LOG_ID_SCOPES) == {"common/national_focus/", "common/decisions/"}
 
 
 def test_log_ids_focus_span_rewrite(tmp_path):
@@ -406,7 +533,7 @@ def test_log_ids_focus_span_rewrite(tmp_path):
     )
     assert out["ok"] is True
     assert out["changed"] is True
-    assert out["summary"] == {"focus_log_ids": 1}
+    assert out["summary"] == {"log_ids": 1, "log_getters": 0}
     assert out["txt"] == "log = 'x goodid y'\n"
 
 
@@ -419,8 +546,43 @@ def test_log_ids_decision_span_rewrite(tmp_path):
         content="DECBAD\n",
     )
     assert out["ok"] is True
-    assert out["summary"] == {"decision_log_ids": 1}
+    assert out["summary"] == {"log_ids": 1, "log_getters": 0}
     assert out["txt"] == "decid\n"
+
+
+@pytest.mark.parametrize(
+    ("path", "fixed", "log_ids"),
+    [
+        ("common/national_focus/x.txt", "GetTag goodid\n", 1),
+        ("common/decisions/x.txt", "GetTarget LOGBAD\n", 0),
+        ("common/scripted_effects/x.txt", "GetTag LOGBAD\n", 0),
+    ],
+)
+def test_log_ids_fixes_country_getters_too(tmp_path, path, fixed, log_ids):
+    _plant_upstream(tmp_path)
+
+    out = fix_lint_tool(
+        tmp_path, fixer="log_ids", path=path, content="GetName LOGBAD\nin Germany\n"
+    )
+
+    # A literal name has no replacement, so upstream only reports it.
+    assert out["txt"] == fixed + "in Germany\n"
+    assert out["summary"] == {"log_ids": log_ids, "log_getters": 1}
+    assert out["fixes"] == log_ids + 1
+
+
+def test_log_ids_works_on_a_checkout_without_the_getter_check(tmp_path):
+    _plant_upstream(tmp_path)
+    (tmp_path / LINTING / "fix_log_ids.py").write_text(_STANDIN_FIX_LOG_IDS, encoding="utf-8")
+
+    out = fix_lint_tool(
+        tmp_path,
+        fixer="log_ids",
+        path="common/national_focus/x.txt",
+        content="GetName LOGBAD\n",
+    )
+
+    assert out["txt"] == "GetName goodid\n"
 
 
 def test_log_ids_no_mismatch_omits_txt(tmp_path):
@@ -433,7 +595,7 @@ def test_log_ids_no_mismatch_omits_txt(tmp_path):
     )
     assert out["ok"] is True
     assert out["changed"] is False
-    assert out["summary"] == {"focus_log_ids": 0}
+    assert out["summary"] == {"log_ids": 0, "log_getters": 0}
     assert "txt" not in out
 
 
@@ -746,7 +908,7 @@ def test_cleanup_or_truncation_clips_txt(tmp_path):
 # ---------------------------------------------------------------------------
 
 _STYLING_VIOLATIONS = 'focus = {\n\tid = "TEST"\n    # === bad comment ===\n\ta = b   c =  d\n}\n'
-_STYLING_FIXED = 'focus = {\n\tid = "TEST"\n    # === bad comment ===\n\ta = b c = d\n}\n'
+_STYLING_FIXED = 'focus = {\n\tid = "TEST"\n\t# === bad comment ===\n\ta = b c = d\n}\n'
 
 _LOC_BODY = (
     "l_english:\n"
@@ -805,11 +967,11 @@ def test_integration_styling_roundtrip(upstream_root):
     out = fix_lint_tool(upstream_root, fixer="styling", path=rel)
     assert out["ok"] is True
     assert out["changed"] is True
-    assert out["fixes"] == 1
+    assert out["fixes"] == 2
     assert out["txt"] == _STYLING_FIXED
 
     # The server never writes, so the fixpoint check feeds txt back in.
-    again = fix_lint_tool(upstream_root, fixer="styling", content=out["txt"])
+    again = fix_lint_tool(upstream_root, fixer="styling", content=out["txt"], fix_indent=True)
     assert again["changed"] is False
     assert again["fixes"] == 0
     assert "txt" not in again
@@ -885,13 +1047,13 @@ def test_integration_focus_log_id_roundtrip(upstream_root):
     out = fix_lint_tool(upstream_root, fixer="log_ids", path=rel)
     assert out["ok"] is True
     assert out["changed"] is True
-    assert out["summary"] == {"focus_log_ids": 1}
+    assert out["summary"] == {"log_ids": 1, "log_getters": 0}
     assert out["txt"] == _FOCUS_LOG_FIXED
 
     # log_ids needs the path for scope detection even in content mode.
     again = fix_lint_tool(upstream_root, fixer="log_ids", path=rel, content=out["txt"])
     assert again["changed"] is False
-    assert again["summary"] == {"focus_log_ids": 0}
+    assert again["summary"] == {"log_ids": 0, "log_getters": 0}
 
 
 @pytest.mark.integration
@@ -902,12 +1064,159 @@ def test_integration_decision_log_id_roundtrip(upstream_root):
     out = fix_lint_tool(upstream_root, fixer="log_ids", path=rel)
     assert out["ok"] is True
     assert out["changed"] is True
-    assert out["summary"] == {"decision_log_ids": 1}
+    assert out["summary"] == {"log_ids": 1, "log_getters": 0}
     assert out["txt"] == _DECISION_LOG_FIXED
 
     again = fix_lint_tool(upstream_root, fixer="log_ids", path=rel, content=out["txt"])
     assert again["changed"] is False
-    assert again["summary"] == {"decision_log_ids": 0}
+    assert again["summary"] == {"log_ids": 0, "log_getters": 0}
+
+
+_UNTIDY_SCRIPT = (
+    "ideas = {\n"
+    "    country = {\n"
+    "\t\t\tTAG_idea = { # ==== head ====\n"
+    "\t\tcost=1   # note\n"
+    "\t}\n"
+    "\t}\n"
+    "}\n\n\n"
+)
+_UNTIDY_CHANGELOG = (
+    "v1.0.0\n\nContent:\n"
+    "- [USA] Added  a focus \n"
+    " - Added an event\n"
+    " - Added an event.\n\n\n"
+    "Bugfixes:\n - Fixed it.\n"
+)
+
+
+def _log(message: str) -> str:
+    return f'log = "[GetDateText]: [Root.GetName]: {message}"'
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("fixer", "options", "command", "rel", "source"),
+    [
+        pytest.param(
+            "styling",
+            {},
+            ["linting/fix_styling.py", "--fix-indent"],
+            "common/ideas/x.txt",
+            _UNTIDY_SCRIPT,
+            id="styling",
+        ),
+        pytest.param(
+            "styling",
+            {"fix_indent": False, "collapse_comment_alignment": True},
+            ["linting/fix_styling.py", "--collapse-comment-alignment"],
+            "common/ideas/x.txt",
+            _UNTIDY_SCRIPT,
+            id="styling-comments",
+        ),
+        pytest.param(
+            "styling",
+            {},
+            ["linting/fix_styling.py", "--fix-indent"],
+            "common/ideas/x.txt",
+            _UNTIDY_SCRIPT.strip().replace("\n", "\r\n"),
+            id="styling-crlf",
+        ),
+        pytest.param(
+            "loc_yaml",
+            {},
+            ["linting/fix_loc_yaml.py", "--fix"],
+            "localisation/english/x_l_english.yml",
+            _LOC_BODY,
+            id="loc_yaml",
+        ),
+        pytest.param(
+            "line_endings",
+            {},
+            ["linting/fix_line_endings.py"],
+            "common/ideas/x.txt",
+            "a = b\r\nc = d\n",
+            id="line_endings",
+        ),
+        pytest.param(
+            "changelog",
+            {},
+            ["merge_changelog.py", "--fix"],
+            "Changelog.txt",
+            _UNTIDY_CHANGELOG,
+            id="changelog",
+        ),
+        pytest.param(
+            "log_ids",
+            {},
+            ["linting/fix_log_ids.py"],
+            "common/national_focus/x.txt",
+            f"focus = {{\n\tid = TAG_one\n\t{_log('Focus TAG_two')}\n}}\n",
+            id="log_ids-focus",
+        ),
+        pytest.param(
+            "log_ids",
+            {},
+            ["linting/fix_log_ids.py"],
+            "common/decisions/x.txt",
+            f"category = {{\n\tTAG_one = {{\n\t\t{_log('Decision TAG_two')}\n\t}}\n}}\n",
+            id="log_ids-decision",
+        ),
+        pytest.param(
+            "log_ids",
+            {},
+            ["linting/fix_log_ids.py"],
+            "common/ideas/x.txt",
+            "ideas = {\n\tcountry = {\n\t\tTAG_one = {\n\t\t\ton_add = {\n"
+            f"\t\t\t\t{_log('add idea TAG_two')}\n\t\t\t}}\n\t\t}}\n\t}}\n}}\n",
+            id="log_ids-idea",
+        ),
+        pytest.param(
+            "log_ids",
+            {},
+            ["linting/fix_log_ids.py"],
+            "events/x.txt",
+            "country_event = {\n\tid = test.1\n\toption = {\n\t\tname = test.1.a\n"
+            f"\t\t{_log('event test.2.a')}\n\t}}\n}}\n",
+            id="log_ids-event",
+        ),
+        pytest.param(
+            "log_ids",
+            {},
+            ["linting/fix_log_ids.py"],
+            "common/scripted_effects/x.txt",
+            f"test_effect = {{\n\t{_log('test')}\n}}\n",
+            id="log_ids-scripted-effect",
+        ),
+        pytest.param(
+            "event_option_logs",
+            {},
+            ["linting/fix_event_option_logs.py"],
+            "events/x.txt",
+            "country_event = {\n\tid = test.1\n\toption = {\n\t\tname = test.1.a\n"
+            f"\t\t{_log('event test.1.a')}\n\t}}\n}}\n",
+            id="event_option_logs",
+        ),
+    ],
+)
+def test_integration_fixers_return_what_the_mods_script_writes(
+    upstream_root, fixer, options, command, rel, source
+):
+    _write(upstream_root, rel, source.encode())
+    out = fix_lint_tool(upstream_root, fixer=fixer, path=rel, **options)
+
+    script, *flags = command
+    ran = subprocess.run(
+        [sys.executable, str(upstream_root / "tools" / script), *flags, rel],
+        cwd=upstream_root,
+        capture_output=True,
+        text=True,
+    )
+    written = (upstream_root / rel).read_bytes().decode("utf-8")
+
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert written != source
+    assert out["txt"] == written
 
 
 @pytest.mark.integration

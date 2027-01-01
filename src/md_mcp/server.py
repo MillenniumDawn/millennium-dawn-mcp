@@ -587,8 +587,10 @@ def build_server(settings: Settings):
         path: Optional[str] = None,
         content: Optional[str] = None,
         offset: int | float | str | None = None,
+        fix_indent: Optional[bool] = None,
+        collapse_comment_alignment: bool = False,
     ) -> dict:
-        """Apply an upstream lint fixer in-memory: fixer=styling|loc_yaml|line_endings|log_ids|changelog|event_option_logs|cleanup_or; give content= or mod-relative path= (path required for log_ids and event_option_logs; changelog=Changelog.txt). Returns {txt, changed, fixes, summary, warnings}; txt omitted when unchanged. Long txt pages: pass offset=0, then offset=txt_next_offset until null; never write clipped txt back. loc_yaml reports had_bom; preserve it when writing .yml."""
+        """Apply an upstream lint fixer in-memory: fixer=styling|loc_yaml|line_endings|log_ids|changelog|event_option_logs|cleanup_or; give content= or mod-relative path= (path required for log_ids and event_option_logs; changelog=Changelog.txt). styling re-indents by brace depth with path=; for content= set fix_indent=true if it is a whole file. Returns {txt, changed, fixes, summary, warnings}; txt omitted when unchanged. Long txt pages: pass offset=0, then offset=txt_next_offset until null; never write clipped txt back. loc_yaml reports had_bom; preserve it when writing .yml."""
         return fix_lint_tool(
             settings.mod_root,
             fixer=fixer,
@@ -596,6 +598,8 @@ def build_server(settings: Settings):
             content=content,
             submod_root=settings.submod_root,
             offset=offset,
+            fix_indent=fix_indent,
+            collapse_comment_alignment=collapse_comment_alignment,
         )
 
     # ---------- generators: return file content as strings ----------

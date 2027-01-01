@@ -51,6 +51,10 @@
   hidden events is answered as complete instead of refused.
 - `generate_loc_stub` returns the keys that fit and says how many are left. Before, a list of more
   than about 1,000 keys came back as `ok: true` without any text.
+- `generate_gfx_merge` finds existing sprites of every kind, with or without quotes around the
+  name and the path. It offered them as new, so the merged file had them twice. When a texture has
+  moved, only its path changes, so the sprite keeps its frames and animations. An unknown `kind`
+  and zero `frames` are refused. Issue #520.
 - Every tool refuses an argument it does not take and lists the ones it does. A misspelt
   argument was dropped without a word before, so `check_encoding(paths=[...])` checked the
   whole mod and `validate(name=...)` ran every validator for five minutes. Issue #471.

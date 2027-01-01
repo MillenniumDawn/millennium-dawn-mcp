@@ -3,8 +3,10 @@
 `generate_gfx_entry` scaffolds a single `spriteType` block. `generate_gfx_merge`
 ports the merge semantics from `Millennium-Dawn/tools/gfx_entry_generator.py`:
 unchanged entries stay byte-identical, texturefile changes replace in place,
-new names are appended, orphans are reported and never deleted. Both return
-strings. Neither writes a file.
+new names are appended, orphans are reported and never deleted. One difference:
+for a changed texturefile only the path is replaced, while upstream writes the
+whole block again without its frames or animations. Both return strings. Neither
+writes a file.
 
 Sprite naming is *not* ported. Upstream hardcodes a different rule per content
 generator (`goals` uses bare stems, `event_pictures` prepends `GFX_`), so the
@@ -17,6 +19,7 @@ import re
 from pathlib import Path
 from typing import Callable, Iterator, NamedTuple, Optional, Sequence
 
+from ..paradox.schema import SPRITE_KINDS
 from ..util.encoding import read_text
 from ..util.pathing import PathAccessError, validate_user_path
 from ..util.response import coerce_int, enforce_budget, paginate
@@ -49,15 +52,20 @@ class _Scanner(NamedTuple):
 
 
 _BRACE_SCANNER = _Scanner(re.compile(r"([{}])"), re.compile(r'[#{}"]'))
-_SPRITETYPE_SCANNER = _Scanner(
-    re.compile(r"(?<!\w)([sS]priteType\s*=\s*\{)"), re.compile(r'[#"]|[sS]prite')
+_EXISTING_KINDS = dict.fromkeys((*ENTRY_KINDS, *SPRITE_KINDS, "circularProgressBarType"))
+_ANY_SPRITE = rf"(?<!\w)(?:{'|'.join(_EXISTING_KINDS)})"
+_SPRITE_SCANNER = _Scanner(
+    re.compile(rf"({_ANY_SPRITE}\s*=\s*\{{)", re.IGNORECASE),
+    re.compile(rf'[#"]|{_ANY_SPRITE}', re.IGNORECASE),
 )
+_VALUE = r'\s*=\s*("[^"]+"|[^\s"#{}=]+)'
 _NAME_SCANNER = _Scanner(
-    re.compile(r'(?<!\w)name\s*=\s*"([^"]+)"'), re.compile(r'[#"]|(?<!\w)name')
+    re.compile(rf"(?<!\w)name{_VALUE}", re.IGNORECASE),
+    re.compile(r'[#"]|(?<!\w)name', re.IGNORECASE),
 )
 _TEXTUREFILE_SCANNER = _Scanner(
-    re.compile(r'(?<!\w)texture[fF]ile\s*=\s*"([^"]+)"'),
-    re.compile(r'[#"]|(?<!\w)texture[fF]ile'),
+    re.compile(rf"(?<!\w)texturefile{_VALUE}", re.IGNORECASE),
+    re.compile(r'[#"]|(?<!\w)texturefile', re.IGNORECASE),
 )
 # Real mod files also use lowercase spritetypes.
 _SPRITE_TYPES_SCANNER = _Scanner(
@@ -66,7 +74,7 @@ _SPRITE_TYPES_SCANNER = _Scanner(
 )
 # Where a comment or string can open; both scanners and _gfx_error hop on it.
 _SKIP_OPENERS = re.compile(r'[#"]')
-_HIDDEN_BLOCK_RE = re.compile(r"(?<!\w)spriteTypes?\s*=\s*\{", re.IGNORECASE)
+_HIDDEN_BLOCK_RE = re.compile(rf"{_ANY_SPRITE}s?\s*=\s*\{{", re.IGNORECASE)
 _NO_SPRITE_TYPES_ROOT = "gfx_file has no spriteTypes block"
 _UNTERMINATED_STRING = "gfx_file has an unterminated string at line {}"
 _STRING_HIDES_BLOCK = "gfx_file has a multi-line string that hides a sprite block at line {}"
@@ -96,10 +104,7 @@ def generate_gfx_entry(
 
     Returns: `{txt: str}` ready to slot inside an existing `spriteTypes = { }` block.
     """
-    if kind.lower() not in _ENTRY_KINDS:
-        raise ValueError(f"Unsupported kind: {kind}. Use one of: {', '.join(ENTRY_KINDS)}")
-    if frames is not None and frames < 1:
-        raise ValueError(f"frames must be 1 or more, got {frames}")
+    _check_entry_options(kind, frames)
     # Both are written in quotes, so spaces are fine: some leader portraits have them.
     for label, value in (("name", name), ("texturefile", texturefile)):
         if '"' in value or not value.strip() or len(value.splitlines()) > 1:
@@ -139,6 +144,8 @@ def generate_gfx_merge(
     `gfx_file` using the same merge rules as the mod's `gfx_entry_generator.py`.
     `prefix` has to match the target file's convention: `goals.gfx` stores bare
     stems (`prefix=""`), `MD_eventpictures.gfx` stores `GFX_`-prefixed ones.
+    `kind`, `frames` and `legacy_lazy_load` are for new entries. An existing one
+    only gets its new path.
 
     `txt` covers exactly the returned `new` slice, so `limit`/`offset` bound it
     along with the name lists. When `gfx_file` is missing or empty, `txt` is a
@@ -166,6 +173,7 @@ def generate_gfx_merge(
         return {"ok": False, "error": "gfx_file is required", **extra}
 
     try:
+        _check_entry_options(kind, frames)
         root = mod_root.resolve()
         tex_root = _resolve_under_mod(root, texture_dir, label="texture_dir")
         gfx_path = _resolve_under_mod(root, gfx_file, label="gfx_file")
@@ -208,7 +216,7 @@ def generate_gfx_merge(
             "name": name,
             "old_texturefile": old,
             "texturefile": entries[name],
-            "txt": render(name, entries[name]).rstrip("\n"),
+            "txt": merged["changed_txt"][name],
         }
         for name, old in merged["changed"]
     ]
@@ -280,9 +288,10 @@ def merge_gfx_text(
     root, a string that never closes, or a multi-line string that hides a sprite
     block.
 
-    `changed` is a list of `(name, old_texturefile)` pairs. `conflicts` is a
-    list of `{name, kept, dropped}` dicts for de-duplicated blocks whose
-    texturefiles disagreed.
+    `changed` is a list of `(name, old_texturefile)` pairs, and `changed_txt` maps
+    each of the names to its block with the new path. `conflicts` is a list of
+    `{name, kept, dropped}` dicts for de-duplicated blocks whose texturefiles
+    disagreed.
     """
     normalized = original.replace("\r\n", "\n").replace("\r", "\n") if original else ""
     original = normalized if normalized.strip() else f"{header}}}\n"
@@ -290,19 +299,22 @@ def merge_gfx_text(
     if text_error:
         raise ValueError(text_error)
 
-    existing: dict[str, tuple[Optional[str], int, int]] = {}
+    existing: dict[str, tuple[Optional[re.Match[str]], int, int]] = {}
+    fixed = set(protected)
     dup_spans: list[tuple[int, int]] = []
     deduped_names: list[str] = []
     conflicts: list[dict[str, str]] = []
-    for name, texfile, start, end in _parse_named_blocks(original):
+    for name, texture, start, end in _parse_named_blocks(original):
         if not name:
             continue
+        if texture is None:
+            fixed.add(name)  # A progress bar has two textures and a blank sprite has none.
         if name not in existing:
-            existing[name] = (texfile, start, end)
+            existing[name] = (texture, start, end)
             continue
-        kept_texfile = existing[name][0]
-        if texfile and kept_texfile and texfile != kept_texfile:
-            conflicts.append({"name": name, "kept": kept_texfile, "dropped": texfile})
+        kept = existing[name][0]
+        if texture and kept and _value(texture) != _value(kept):
+            conflicts.append({"name": name, "kept": _value(kept), "dropped": _value(texture)})
         # Remove only this duplicate block.  Deleting its whole line erases
         # neighboring entries when two blocks share a line.
         span_end = end
@@ -315,23 +327,24 @@ def merge_gfx_text(
         deduped_names.append(name)
 
     new_names: list[str] = []
-    changed: list[tuple[str, Optional[str]]] = []
+    changed: list[tuple[str, str]] = []
+    changed_txt: dict[str, str] = {}
     splices: list[tuple[int, int, str]] = [(ls, se, "") for ls, se in dup_spans]
     for name in sorted(entries, key=lambda n: entries[n].lower()):
-        texture_path = entries[name]
-        if name in existing and name not in protected:
-            old_texfile, start, end = existing[name]
-            if old_texfile != texture_path:
-                block = render(name, texture_path)
-                core = block[1:] if block.startswith("\t") else block
-                splices.append((start, end, core.rstrip("\n")))
-                changed.append((name, old_texfile))
-        elif name in existing:
-            pass
-        else:
+        if name not in existing:
             new_names.append(name)
+            continue
+        texture, start, end = existing[name]
+        if texture is None or name in fixed or _value(texture) == entries[name]:
+            continue
+        # Only the path changes. The block can have frames, borders or animations.
+        path_start, path_end = texture.span(1)
+        path = f'"{entries[name]}"'
+        splices.append((path_start, path_end, path))
+        changed.append((name, _value(texture)))
+        changed_txt[name] = original[start:path_start] + path + original[path_end:end]
 
-    orphaned = sorted(set(existing) - set(entries) - set(protected))
+    orphaned = sorted(set(existing) - set(entries) - fixed)
 
     if new_names:
         insert_at = _sprite_types_close(original)
@@ -355,11 +368,19 @@ def merge_gfx_text(
         "txt": text,
         "new": new_names,
         "changed": changed,
+        "changed_txt": changed_txt,
         "orphaned": orphaned,
         "deduped": sorted(set(deduped_names)),
         "conflicts": conflicts,
         "would_write": text != original,
     }
+
+
+def _check_entry_options(kind: str, frames: Optional[int]) -> None:
+    if kind.lower() not in _ENTRY_KINDS:
+        raise ValueError(f"Unsupported kind: {kind}. Use one of: {', '.join(ENTRY_KINDS)}")
+    if frames is not None and frames < 1:
+        raise ValueError(f"frames must be 1 or more, got {frames}")
 
 
 def _render_entry(
@@ -460,15 +481,19 @@ def _match_brace(text: str, open_idx: int) -> int:
     return -1
 
 
-def _parse_named_blocks(text: str):
-    """Yield `(name, texturefile, start, end)` for every closed spriteType block."""
-    for m in _code_matches(_SPRITETYPE_SCANNER, text):
+def _value(match: re.Match[str]) -> str:
+    return match.group(1).strip('"')
+
+
+def _parse_named_blocks(text: str) -> Iterator[tuple[Optional[str], Optional[re.Match], int, int]]:
+    """Yield `(name, texturefile match, start, end)` for every closed sprite block."""
+    for m in _code_matches(_SPRITE_SCANNER, text):
         close = _match_brace(text, m.end() - 1)
         if close == -1:
             continue
         name = next(_code_matches(_NAME_SCANNER, text, m.end(), close), None)
         texture = next(_code_matches(_TEXTUREFILE_SCANNER, text, m.end(), close), None)
-        yield name and name.group(1), texture and texture.group(1), m.start(), close + 1
+        yield name and _value(name), texture, m.start(), close + 1
 
 
 def _sprite_types_close(text: str) -> int:

@@ -30,7 +30,7 @@ from typing import Any, Mapping, Optional, Sequence
 from ..content_registry import CONTENT_TYPES, MANIFEST_CATEGORIES
 from ..indexes import CountryTagIndex, EventIndex, LocalisationIndex
 from ..indexes.localisation import has_lang_suffix
-from ..util.pathing import roots_for
+from ..util.pathing import replaced_by_mod, roots_for
 from ..util.response import enforce_budget
 
 _ALL_CATEGORIES = MANIFEST_CATEGORIES
@@ -229,13 +229,15 @@ def _loc_files(loc_index: Optional[LocalisationIndex], tag_upper: str) -> list[s
     if loc_index is None:
         return []
     pattern = _tag_file_pattern(tag_upper)
+    roots = loc_index._roots()
+    is_replaced = replaced_by_mod(roots)
     out: set[str] = set()
-    for root in loc_index._roots():
+    for root in roots:
         d = root / "localisation"
         if not d.is_dir():
             continue
         for p in d.rglob("*.yml"):
-            if not p.is_file() or not has_lang_suffix(p):
+            if not p.is_file() or not has_lang_suffix(p) or is_replaced(p):
                 continue
             rel = p.relative_to(root).as_posix()
             if rel not in out and pattern.search(rel):
@@ -300,12 +302,13 @@ def _scan_files(
     out: list[str] = []
     seen: set[str] = set()
     roots = roots_for(mod_root, None, submod_root)
+    is_replaced = replaced_by_mod(roots)
     for root in roots:
         d = root / subdir
         if not d.is_dir():
             continue
         for p in d.rglob("*.txt"):
-            if not p.is_file():
+            if not p.is_file() or is_replaced(p):
                 continue
             rel = p.relative_to(root).as_posix()
             if rel in seen:

@@ -144,7 +144,7 @@ Full env-var reference:
 |---|---|
 | `MD_MOD_ROOT` | Path to the `Millennium-Dawn/` checkout. |
 | `MD_MCP_SUBMOD_ROOT` | Optional submod/worktree overlay; matching files take precedence over the mod root. The default cache moves under it. |
-| `HOI4_PATH` | Path to the vanilla `Hearts of Iron IV/` install (optional; doubles cold-build time). |
+| `HOI4_PATH` | Path to the vanilla `Hearts of Iron IV/` install (optional; doubles cold-build time). Folders that the mod replaces with `replace_path` are left out. |
 | `MD_MCP_CACHE_DIR` | Override the cache location (use this for read-only checkouts). |
 | `MD_MCP_UPLOADS_DIR` | Optional existing directory (`uploads_dir` in TOML) for `summarize_game_log` and [uploaded logs and saves](docs/tools.md#uploaded-run-outputs). Otherwise only the mod root and HOI4 user logs are allowed. |
 | `MD_MCP_VALIDATOR_MODE` | `isolated` (default) or `in_process` (faster outside the stdio server; `serve` forces `isolated`). |
@@ -173,8 +173,10 @@ On Windows, write a path with `/` or in single quotes: `'C:\Users\me\Millennium-
 ### Submods and worktree overlays
 
 Set `MD_MCP_SUBMOD_ROOT` (or `submod_root` in the TOML config) to an existing
-overlay directory. Files are resolved submod-first, then mod, then vanilla; the
-default cache is stored under the overlay. For a project-local setup:
+overlay directory. Files are resolved submod-first, then mod, then vanilla. A
+`replace_path` in the overlay's `descriptor.mod` hides that folder of the mod and
+of vanilla. The default cache is stored under the overlay. For a project-local
+setup:
 
 ```json
 {

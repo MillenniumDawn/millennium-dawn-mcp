@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Optional, Sequence
 
 from ..util.gc_pause import gc_paused
-from ..util.pathing import roots_for
+from ..util.pathing import replaced_by_mod, roots_for
 
 logger = logging.getLogger(__name__)
 
@@ -323,12 +323,16 @@ def _normalise_specs(value: str | Sequence[str]) -> tuple[str, ...]:
 
 
 def collect_files(
-    roots: Iterable[Path],
+    roots: Sequence[Path],
     subdir: str | Sequence[str],
     pattern: str | Sequence[str],
     predicate: Optional[Callable[[Path], bool]] = None,
 ) -> list[Path]:
-    """Walk each subdir under each root for each pattern, optionally filtering files."""
+    """Walk each subdir under each root for each pattern, optionally filtering files.
+
+    Files in a folder that the mod replaces are left out.
+    """
+    is_replaced = replaced_by_mod(roots)
     results: list[Path] = []
     seen: set[str] = set()
     for base in roots:
@@ -338,7 +342,9 @@ def collect_files(
                 continue
             for pattern_name in _normalise_specs(pattern):
                 for p in d.rglob(pattern_name):
-                    if not p.is_file() or (predicate is not None and not predicate(p)):
+                    if not p.is_file() or is_replaced(p):
+                        continue
+                    if predicate is not None and not predicate(p):
                         continue
                     try:
                         relpath = p.relative_to(base).as_posix()
@@ -648,6 +654,10 @@ class GenericTxtIndex:
 
     # ---------- internals ----------
 
+    def _load_order(self, relpath: str) -> Any:
+        """Sort key of a file. The last file in this order that defines a key wins."""
+        return relpath
+
     def _roots(self) -> list["Path"]:
         return roots_for(self.mod_root, self.vanilla_path, self.submod_root)
 
@@ -820,9 +830,9 @@ class GenericTxtIndex:
             elif self.track_parse_errors:
                 new_parse_errors[relpath] = self._failure_message(error)
 
-        # Last-write-wins in canonical relpath order, regardless of how files were
-        # discovered, loaded from the manifest, or reparsed.
-        new_by_file = dict(sorted(new_by_file.items()))
+        # Last-write-wins in load order, regardless of how files were discovered, loaded
+        # from the manifest, or reparsed.
+        new_by_file = dict(sorted(new_by_file.items(), key=lambda kv: self._load_order(kv[0])))
         new_by_key: dict[Any, dict] = {}
         new_duplicates: dict[Any, list[str]] = {}
         for relpath, recs in new_by_file.items():
@@ -874,7 +884,7 @@ class GenericTxtIndex:
                 new_by_file[relpath] = records
             elif self.track_parse_errors:
                 new_parse_errors[relpath] = self._failure_message(error)
-        new_by_file = dict(sorted(new_by_file.items()))
+        new_by_file = dict(sorted(new_by_file.items(), key=lambda kv: self._load_order(kv[0])))
 
         # Keys touched by a changed file, and the files that now contribute each.
         touched: set[Any] = set()
@@ -908,14 +918,14 @@ class GenericTxtIndex:
 
         for k in touched:
             old_winner = old_by_key.get(k)
-            # Contributing files in canonical order, one entry per record (a file may
+            # Contributing files in load order, one entry per record (a file may
             # define a key more than once). `_duplicates[k]` holds all but the winner.
             contributors: list[str] = list(old_duplicates.get(k, ()))
             if old_winner is not None:
                 contributors.append(old_winner["file"])
             contributors = [rel for rel in contributors if rel not in dropped]
             contributors.extend(added_contributors.get(k, ()))
-            contributors.sort()
+            contributors.sort(key=self._load_order)
 
             if not contributors:
                 new_by_key.pop(k, None)

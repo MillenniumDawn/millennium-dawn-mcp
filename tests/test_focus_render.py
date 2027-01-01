@@ -197,6 +197,22 @@ def test_tag_offset_applies_only_when_its_trigger_holds(mod: Path, tmp_path: Pat
     assert own["offsets"]["unevaluated_sample"] == [{"focus": "SHR_root", "x": 50.0, "y": 0.0}]
 
 
+def test_a_base_game_tree_is_found_unless_the_mod_replaces_the_folder(
+    mod: Path, tmp_path: Path
+) -> None:
+    vanilla = tmp_path / "vanilla"
+    tree = vanilla / "common" / "national_focus" / "van.txt"
+    tree.parent.mkdir(parents=True)
+    tree.write_text(_TREE.replace("rnd_tree", "van_tree"), encoding="utf-8")
+    kwargs: dict = {"tree": "van_tree", "format": "html", "vanilla_path": vanilla}
+    assert _render(mod, tmp_path / "cache", **kwargs)["ok"] is True
+
+    descriptor = mod / "descriptor.mod"
+    descriptor.write_text('replace_path = "common/national_focus"\n', encoding="utf-8")
+    result = _render(mod, tmp_path / "cache", **kwargs)
+    assert result["error"] == "No focus file matches the requested scope."
+
+
 def test_country_argument_overrides_the_tree(mod: Path, tmp_path: Path) -> None:
     result = _render(
         mod, tmp_path / "cache", tag="RND", country="XXX", format="html", focus_ids=["SHR_root"]

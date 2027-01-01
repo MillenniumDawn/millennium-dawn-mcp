@@ -212,6 +212,10 @@ class LocalisationIndex(GenericTxtIndex):
         self._scans: dict[str, _LangScan] = {}
         self._scan_lock = threading.Lock()
 
+    def _load_order(self, relpath: str) -> tuple[bool, str]:
+        # A key in a `replace` folder wins over the same key outside one.
+        return "replace" in Path(relpath).parts, relpath
+
     def _is_indexed_file(self, path: Path) -> bool:
         return _file_lang_suffix(path) in self._indexed_suffixes
 
@@ -301,7 +305,7 @@ class LocalisationIndex(GenericTxtIndex):
                 if records is not None:
                     kept[rel] = [{**rec, "file": rel} for rec in records]
             by_key: dict[str, dict] = {}
-            for rel in sorted(kept):
+            for rel in sorted(kept, key=self._load_order):
                 for rec in kept[rel]:
                     by_key[rec["key"]] = rec
             scan.sigs = sigs

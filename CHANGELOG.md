@@ -232,6 +232,9 @@
 - `summarize_game_log`, `focus_overlap_scenarios` and `run_output` run the server's
   own copy of md-mcp in their helper process, so they work when the server runs from a
   source tree that is not installed. Issue #442.
+- `tick_audit(tree=True)` gives the full cost of every branch, as `tick_audit.py --tree` does.
+  Before, a smaller `node_limit` also gave smaller totals: 176,831 instead of 284,070 on
+  Millennium Dawn with the default limit. Issue #525.
 
 ## 1.1.0 - 2026-10-28
 

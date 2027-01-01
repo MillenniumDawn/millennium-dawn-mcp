@@ -59,11 +59,10 @@ def index_effect_locations():
 
 def build_call_tree(effects, events, loc, max_depth=22, max_nodes=9000):
     assert effects == {"fx": "x = 1"}
+    assert max_nodes == 9000
     Path(__file__).with_name("tree_built").write_text("built", encoding="utf-8")
     leaf = {"name": "fx", "kind": "effect", "file": loc["fx"], "ops": 1,
             "total": 1, "children": []}
-    if max_nodes < 9000:
-        leaf["truncated"] = True
     return {
         "name": "Millennium Dawn - recurring ticks", "kind": "root", "ops": 0,
         "total": 2, "children": [
@@ -80,7 +79,6 @@ def build_call_tree(effects, events, loc, max_depth=22, max_nodes=9000):
 def write_flamegraph(root, out_path, repo_root):
     assert Path(repo_root) == Path(__file__).parents[2]
     leaf = root["children"][0]["children"][0]["children"][0]
-    assert not leaf.get("truncated")
     Path(out_path).write_text(f"<html>{leaf['name']}</html>", encoding="utf-8")
 
 
@@ -891,15 +889,13 @@ def test_shim_tick_audit_builds_tree_only_when_requested(tmp_path):
     tree = shim.run("tick_audit", tmp_path, {"tree": True})
     listed = shim.run("tick_audit", tmp_path, {"list": "hooks", "tree": True, "node_limit": 2})
     assert tree["tree"]["name"] == "Millennium Dawn - recurring ticks"
-    assert listed["rows"] and listed["tree"]["name"] == tree["tree"]["name"]
-    assert tree["tree"]["children"][0]["children"][0]["children"][0]["truncated"] is True
-    assert tree["tree_truncated"] is True
+    assert tree["tree_truncated"] is False
     assert tree["node_limit"] == 100
     assert tree["node_count"] == 4
-
-    unbounded = shim.run("tick_audit", tmp_path, {"tree": True, "node_limit": 9000})
-    assert unbounded["tree_truncated"] is False
-    assert unbounded["node_count"] == 4
+    assert listed["rows"] and listed["tree"]["name"] == tree["tree"]["name"]
+    assert listed["tree_truncated"] is True
+    assert listed["node_count"] == 2
+    assert listed["tree"]["total"] == tree["tree"]["total"] == 2
 
 
 def test_shim_spot_check_pages_findings_and_diagnostics_directly(tmp_path):

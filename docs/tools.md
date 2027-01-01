@@ -1273,7 +1273,8 @@ other value is rejected with `{ok: false, error}`, as is any `list` outside
 `hooks|events|decisions`. The unfiltered summary shape is unchanged when
 `cadence` is omitted.
 
-`tree=true` additionally runs upstream `build_call_tree` and adds
+`tree=true` additionally builds the call tree of `tick_audit.py --tree`, so every
+`total` is the full cost of its branch, also when nodes are cut. It adds
 `{tree, node_limit, node_count, tree_truncated}` to the summary or list
 response. `node_limit=100` caps the returned tree. Upstream resets its own
 node budget on every hook, so the response is pruned to that cap. A tree that is

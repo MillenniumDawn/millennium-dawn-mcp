@@ -137,7 +137,8 @@ Each index has `cache_version: int`. Bump it when the on-disk schema changes
 directories are simply ignored; users can blow them away manually.
 
 Event, scripted effect and scripted trigger caches use v4. Focus, idea and
-decision use v5. Localisation and gfx use v6.
+decision use v5. Localisation uses v6. For the sprite cache version, see
+[`GfxIndex.cache_version`](../src/md_mcp/indexes/gfx.py).
 
 Indexes backed by the Paradox parser also include a parser generation in the cache
 name, currently `-parser368`. This invalidates old parser-derived records and errors
@@ -226,8 +227,9 @@ filename's language rather than the header's.
 
 Localisation values decode `\"`, `\\`, and `\n` in a single pass. A doubled
 backslash before `n` therefore resolves to the literal two-character sequence
-`\n`; a single `\n` resolves to a line feed. A value with bare quotes inside runs to
-the last quote on its line.
+`\n`; a single `\n` resolves to a line feed. A value with bare quotes inside ends
+at the last quote before a trailing `#` comment. Quotes in the comment do not
+become part of the translation.
 
 ## What the cache stores (and doesn't)
 

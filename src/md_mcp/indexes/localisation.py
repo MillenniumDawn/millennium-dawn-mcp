@@ -72,8 +72,10 @@ _HEADER_RE = re.compile(r"^\s*(l_[a-z_]+)\s*:\s*$")
 # `  KEY: "value"`  or  `  KEY:0 "value"`  — tolerant of optional version digit.
 # Captures key and quoted value; trailing `# comment` is allowed.
 _ENTRY_RE = re.compile(r"^\s*([^:#\s][^:#]*?)\s*:\s*\d*\s*\"((?:\\.|[^\"\\])*)\"\s*(?:#.*)?$")
-# A value with bare quotes inside runs to the last quote of the line, as in the VSCode extension.
-_BARE_QUOTES_RE = re.compile(r'^\s*([^:#\s][^:#]*?)\s*:\s*\d*\s*"(.*)"')
+# With bare quotes inside, stop at the quote before a comment or the last quote on the line.
+_BARE_QUOTES_RE = re.compile(
+    r'^\s*([^:#\s][^:#]*?)\s*:\s*\d*\s*"((?:\\.|[^\\])*?)"(?:\s*#.*|[^"]*)$'
+)
 _ESCAPE_RE = re.compile(r'\\([\\n"])')
 
 

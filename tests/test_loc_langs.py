@@ -311,6 +311,8 @@ def test_korean_resolves_and_falls_back_to_english(fake_mod_root, cache_dir, lan
         pytest.param('K: "a "b" c"', 'a "b" c', id="bare"),
         pytest.param(r'K:0 "a \\"b\\" c" # note', 'a \\"b\\" c', id="escaped-twice"),
         pytest.param('K: "a" # "note"', "a", id="quotes-in-a-comment"),
+        pytest.param('K: "a "b" c" # "note"', 'a "b" c', id="bare-and-quoted-comment"),
+        pytest.param('K: "#1 "team" wins"', '#1 "team" wins', id="hash-in-value"),
         pytest.param('K: "a"`', "a", id="stray-end"),
         pytest.param('K: "a', None, id="not-closed"),
     ],

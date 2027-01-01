@@ -1509,10 +1509,17 @@ Run one of the upstream maintenance transforms against `content` or the mod
 `.txt` file at `path` (give exactly one) and return `{ok, txt, changed, summary}`
 without writing files. With `path`, a BOM and CRLF endings survive, and paging a
 long file does not resend its text with each call. `transform` may be
-`apply_ai_path_weights` (also supply `mapping` and `tag`) or `logging_tool`.
-Completed upstream sweeps (`strip_idea_allowed_gates`, `strip_dynmod_tag_gates`,
+`apply_ai_path_weights` or `logging_tool`. Completed upstream sweeps
+(`strip_idea_allowed_gates`, `strip_dynmod_tag_gates`,
 `add_idea_equipment_bonus_instant`) are no longer shipped. For `logging_tool`, use
 `action=add|remove` and `content_type=focus|event|idea|decision|technology`.
+
+`apply_ai_path_weights` needs `mapping` and `tag`. It replaces only the path
+modifiers that name the tag, so a tag that fits nothing in the mapping is
+`ok: false`. As in the script's command line, so is a shared focus file, and so is
+a result that a second run would change again. A mapping line without a value is
+reported with its number.
+
 Text output over the budget is clipped; never write one clipped page back. To get
 it whole, pass `offset=0` and call again with `offset=txt_next_offset` until it
 is null, then join the pages.

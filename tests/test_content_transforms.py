@@ -196,7 +196,7 @@ def test_transform_upstream_error_is_bounded(tmp_path: Path, monkeypatch):
 
     monkeypatch.setattr(transforms, "_load", fail)
     result = transforms.transform_tool(
-        tmp_path, content="text", transform="apply_ai_path_weights", mapping="x", tag="TST"
+        tmp_path, content="text", transform="apply_ai_path_weights", mapping="TST_a -", tag="TST"
     )
     assert result == {
         "ok": False,
@@ -274,7 +274,7 @@ def test_transform_output_budget_clips_large_upstream_text(tmp_path: Path, monke
         transforms,
         "_load",
         lambda _root, _name: SimpleNamespace(
-            parse_mapping=lambda _value: SimpleNamespace(assignments={}),
+            parse_mapping=lambda _value: SimpleNamespace(assignments={"TST_a": None}),
             apply=lambda lines, _parsed, _tag: (["x" * 120_000], []),
         ),
     )
@@ -282,7 +282,7 @@ def test_transform_output_budget_clips_large_upstream_text(tmp_path: Path, monke
         tmp_path,
         content="x",
         transform="apply_ai_path_weights",
-        mapping="unused",
+        mapping="TST_a -",
         tag="TST",
     )
     assert clipped["txt_truncated"] is True
@@ -295,7 +295,7 @@ def test_transform_offset_pages_the_whole_output(tmp_path: Path, monkeypatch):
         transforms,
         "_load",
         lambda _root, _name: SimpleNamespace(
-            parse_mapping=lambda _value: SimpleNamespace(assignments={}),
+            parse_mapping=lambda _value: SimpleNamespace(assignments={"TST_a": None}),
             apply=lambda lines, _parsed, _tag: ([output], []),
         ),
     )
@@ -305,7 +305,7 @@ def test_transform_offset_pages_the_whole_output(tmp_path: Path, monkeypatch):
             tmp_path,
             content="x",
             transform="apply_ai_path_weights",
-            mapping="unused",
+            mapping="TST_a -",
             tag="TST",
             offset=offset,
         )
@@ -392,7 +392,7 @@ def test_ai_path_summary_bounds_large_upstream_notes(tmp_path: Path, monkeypatch
         tmp_path,
         content="source\n",
         transform="apply_ai_path_weights",
-        mapping="unused",
+        mapping="TST_a -",
         tag="TST",
     )
     assert result["txt"] == "source\n"
@@ -402,6 +402,121 @@ def test_ai_path_summary_bounds_large_upstream_notes(tmp_path: Path, monkeypatch
     assert result["summary"]["notes_truncated"] is True
     assert len(result["summary"]["notes_sample"]) == 20
     assert all(len(sample) == 240 for sample in result["summary"]["notes_sample"])
+
+
+def _fake_path_weights(monkeypatch, notes=(), rewrite=lambda lines: ["updated\n"]):
+    """Stand in for the mod's script. `rewrite` turns one pass's lines into its result."""
+    upstream = SimpleNamespace(
+        SHARED_MARKERS=("_shared.txt",),
+        parse_mapping=lambda text: SimpleNamespace(
+            assignments={
+                line.split()[0]: None for line in text.splitlines() if line.startswith("TST_")
+            }
+        ),
+        apply=lambda lines, _parsed, tag: (rewrite(lines), [f"TST_a: tag {tag}", *notes]),
+    )
+    monkeypatch.setattr(transforms, "_load", lambda _root, _name: upstream)
+
+
+def _path_weights(root: Path, **kwargs) -> dict:
+    if "path" not in kwargs:
+        kwargs = {"content": "source\n", **kwargs}
+    kwargs = {"mapping": "TST_a -", "tag": "TST", **kwargs}
+    return transforms.transform_tool(root, transform="apply_ai_path_weights", **kwargs)
+
+
+def test_ai_path_tag_may_be_lower_case(tmp_path: Path, monkeypatch):
+    _fake_path_weights(monkeypatch)
+    result = _path_weights(tmp_path, tag="tst")
+    assert result["ok"] is True
+    assert result["summary"]["notes_sample"] == ["TST_a: tag TST"]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "error"),
+    [
+        ({"tag": ""}, "tag must be a 2-4 character country tag"),
+        ({"tag": "T.T"}, "tag must be a 2-4 character country tag"),
+        ({"tag": "FRA"}, "tag FRA fits no focus, group or path modifier of this mapping"),
+        (
+            {"tag": "FRA", "mapping": "TST_a - # FRA_comment"},
+            "tag FRA fits no focus, group or path modifier of this mapping",
+        ),
+        ({"mapping": ""}, "mapping names no focus"),
+        ({"mapping": "# TST_a -\n"}, "mapping names no focus"),
+        ({"mapping": "TST_a -\n\nboost # 30"}, "mapping line 3: 'boost' needs a value"),
+        ({"mapping": "TST_a"}, "mapping line 1: 'TST_a' needs a value"),
+    ],
+)
+def test_ai_path_bad_requests_are_refused(tmp_path: Path, monkeypatch, kwargs, error):
+    _fake_path_weights(monkeypatch)
+    assert _path_weights(tmp_path, **kwargs) == {
+        "ok": False,
+        "error": error,
+        "transform": "apply_ai_path_weights",
+    }
+
+
+def test_ai_path_tag_may_fit_only_the_replaced_modifiers(tmp_path: Path, monkeypatch):
+    # Bahrain's path flags sit on Gulf focuses that start with GCC_.
+    _fake_path_weights(monkeypatch, notes=["TST_a: removed modifier = { BHR_X_FOCUS_PATH }"])
+    assert _path_weights(tmp_path, tag="BHR")["ok"] is True
+
+
+def test_ai_path_result_that_a_second_run_changes_is_refused(tmp_path: Path, monkeypatch):
+    _fake_path_weights(monkeypatch, rewrite=lambda lines: [*lines, "modifier = { }\n"])
+    result = _path_weights(tmp_path)
+    assert result["ok"] is False
+    assert "a second run would change the result again" in result["error"]
+    assert "txt" not in result
+
+
+def test_ai_path_shared_focus_file_is_refused(tmp_path: Path, monkeypatch):
+    _fake_path_weights(monkeypatch)
+    (tmp_path / "common").mkdir()
+    for name in ("EU_shared.txt", "TST.txt"):
+        (tmp_path / "common" / name).write_text("source\n", encoding="utf-8")
+    refused = _path_weights(tmp_path, path="common/EU_shared.txt")
+    assert refused["ok"] is False
+    assert "common/EU_shared.txt is a shared focus file" in refused["error"]
+    assert _path_weights(tmp_path, path="common/TST.txt")["ok"] is True
+
+
+def test_ai_path_rewrite_keeps_crlf(tmp_path: Path, monkeypatch):
+    _fake_path_weights(monkeypatch, rewrite=lambda _lines: ["kept\r\n", "written\n"])
+    assert _path_weights(tmp_path, content="kept\r\nold\r\n")["txt"] == "kept\r\nwritten\r\n"
+    assert _path_weights(tmp_path, content="kept\nold\n")["txt"] == "kept\r\nwritten\n"
+
+
+@pytest.mark.integration
+def test_ai_path_matches_upstream_command_line(real_mod_root: Path, tmp_path: Path):
+    _require_upstream(real_mod_root, "apply_ai_path_weights")
+    text = (
+        "focus_tree = {\n\tfocus = {\n\t\tid = TST_a\n\t\tai_will_do = {\n\t\t\tbase = 2\n"
+        "\t\t\tmodifier = {\n\t\t\t\tfactor = 3\n\t\t\t\tTST_ai_left_path = yes\n\t\t\t}\n"
+        "\t\t}\n\t}\n\tfocus = {\n\t\tid = TST_b\n\t}\n}\n"
+    )
+    mapping = (
+        "group right owner=TST_ai_right_path not=TST_ai_not_right_path\nTST_a right 40\nTST_b -\n"
+    )
+    focus_file, map_file = tmp_path / "focus.txt", tmp_path / "map.txt"
+    focus_file.write_text(text, encoding="utf-8", newline="\n")
+    map_file.write_text(mapping, encoding="utf-8")
+    script = real_mod_root / "tools" / "standardization" / "apply_ai_path_weights.py"
+
+    def upstream(tag: str) -> int:
+        command = [sys.executable, str(script), "--tag", tag, "--map", str(map_file)]
+        return subprocess.run([*command, "--file", str(focus_file)], capture_output=True).returncode
+
+    def server(tag: str) -> dict:
+        return _path_weights(real_mod_root, content=text, mapping=mapping, tag=tag)
+
+    assert upstream("fra") == 1 and server("fra")["ok"] is False
+    assert upstream("tst") == 0
+    result = server("tst")
+    assert result["ok"] is True
+    assert result["txt"] == focus_file.read_text(encoding="utf-8")
+    assert "TST_ai_left_path" not in result["txt"]
 
 
 def test_logging_transform_dispatches_arguments(tmp_path: Path, monkeypatch):

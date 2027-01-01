@@ -10,16 +10,26 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import ModuleType, SimpleNamespace
 from typing import Any, Callable, NamedTuple, Optional
 
+from ..util.encoding import read_text
 from ..validators.attribution import IssueAttributor
 
+# The mod's workflow that makes the baselines. Its `hashFiles(...)` call names the files
+# that the toolshash covers.
+_TOOLSHASH_WORKFLOW = ".github/workflows/validator-cache.yml"
+_HASH_FILES = re.compile(r"\bhashFiles\(([^)]*)\)")
+_WILDCARD = re.compile(r"[^/]*[*?\[]")
+# The same patterns, for a checkout without the workflow.
 _TOOLSHASH_PATTERNS = (
-    "tools/validation/**",
+    "tools/validation/**/*.py",
+    "tools/validation/**/*.txt",
     "tools/shared_utils.py",
     "validation_config.json",
+    "resources/documentation/**",
+    ".claude/docs/typo-watchlist.md",
 )
 
 
@@ -60,35 +70,49 @@ def _safe_ref(ref: str) -> str:
     return "_" if safe in {"", ".", ".."} else safe
 
 
+def _toolshash_patterns(mod_root: Path) -> tuple[str, ...]:
+    """The patterns this checkout's CI hashes to identify its validator code."""
+    try:
+        workflow = read_text(mod_root / _TOOLSHASH_WORKFLOW)
+    except OSError:
+        return _TOOLSHASH_PATTERNS
+    for call in _HASH_FILES.findall(workflow):
+        patterns = tuple(re.findall(r"'([^']+)'", call))
+        if any(pattern.startswith("tools/validation/") for pattern in patterns):
+            return patterns
+    return _TOOLSHASH_PATTERNS
+
+
 def _iter_glob_files(mod_root: Path) -> list[Path]:
-    """Visit validator sources in the Linux runner's depth-first file order."""
+    """Visit the hashed files in the Linux runner's depth-first file order."""
+    patterns = _toolshash_patterns(mod_root)
     files: list[Path] = []
 
-    def visit(directory: Path) -> None:
-        try:
-            entries = sorted(os.listdir(directory))
-        except OSError:
+    def visit(path: Path) -> None:
+        # Upstream hashes before Python creates bytecode caches.
+        if path.name == "__pycache__" or path.suffix in {".pyc", ".pyo"}:
             return
-        for entry in entries:
-            child = directory / entry
-            # Upstream hashes before Python creates bytecode caches.
-            if entry == "__pycache__" or child.suffix in {".pyc", ".pyo"}:
-                continue
-            if child.is_file():
-                files.append(child)
-            elif child.is_dir():
-                visit(child)
+        if path.is_symlink() or path.is_junction():
+            return
+        if path.is_dir():
+            for entry in sorted(os.listdir(path)):
+                visit(path / entry)
+        elif path.is_file():
+            relpath = PurePosixPath(path.relative_to(mod_root).as_posix())
+            if any(relpath.full_match(pattern) for pattern in patterns):
+                files.append(path)
 
-    for pattern in _TOOLSHASH_PATTERNS:
-        if "**" in pattern:
-            base = mod_root / pattern.split("**", 1)[0].rstrip("/")
-            if base.is_dir():
-                visit(base)
-        else:
-            target = mod_root / pattern
-            if target.is_file():
-                files.append(target)
-
+    # Each folder is searched once, even when several patterns start in it.
+    starts = dict.fromkeys(PurePosixPath(_WILDCARD.split(p, maxsplit=1)[0]) for p in patterns)
+    for start in starts:
+        if start.is_absolute() or ".." in start.parts or Path(start).anchor:
+            continue
+        if not starts.keys().isdisjoint(start.parents):
+            continue
+        # A literal prefix can cross a link before the recursive walk begins.
+        path = mod_root / start
+        if path.resolve().is_relative_to(mod_root.resolve()):
+            visit(path)
     return files
 
 

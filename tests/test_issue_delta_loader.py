@@ -7,7 +7,9 @@ real loader, baseline resolution, and snapshot parsing run.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -25,6 +27,7 @@ from md_mcp.analysis.issue_delta import (
 )
 from md_mcp.tools.validation_tools import validate_tool
 from tests.support.mod import mod_settings
+from tests.support.real_mod import note_drift
 from tests.support.upstream import plant_report_lib
 
 _VALIDATOR_SOURCE = """
@@ -612,6 +615,121 @@ def test_compute_toolshash_matches_independent_vector(tmp_path: Path):
     (mod_root / "validation_config.json").write_text("{}", encoding="utf-8")
 
     assert issue_delta._compute_toolshash(mod_root) == _INDEPENDENT_HASH
+
+
+def _write_all(root: Path, *files: tuple[str, str]) -> None:
+    for name, content in files:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+
+def _hash_files(*contents: str) -> str:
+    """What GitHub's `hashFiles` gives for files with these contents, in this order."""
+    digests = [hashlib.sha256(content.encode()).digest() for content in contents]
+    return hashlib.sha256(b"".join(digests)).hexdigest()
+
+
+def test_compute_toolshash_covers_the_files_the_mods_ci_hashes(tmp_path: Path):
+    _write_all(
+        tmp_path,
+        ("tools/validation/validate_a.py", "a"),
+        ("tools/validation/vanilla_sprites.txt", "sprites"),
+        ("tools/validation/README.md", "not hashed"),
+        ("tools/shared_utils.py", "shared"),
+        ("tools/other.py", "not hashed"),
+        ("validation_config.json", "{}"),
+        ("resources/documentation/effects/all.md", "effects"),
+        ("resources/other.md", "not hashed"),
+        (".claude/docs/typo-watchlist.md", "typos"),
+        (".claude/docs/other.md", "not hashed"),
+    )
+
+    assert issue_delta._compute_toolshash(tmp_path) == _hash_files(
+        "a", "sprites", "shared", "{}", "effects", "typos"
+    )
+
+
+def test_compute_toolshash_reads_the_patterns_from_the_checkouts_workflow(tmp_path: Path):
+    _write_all(
+        tmp_path,
+        (
+            ".github/workflows/validator-cache.yml",
+            """steps:
+      - run: echo "pip=${{ hashFiles('requirements.txt') }}"
+      - run: >-
+          echo "hash=${{ hashFiles('docs/rules/typos.md',
+          'tools/validation/**/*.py', 'docs/ru*/**') }}" >> "$GITHUB_OUTPUT"
+""",
+        ),
+        ("requirements.txt", "not hashed"),
+        ("tools/validation/b/c.py", "c"),
+        ("tools/validation/d.py", "d"),
+        ("tools/validation/vanilla_sprites.txt", "not hashed"),
+        ("tools/shared_utils.py", "not hashed"),
+        ("docs/rules/a.md", "rules"),
+        ("docs/rules/typos.md", "typos"),
+        ("docs/other.md", "not hashed"),
+    )
+
+    # `docs/rules/typos.md` is hashed once, where the search of `docs` finds it.
+    assert issue_delta._compute_toolshash(tmp_path) == _hash_files("c", "d", "rules", "typos")
+
+
+@pytest.mark.parametrize("workflow", ["steps: []\n", "run: ${{ hashFiles('requirements.txt') }}\n"])
+def test_compute_toolshash_ignores_a_workflow_that_hashes_no_validators(
+    tmp_path: Path, workflow: str
+):
+    _write_all(
+        tmp_path,
+        (".github/workflows/validator-cache.yml", workflow),
+        ("requirements.txt", "not hashed"),
+        ("tools/validation/a.py", "a"),
+    )
+
+    assert issue_delta._compute_toolshash(tmp_path) == _hash_files("a")
+
+
+@pytest.mark.integration
+def test_toolshash_patterns_match_the_mods_workflows(real_mod_root: Path):
+    hashed = set()
+    for workflow in (real_mod_root / ".github" / "workflows").glob("*.yml"):
+        for call in re.findall(r"hashFiles\(([^)]*)\)", workflow.read_text(encoding="utf-8")):
+            patterns = tuple(re.findall(r"'([^']+)'", call))
+            if any(pattern.startswith("tools/validation/") for pattern in patterns):
+                hashed.add(patterns)
+
+    if not hashed:
+        note_drift("no workflow in the mod hashes its validators any more")
+        return
+    assert issue_delta._toolshash_patterns(real_mod_root) in hashed
+    if issue_delta._TOOLSHASH_PATTERNS not in hashed:
+        note_drift(f"_TOOLSHASH_PATTERNS is out of date, the mod hashes {sorted(hashed)}")
+
+
+def test_toolshash_stays_inside_the_checkout(tmp_path: Path):
+    root = tmp_path / "mod"
+    _write_all(
+        root,
+        (
+            ".github/workflows/validator-cache.yml",
+            "run: hashFiles('tools/validation/**/*.py', '../outside.txt')",
+        ),
+        ("tools/validation/a.py", "a"),
+    )
+    (tmp_path / "outside.txt").write_text("outside", encoding="utf-8")
+    assert issue_delta._compute_toolshash(root) == _hash_files("a")
+
+
+def test_toolshash_skips_directory_symlink_cycles(tmp_path: Path):
+    root = tmp_path / "tools" / "validation"
+    root.mkdir(parents=True)
+    (root / "a.py").write_text("a", encoding="utf-8")
+    try:
+        (root / "loop").symlink_to(root, target_is_directory=True)
+    except OSError:
+        pytest.skip("directory symlinks unavailable")
+    assert issue_delta._compute_toolshash(tmp_path) == _hash_files("a")
 
 
 def test_compute_toolshash_ignores_python_cache_files(tmp_path: Path):

@@ -178,13 +178,7 @@ def event_load_tool(
         },
         timeout=_EVENT_LOAD_TIMEOUT,
     )
-    bounded = enforce_budget(result, heavy_keys=("years", "flagged_years"))
-    if "years_dropped" in bounded and bounded["years_dropped"] != 0:
-        bounded["returned"] = 0
-        bounded["truncated"] = True
-    elif "flagged_years_dropped" in bounded and bounded["flagged_years_dropped"] != 0:
-        bounded["truncated"] = True
-    return enforce_budget(bounded, heavy_keys=())
+    return enforce_budget(result, heavy_keys=("years", "flagged_years"), page_keys=("years",))
 
 
 def game_log_summary_tool(

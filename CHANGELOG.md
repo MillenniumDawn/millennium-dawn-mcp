@@ -113,6 +113,10 @@
 - Over-budget responses keep empty dict fields instead of dropping them and marking
   them truncated, so `summarize_game_log` no longer reports an empty `economy`,
   `inflation` or `focus_countries` as cut. Issue #437.
+- A page that is too big for one response is cut to the rows that fit. Before, a large `limit`
+  made the whole list disappear: `find_focuses(limit=5000)` answered `returned: 0` with no
+  `matches`. `<list>_dropped` now counts the rows left out, and `limit` in the answer is the one
+  used when several lists share a page. Issue #516.
 - `rename_focus_ids` lists only the IDs that change and pages them with `limit`
   and `offset`, so large trees no longer push the file list out of the response.
   Issue #428.

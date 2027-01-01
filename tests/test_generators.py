@@ -1409,6 +1409,48 @@ def test_generate_gfx_merge_txt_pages_rebuild_the_document(tmp_path):
     assert first["txt"] + second["txt"] == first["file_txt"]
 
 
+def test_generate_gfx_merge_pages_cut_to_fit_rebuild_the_document(tmp_path):
+    _plant_merge_mod(tmp_path, textures=[f"icon_{i:04d}" for i in range(900)])
+
+    def walk(limit):
+        pages = []
+        offset = 0
+        more = True
+        while more:
+            page = generate_gfx_merge(
+                tmp_path,
+                texture_dir="gfx/icons",
+                gfx_file="interface/icons.gfx",
+                prefix="GFX_",
+                limit=limit,
+                offset=offset,
+            )
+            assert mcp_result_size(page) <= BUDGET_BYTES
+            assert page["txt"].count("spriteType = {") == page["returned"] == len(page["new"]) > 0
+            pages.append(page)
+            offset = page["offset"] + page["limit"]
+            more = page["truncated"]
+        return pages
+
+    cut = walk(10_000)
+    small = walk(100)
+
+    assert len(cut) < len(small) == 9
+    assert cut[0]["size_truncated"] is True
+    assert "size_truncated" not in small[0]
+    text = "".join(page["txt"] for page in cut)
+    assert text == "".join(page["txt"] for page in small)
+    assert text.startswith("spriteTypes = {") and text.endswith("}\n}\n")
+    past_the_end = generate_gfx_merge(
+        tmp_path,
+        texture_dir="gfx/icons",
+        gfx_file="interface/icons.gfx",
+        prefix="GFX_",
+        offset=900,
+    )
+    assert past_the_end["new"] == [] and past_the_end["txt"] == ""
+
+
 def test_generate_gfx_merge_empty_file_returns_full_document(tmp_path):
     _plant_merge_mod(tmp_path, textures=["only"], gfx_body="")
     r = generate_gfx_merge(

@@ -19,7 +19,7 @@ from typing import Callable, Iterator, NamedTuple, Optional, Sequence
 
 from ..util.encoding import read_text
 from ..util.pathing import PathAccessError, validate_user_path
-from ..util.response import enforce_budget, paginate
+from ..util.response import coerce_int, enforce_budget, paginate
 
 IMAGE_EXTENSIONS = {".dds", ".png", ".tga"}
 # The sprite entry types in Millennium Dawn's interface files that take one
@@ -212,6 +212,8 @@ def generate_gfx_merge(
         }
         for name, old in merged["changed"]
     ]
+    limit = max(0, coerce_int(limit, name="limit", default=100))
+    offset = max(0, coerce_int(offset, name="offset", default=0))
     new_s, new_trunc, new_total = paginate(new_names, offset, limit)
     ch_s, ch_trunc, ch_total = paginate(changed_rows, offset, limit)
     or_s, or_trunc, or_total = paginate(merged["orphaned"], offset, limit)
@@ -219,12 +221,13 @@ def generate_gfx_merge(
     cf_s, cf_trunc, conflict_total = paginate(merged["conflicts"], offset, limit)
     sd_s, sd_trunc, sd_total = paginate(scan_duplicates, offset, limit)
 
-    txt = "".join(render(name, entries[name]) for name in new_s)
-    if not original and new_names:
-        if offset <= 0:
-            txt = SPRITETYPES_HEADER + txt
+    # One block per name in `new`, so that a page cut to fit loses the same ones from both.
+    blocks = [render(name, entries[name]) for name in new_s]
+    if not original and blocks:
+        if not offset:
+            blocks[0] = SPRITETYPES_HEADER + blocks[0]
         if not new_trunc:
-            txt += "}\n"
+            blocks[-1] += "}\n"
 
     page_keys = ("changed", "scan_duplicates", "orphaned", "deduped", "conflicts", "new")
     result: dict = {
@@ -233,7 +236,9 @@ def generate_gfx_merge(
         "exists": exists,
         "scanned": len(entries) + len(scan_duplicates),
         "would_write": merged["would_write"],
-        "txt": txt,
+        "offset": offset,
+        "limit": limit,
+        "txt": blocks,
         "new_total": new_total,
         "changed_total": ch_total,
         "orphaned_total": or_total,
@@ -251,7 +256,10 @@ def generate_gfx_merge(
     result["returned"] = sum(len(result[key]) for key in page_keys)
     if include_file:
         result["file_txt"] = merged["txt"]
-    return enforce_budget(result, heavy_keys=("file_txt", *page_keys, "txt"), page_keys=page_keys)
+    result = enforce_budget(result, heavy_keys=("file_txt", *page_keys, "txt"), page_keys=page_keys)
+    if "txt" in result:
+        result["txt"] = "".join(result["txt"])
+    return result
 
 
 def merge_gfx_text(

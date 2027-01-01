@@ -16,6 +16,8 @@ JSON-RPC response envelope (including its request ID) is outside this budget.
 
 from __future__ import annotations
 
+from functools import partial
+from itertools import islice, takewhile
 from typing import Any, Callable, Sequence
 
 from mcp.types import CallToolResult, TextContent
@@ -84,16 +86,22 @@ def enforce_budget(
     heavy_keys: Sequence[str] = (),
     page_keys: Sequence[str] = (),
 ) -> dict:
-    """If the emitted MCP result exceeds `budget` bytes, drop heavy keys.
+    """If the emitted MCP result exceeds `budget` bytes, shorten its heavy keys.
 
-    Drop in `heavy_keys` order (default: `page_keys`), keeping empty lists and dicts.
-    Each drop sets `<key>_dropped` and `size_truncated`, and resets that key's
-    `<key>_returned` and `<key>_truncated` counters when present.
+    `heavy_keys` (default: `page_keys`) names what can go, first key first. Lists next to each
+    other are cut together, each to its first `n` items with the largest `n` that fits, as if
+    the call had asked for a smaller page. When one item each is still too much, the first
+    key is dropped whole. So is a string or a dict, unless the result counts the dict's
+    entries in `<key>_returned`: such a dict is a page like a list. Empty lists and dicts stay.
+
+    `<key>_dropped` says how many items were left out, and `size_truncated` is set. That key's
+    `<key>_returned` and `<key>_truncated` counters are corrected when present, and a reported
+    `limit` is lowered to `n`.
 
     `page_keys` names the lists counted by `returned` and its optional alias `count`.
-    Dropping one sets `truncated` and recounts the remaining lists before measuring again.
+    Shortening one sets `truncated` and recounts them.
 
-    The caller's input dict is never mutated: when over budget, drops are applied
+    The caller's input dict is never mutated: when over budget, changes are applied
     to a shallow copy that is returned.
 
     Guarantees: the returned dict always JSON-encodes to `<= budget` UTF-8
@@ -106,35 +114,53 @@ def enforce_budget(
     except (TypeError, ValueError) as exc:
         return _unserializable_result(exc, budget)
 
-    # Over budget: work on a shallow copy so the caller's original dict is left
-    # unchanged. Drops only touch top-level keys, so a shallow copy is enough.
-    # The happy path above returned before this point, so the copy only happens
-    # in the over-budget case.
-    result = dict(result)
-
-    for k in heavy_keys or page_keys:
-        if k not in result:
-            continue
-        v = result[k]
-        if isinstance(v, (list, dict)) and not v:
-            continue
-        count = len(v) if hasattr(v, "__len__") else None
-        del result[k]
-        result[f"{k}_dropped"] = count
-        if f"{k}_returned" in result:
-            result[f"{k}_returned"] = 0
-        if f"{k}_truncated" in result:
-            result[f"{k}_truncated"] = True
-        if k in page_keys:
-            result["returned"] = sum(len(result[key]) for key in page_keys if key in result)
-            if "count" in result:
-                result["count"] = result["returned"]
-            result["truncated"] = True
-        result["size_truncated"] = True
+    keys = [k for k in heavy_keys or page_keys if k in result and result[k] not in ([], {})]
+    while keys:
+        pages = tuple(takewhile(partial(_is_page, result), keys))
+        cut = partial(_cut, result, pages, page_keys)
+        kept = _fitting_length(max((len(result[k]) for k in pages), default=0), cut, budget)
+        if kept:
+            return cut(kept)
+        result = _cut(result, keys[:1], page_keys, 0)
         if mcp_result_size(result) <= budget:
             return result
+        keys = keys[1:]
 
     return _bounded_fallback(result, budget)
+
+
+def _is_page(result: dict, key: str) -> bool:
+    """Whether the first few entries of `key` are useful without the rest."""
+    value = result[key]
+    return isinstance(value, list) or (isinstance(value, dict) and f"{key}_returned" in result)
+
+
+def _cut(result: dict, keys: Sequence[str], page_keys: Sequence[str], kept: int) -> dict:
+    """A copy of `result` with the first `kept` items of each of `keys`, and counters to match."""
+    out = dict(result)
+    shortened = [key for key in keys if not kept or len(result[key]) > kept]
+    for key in shortened:
+        value = result[key]
+        if not kept:
+            del out[key]
+        elif isinstance(value, dict):
+            out[key] = dict(islice(value.items(), kept))
+        else:
+            out[key] = value[:kept]
+        out[f"{key}_dropped"] = len(value) - kept if hasattr(value, "__len__") else None
+        if f"{key}_returned" in out:
+            out[f"{key}_returned"] = kept
+        if f"{key}_truncated" in out:
+            out[f"{key}_truncated"] = True
+    if not set(shortened).isdisjoint(page_keys):
+        out["returned"] = sum(len(out[key]) for key in page_keys if key in out)
+        if "count" in out:
+            out["count"] = out["returned"]
+        out["truncated"] = True
+    if kept and "limit" in out:
+        out["limit"] = min(out["limit"], kept)
+    out["size_truncated"] = True
+    return out
 
 
 def fit_prefix(
@@ -146,19 +172,25 @@ def fit_prefix(
 ) -> dict:
     """Return `result` if it fits `budget`, else `build(n)` for the largest fitting `n <= length`.
 
-    For keeping a useful prefix of one list or string where `enforce_budget`
-    would drop the whole key. `build(n)` must grow with `n`.
+    For what `enforce_budget` cannot cut by itself: text, nested lists, and answers with
+    counters of their own. `build(n)` must grow with `n`.
     """
     if mcp_result_size(result) <= budget:
         return result
-    low, high = 0, length
+    return build(_fitting_length(length, build, budget))
+
+
+def _fitting_length(length: int, build: Callable[[int], dict], budget: int) -> int:
+    """The largest `n <= length` for which `build(n)` fits `budget`, or 0."""
+    # Every item takes a byte or more in both copies, the text and the structured one.
+    low, high = 0, min(length, budget // 2)
     while low < high:
         middle = (low + high + 1) // 2
         if mcp_result_size(build(middle)) <= budget:
             low = middle
         else:
             high = middle - 1
-    return build(low)
+    return low
 
 
 def bounded_text(

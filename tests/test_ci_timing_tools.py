@@ -200,7 +200,7 @@ def test_input_size_and_pagination_errors_are_bounded(fake_mod_root: Path):
     assert not validation_timing_summary_tool(fake_mod_root, "{}", limit=True)["ok"]
 
 
-def test_real_budget_drop_reconciles_both_large_unicode_lists(fake_mod_root: Path):
+def test_real_budget_cut_reconciles_both_large_unicode_lists(fake_mod_root: Path):
     _install_helper(fake_mod_root)
     exports = []
     for export_index in range(20):
@@ -219,9 +219,9 @@ def test_real_budget_drop_reconciles_both_large_unicode_lists(fake_mod_root: Pat
     result = validation_timing_summary_tool(fake_mod_root, content, limit=20, include_steps=True)
     assert result["ok"] is True
     assert result["samples_total"] == result["groups_total"] == 20
-    assert result["samples_dropped"] == result["groups_dropped"] == 20
-    assert result["samples_returned"] == result["groups_returned"] == 0
-    assert result["samples_truncated"] is result["groups_truncated"] is True
+    for key in ("samples", "groups"):
+        assert result[f"{key}_returned"] == len(result[key]) == 20 - result[f"{key}_dropped"] > 0
+        assert result[f"{key}_truncated"] is True
 
 
 @pytest.mark.parametrize(

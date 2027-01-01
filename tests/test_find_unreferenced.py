@@ -854,7 +854,7 @@ def test_hits_are_left_out_unless_asked_for(fake_mod_root):
     assert "hits" not in result
 
 
-def test_hits_over_the_budget_are_dropped_and_flagged(fake_mod_root):
+def test_hits_over_the_budget_are_cut_and_flagged(fake_mod_root):
     count = 500
     names = [f"Name{i:04d}" for i in range(count)]
     _write(
@@ -878,9 +878,10 @@ def test_hits_over_the_budget_are_dropped_and_flagged(fake_mod_root):
 
     assert result["ok"] is True
     assert result["size_truncated"] is True
-    assert result["hits_dropped"] == count
+    assert result["limit"] == len(result["hits"]) == count - result["hits_dropped"] > 0
     assert result["truncated"] is True
     assert result["referenced"] == count
+    assert result["returned"] == 0 and result["unreferenced"] == []
 
 
 @pytest.mark.parametrize(

@@ -1208,9 +1208,10 @@ def test_audit_dropped_lists_do_not_claim_returned_items(fake_mod_root, cache_di
         limit=-1,
         indexes=_indexes(fake_mod_root, cache_dir),
     )
+    # One icon with 1,000 users is too big for any page. It must not hide the other list.
     assert out["duplicate_icons_dropped"] == 1
-    assert out["unresolved_dropped"] == 1000
-    assert out["returned_duplicate_icons"] == out["returned"] == 0
+    assert out["returned_duplicate_icons"] == 0
+    assert out["returned"] == len(out["unresolved"]) == 1000 - out["unresolved_dropped"] > 0
     assert out["duplicate_icons_truncated"] and out["truncated"]
 
 

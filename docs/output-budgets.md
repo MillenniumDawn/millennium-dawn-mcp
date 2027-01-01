@@ -53,8 +53,8 @@ pin a subset, or `include_nodes=False` to leave more room for edges.
 │    So the caller knows what they're missing.            │
 ├─────────────────────────────────────────────────────────┤
 │ 4. Wrap in enforce_budget(result, heavy_keys=(...))     │
-│    Last-line defence. Drops listed keys in order if     │
-│    serialised result exceeds BUDGET_BYTES.              │
+│    Last-line defence. Cuts the listed keys, first key   │
+│    first, if the result exceeds BUDGET_BYTES.           │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -89,17 +89,26 @@ return {"total": total, "returned": len(sliced), "truncated": truncated, "matche
 
 ### `enforce_budget(result, *, budget=BUDGET_BYTES, heavy_keys=(), page_keys=())`
 
-If the SDK-serialized MCP result exceeds `budget`, drop keys from `heavy_keys`
-in order until it fits. Empty lists and dictionaries keep their existing counters.
-Each dropped key gets a `<key>_dropped: <original_count>`
-sibling and the result is tagged `size_truncated=True`. If the result has
-`<key>_returned` or `<key>_truncated`, they become `0` and `True`.
+If the SDK-serialized MCP result exceeds `budget`, shorten the keys in `heavy_keys`,
+first key first, until it fits:
 
-Pass `page_keys` for the lists counted by `returned`. Dropping one sets
-`truncated=True` and updates `returned` (and its alias `count`, if present)
-before the next size check. If `heavy_keys` is empty, `page_keys` also gives
-the drop order. For a dropped page with `returned=0`, retry the same offset
-with a smaller `limit`.
+- A list keeps its first rows. Lists next to each other in `heavy_keys` are cut to
+  one common length, the longest that fits, as if the call had used that `limit`. A
+  shorter list among them stays whole. So the next page starts at the same offset for
+  every list.
+- A dict that the result counts in `<key>_returned` is a page too, and keeps its
+  first entries.
+- A string or any other dict is dropped whole. So is the first list when not even one
+  row of each list fits.
+
+`<key>_dropped` counts what was left out and the result is tagged `size_truncated=True`.
+`<key>_returned` and `<key>_truncated` are corrected if the result has them, and so is
+`limit`: report it, with `offset`, when several lists share a page, so that the caller
+can go on at `offset + limit`. Empty lists and dicts keep their counters.
+
+Pass `page_keys` for the lists counted by `returned`. Cutting one sets `truncated=True`
+and updates `returned` (and its alias `count`, if present). If `heavy_keys` is empty,
+`page_keys` also gives the order.
 
 ```python
 return enforce_budget(
@@ -108,9 +117,10 @@ return enforce_budget(
 )
 ```
 
-Use `fit_prefix` before `enforce_budget` to keep the longest page that fits,
-including its updated counters. For `focus_graph`, reserve space for the summary,
-fit the nodes, then use the remaining space for edges.
+Use `fit_prefix(result, length, build)` before `enforce_budget` for a page that a cut of
+the top-level lists cannot shorten: text, nested lists (`ai_path_report`), or one list
+that should give way before the others. For `focus_graph`, reserve space for the
+summary, fit the nodes, then use the remaining space for edges.
 
 ## Detail tiers
 
@@ -187,10 +197,9 @@ Two complementary tests:
 
 1. **Unit test** with a synthetic large payload + `enforce_budget`:
    ```python
-   huge = "x" * 50_000
-   out = enforce_budget({"items": [huge]}, budget=1000, heavy_keys=("items",))
+   out = enforce_budget({"items": ["x" * 50] * 500}, budget=1000, heavy_keys=("items",))
    assert out["size_truncated"] is True
-   assert "items" not in out
+   assert 0 < len(out["items"]) < 500
    ```
 2. **Live MCP probe** against a real mod. Spin up a stdio client, call the
    tool with a known-big input (e.g. `focus_graph("USA")`), and assert the

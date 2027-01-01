@@ -203,9 +203,11 @@ def find_unreferenced(
             for name in hit_page
         ]
     result.update(truncated=truncated, unreferenced=page)
-    result = enforce_budget(result, heavy_keys=("hits", "allowlisted", "unreferenced"))
-    if "unreferenced_dropped" in result:
-        result["returned"] = 0
+    result = enforce_budget(
+        result,
+        heavy_keys=("hits", "allowlisted", "unreferenced"),
+        page_keys=("unreferenced",),
+    )
     if any(f"{key}_dropped" in result for key in ("hits", "allowlisted", "unreferenced")):
         result["truncated"] = True
     return result

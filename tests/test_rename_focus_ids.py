@@ -614,7 +614,7 @@ def test_plan_skips_files_that_name_no_renamed_focus(unit_mod: Path, inproc_shim
     assert rename_focus_ids_tool(unit_mod, FOCUS_REL, "TST") == before
 
 
-def test_oversized_mapping_is_dropped_before_files(tmp_path: Path, inproc_shim: None) -> None:
+def test_oversized_mapping_is_cut_and_pages_on(tmp_path: Path, inproc_shim: None) -> None:
     mod_root = make_mod_root(tmp_path / "mod")
     _plant_script(mod_root, BIG_MAPPING_SCRIPT)
     _build_fixture(mod_root)
@@ -624,12 +624,16 @@ def test_oversized_mapping_is_dropped_before_files(tmp_path: Path, inproc_shim: 
     assert plan["ok"] is True
     assert plan["mapping_count"] == plan["mapping_total"] == 4000
     assert plan["mapping_truncated"] is True
-    assert "mapping" not in plan
-    assert plan["mapping_dropped"] == 4000
+    kept = plan["mapping_returned"]
+    assert plan["limit"] == kept == len(plan["mapping"]) == 4000 - plan["mapping_dropped"] > 0
     assert plan["size_truncated"] is True
     assert plan["total"] == 0
     assert plan["files"] == []
     assert len(json.dumps(plan, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
+
+    after = rename_focus_ids_tool(mod_root, FOCUS_REL, "TST", limit=1, offset=kept)
+    assert after["mapping_returned"] == 1
+    assert after["mapping"].keys().isdisjoint(plan["mapping"])
 
 
 def test_oversized_text_is_clipped_and_warned(tmp_path: Path, inproc_shim: None) -> None:
@@ -731,15 +735,12 @@ def test_oversized_files_page_reconciles_returned_and_truncated(
 
     assert oversized["ok"] is True
     assert oversized["total"] == 2401
-    assert oversized["mapping_count"] == 1
-    assert "mapping" not in oversized
-    assert oversized["mapping_dropped"] == 1
-    assert "files" not in oversized
-    assert oversized["files_dropped"] == 2401
+    assert oversized["mapping_count"] == oversized["mapping_returned"] == 1
+    assert "mapping_dropped" not in oversized
+    kept = len(oversized["files"])
+    assert oversized["returned"] == oversized["limit"] == kept > 3
+    assert oversized["files_dropped"] == 2401 - kept
     assert oversized["size_truncated"] is True
-    # The wrapper keeps the pagination fields honest when the drop removes the
-    # whole files page instead of leaving a stale returned/truncated pair.
-    assert oversized["returned"] == 0
     assert oversized["truncated"] is True
     assert len(json.dumps(oversized, ensure_ascii=False).encode("utf-8")) <= BUDGET_BYTES
 

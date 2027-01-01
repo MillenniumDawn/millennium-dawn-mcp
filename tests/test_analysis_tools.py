@@ -82,7 +82,7 @@ def test_find_indexed_filters_by_query_and_kind_and_pages(fake_mod_root, cache_d
     assert (page["total"], page["returned"], page["truncated"]) == (1, 1, False)
 
 
-def test_find_indexed_budget_drop_reconciles_pagination_metadata():
+def test_find_indexed_cuts_a_page_that_is_too_big():
     class LargeHistoryIndex:
         def list_files(self):
             return ["history/units/test.txt"]
@@ -98,13 +98,21 @@ def test_find_indexed_budget_drop_reconciles_pagination_metadata():
                 for index in range(854)
             ]
 
-    out = analysis_tools.find_indexed_tool(LargeHistoryIndex(), "division_template", limit=10_000)
+    ids = []
+    offset = 0
+    while True:
+        out = analysis_tools.find_indexed_tool(
+            LargeHistoryIndex(), "division_template", limit=10_000, offset=offset
+        )
+        assert out["total"] == 854
+        assert out["returned"] == len(out["matches"]) > 0
+        ids += [match["id"] for match in out["matches"]]
+        offset += out["returned"]
+        if not out["truncated"]:
+            break
+        assert out["matches_dropped"] == 854 - offset
 
-    assert out["total"] == 854
-    assert out["returned"] == 0
-    assert out["truncated"] is True
-    assert out["matches_dropped"] == 854
-    assert "matches" not in out
+    assert len(ids) == len(set(ids)) == 854
 
 
 def test_find_focuses_paginates_with_offset(fake_mod_root, cache_dir):
@@ -123,7 +131,7 @@ def test_find_focuses_paginates_with_offset(fake_mod_root, cache_dir):
     assert [match["id"] for match in out["matches"]] == ["TST_branch_b"]
 
 
-def test_find_focuses_budget_guard_drops_oversized_matches(fake_mod_root, cache_dir, monkeypatch):
+def test_find_focuses_cuts_a_page_that_is_too_big(fake_mod_root, cache_dir, monkeypatch):
     records = [
         {"id": f"TST_{i}", "file": "common/focuses.txt", "line": i, "kind": "focus_tree"}
         for i in range(2_000)
@@ -140,11 +148,14 @@ def test_find_focuses_budget_guard_drops_oversized_matches(fake_mod_root, cache_
         limit=2_000,
     )
 
-    assert out["total"] == out["matches_dropped"] == 2_000
-    assert out["returned"] == out["count"] == 0
+    assert out["total"] == 2_000
+    assert out["returned"] == out["count"] == len(out["matches"]) > 0
+    assert [match["id"] for match in out["matches"]] == [
+        record["id"] for record in records[: out["returned"]]
+    ]
+    assert out["matches_dropped"] == 2_000 - out["returned"]
     assert out["truncated"] is True
     assert out["size_truncated"] is True
-    assert "matches" not in out
     assert mcp_result_size(out) <= BUDGET_BYTES
 
 

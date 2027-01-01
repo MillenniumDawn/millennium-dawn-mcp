@@ -82,6 +82,10 @@
 - `diff_summary` takes `offset`, so a branch with more than 200 changed files can be listed
   in full, and it reads and parses only the page it returns. Before, the files past `limit`
   were out of reach, and every call parsed the whole diff first. Issue #481.
+- `diff_summary` and `changelog_preflight` compare with the commit where the branch left `base`,
+  as `git diff base...HEAD` and the mod's CI do. On a branch behind `base` they also reported
+  everything `base` had gained since, so a branch could seem to have changelog entries that it
+  does not have. Issue #526.
 - `review_branch` returns `ok: false` with the script's error when it fails, such as on an
   unknown base, instead of `ok: true` with an empty report. A long report now pages with
   `offset`. Issue #483.

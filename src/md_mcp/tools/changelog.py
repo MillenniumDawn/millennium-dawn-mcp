@@ -5,7 +5,7 @@ from __future__ import annotations
 import difflib
 from pathlib import Path
 
-from ..analysis.diff_summary import GIT_TIMEOUT_READ, branch_changes
+from ..analysis.diff_summary import GIT_TIMEOUT_READ, branch_changes, merge_base
 from ..content_registry import classify_content_path
 from ..util.git import GitError, run_git
 from ..util.response import enforce_budget, fit_prefix, paginate
@@ -117,7 +117,7 @@ def changelog_preflight(
     limit: int = 20,
     offset: int = 0,
 ) -> dict:
-    """Report whether base..HEAD adds a current-version entry and preview upstream --fix."""
+    """Report whether base...HEAD adds a current-version entry and preview upstream --fix."""
     root = submod_root or mod_root
     changes = branch_changes(root, base)
     if isinstance(changes, dict):
@@ -126,7 +126,7 @@ def changelog_preflight(
     flagged = len(items)
     try:
         lines = _read_changelog(root, "HEAD")
-        before = _read_changelog(root, base) if changed and lines else lines
+        before = _read_changelog(root, merge_base(root, base)) if changed and lines else lines
         preview = _preview(mod_root, before, lines, items)
         page, truncated, total = paginate(items, offset, limit)
     except (GitError, ImportError, AttributeError, OSError, ValueError) as exc:

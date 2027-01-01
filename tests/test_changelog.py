@@ -111,6 +111,25 @@ def test_rename_within_game_counts_one_changed_file(repo):
     assert changelog_preflight(repo, base="HEAD~1")["game_files"] == 1
 
 
+def test_entries_that_only_the_base_has_are_not_the_branches(repo, checker):
+    _commit(repo, {"Changelog.txt": _BASE})
+    git(repo, "branch", "-M", "main")
+    git(repo, "switch", "-qc", "feature")
+    _commit(repo, {"README.md": "x"})
+    git(repo, "switch", "-q", "main")
+    _commit(repo, {"Changelog.txt": _HEAD, "events/test.txt": "update"})
+    git(repo, "switch", "-q", "feature")
+
+    result = changelog_preflight(checker, submod_root=repo)
+    assert result["ok"] and not result["required"] and not result["changelog_changed"]
+    assert not result["has_entry"] and result["game_files"] == 0
+
+    _commit(repo, {"Changelog.txt": _BASE.replace("v1.0", " - Mine.\nv1.0")})
+    result = changelog_preflight(checker, submod_root=repo)
+    assert result["changelog_changed"] and result["current_entries"] == 1
+    assert result["items"][0] == {"kind": "entry", "line": 4, "text": "- Mine."}
+
+
 def test_preview_uses_committed_overlay_and_ignores_duplicate_entries(repo, checker):
     _commit(repo, {"Changelog.txt": _BASE})
     _commit(repo, {"Changelog.txt": _HEAD, "events/test.txt": "update"})

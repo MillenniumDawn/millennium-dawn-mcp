@@ -189,8 +189,9 @@ together across files instead of replacing one another.
 `check_refs(kinds=[...])` can audit technology checks/grants, dynamic modifiers,
 OOB names, and division-template names. Include on-action and history files in
 `files=` to audit the event, technology, tag, and other supported references
-inside them. Template checks confirm that a matching template exists without
-guessing which OOB owns a reused name. On-action hooks have no incoming script
+inside them. Template checks confirm that a matching template exists, in
+`history/units` or made by an effect, without guessing which OOB owns a reused
+name. On-action hooks have no incoming script
 call syntax to audit; modifier-key validation remains the responsibility of
 `validate`'s `validate_modifiers` validator. Explicit `files=` scopes are capped
 at 200 files; results use the standard output budget and pagination.
@@ -903,16 +904,21 @@ validators can't be scoped to a file, and `resolve_*` is one id per call.
   tag's prefix-matched focus files).
 - **`kinds=[...]`** — subset of `focus` (prereqs, mutex, relative_position_id,
   has_completed_focus, complete_national_focus), `event` (country_event /
-  news_event), `idea` (add_ideas / remove_ideas and friends), `sprite`
-  (icon / picture, tries `GFX_<name>` too; `.dds`/`.tga` file paths are
+  news_event), `idea` (add_ideas / remove_ideas and friends; an advisor's
+  `idea_token` counts as an idea), `sprite` (icon / picture: the name itself,
+  then the names HOI4 makes of it in that folder, such as `GFX_decision_<name>`
+  for a decision and `GFX_idea_<name>` for an idea; `.dds`/`.tga` file paths are
   skipped), `loc` (`<focus_id>` + `<focus_id>_desc` for every focus defined in
   scope, plus custom_effect_tooltip), `decision`, `country_tag` (`original_tag`,
-  `tag`, `change_tag`, `target_tag`, `tag_to_check`; scope keywords
+  `tag`, `change_tag`, `target_tag`, `tag_to_check`; aliases from
+  `common/country_tag_aliases` count as tags; scope keywords
   `ROOT`/`FROM`/`PREV`/`THIS`/`OWNER`/`CONTROLLER` and dotted `var:` /
   `event_target:` references are skipped — `set_cosmetic_tag` carries a
   cosmetic-tag *name*, not a country tag), `character` (including recruitment,
   retirement, promotion and `is_character`), `trait` (including leader effects and
-  non-scientist trait lists), `scripted_effect` (only direct calls whose key is
+  non-scientist trait lists; MIO traits in `complete_mio_trait` and its like, and
+  the trait that `relative_position_id` names in an MIO file, are looked up among
+  the MIO traits), `scripted_effect` (only direct calls whose key is
   in the index), `scripted_trigger` (same caveat). Omitting `kinds` runs all
   of these. `duplicate_icons` (focuses in one file sharing an icon id) runs
   only when named.
@@ -924,10 +930,14 @@ validators can't be scoped to a file, and `resolve_*` is one id per call.
   names its target, not a strategy definition, so it is not checked.
 - Unresolved refs are deduped by (kind, id) with `count` and up to 3 `sites`
   (`{file, line, via, referrer}`).
+- A name that script completes while the game runs, such as
+  `tribute_idea_[ROOTTAG]`, `var:x` or `tag = original_tag`, cannot be looked up.
+  `counts[kind].dynamic` counts them. They are in neither `checked` nor
+  `unresolved`.
 - **`limit=200`**, **`offset=0`** — paginate the unresolved list. `-1` returns
   it in full, guarded only by `enforce_budget`.
 - **`index_errors`**: present only when the index behind a selected kind
-  (`focus`, `event`, `idea`, `sprite`, `decision`, `scripted_effect`, or
+  (`focus`, `event`, `idea`, `sprite`, `decision`, `trait`, `scripted_effect`, or
   `scripted_trigger`) could not read or parse some files:
   `{kind: {total, sample: [{file, error}], truncated}}`, with at most 5 samples
   per kind. `counts[kind].incomplete` is then `true`. The kind's unresolved refs
@@ -960,7 +970,7 @@ remain.
 
 Returns `{ok, scope, files_scanned, kinds_checked, not_checked,
 vanilla_indexed, vanilla_manifest, counts: {kind: {checked, unresolved,
-incomplete?}}, total_unresolved, returned, truncated, unresolved: [...],
+dynamic?, incomplete?}}, total_unresolved, returned, truncated, unresolved: [...],
 index_errors?}`. `files_scanned` counts the files that parsed. Missing and
 unparseable files are listed in `parse_errors`. If no requested file could be
 parsed, the call returns `ok: false`.

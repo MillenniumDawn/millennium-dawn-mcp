@@ -32,6 +32,7 @@ from ..indexes import (
     ScriptedTriggerIndex,
     TraitIndex,
 )
+from ..indexes.localisation import LANG_ISO_TO_SUFFIX, unknown_language
 from ..paradox.ast_cache import parse_cached
 from ..paradox.schema import extract_focus_records
 from ..util.index_anchor import IndexAnchorError, select_indexed_anchor
@@ -144,6 +145,8 @@ def resolve_loc_tool(
     the VSCode extension behaviour).
     """
     chosen_lang = lang or settings.default_lang
+    if chosen_lang.lower() not in LANG_ISO_TO_SUFFIX:
+        return {"ok": False, "error": unknown_language(chosen_lang)}
     if keys is None:
         if not key:
             return {"ok": False, "error": "Pass key or keys"}

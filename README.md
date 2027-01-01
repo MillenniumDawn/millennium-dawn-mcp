@@ -150,7 +150,7 @@ Full env-var reference:
 | `MD_MCP_VALIDATOR_MODE` | `isolated` (default) or `in_process` (faster outside the stdio server; `serve` forces `isolated`). |
 | `MD_MAX_WORKERS` | Full validation runs up to two validators per server by default, without nested pools. Set `1` to run serially or `4` for up to four at once. See [worker limits](docs/validators.md#worker-limits). |
 | `MD_NO_CACHE` | Set `1` to bypass the mod's validator disk cache and [same-session result reuse](docs/validators.md#repeated-full-validation). |
-| `MD_MCP_DEFAULT_LANG` | Default loc language for `resolve_loc` (defaults to `en`). |
+| `MD_MCP_DEFAULT_LANG` | Default loc language for `resolve_loc` (defaults to `en`). An unknown code gives a warning and means `en`. |
 | `MD_MCP_LOC_LANGS` | Loc languages to index, e.g. `en,de` or `*` for all (defaults to `default_lang` plus English, which is always included). Other languages still resolve through a slower on-demand scan. Each language set has its own cache (`loc-en`, `loc-de_en`). |
 | `MD_MCP_SERIAL_PARSE` | `1` forces serial parsing. `md-mcp serve` sets it. |
 | `MD_MCP_TEXT_CACHE_BYTES` | Bound on decoded text held by the in-memory file cache that `find_references` and `find_unreferenced` share, measured as the strings cost in memory (default 134217728 = 128 MB; `0` disables). Once full, further files are read but not cached. |

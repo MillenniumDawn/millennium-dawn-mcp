@@ -209,6 +209,10 @@
 - The localisation index files a key under the language in the file name, as
   HOI4 does, when the `l_<language>:` header names another language. Lookups in
   the filename language now find it. Rebuilds the localisation cache once. Issue #439.
+- `resolve_loc` and `list_country_content` know Korean (`ko`). An unknown language code is an
+  error that lists the known ones, not "Loc key not found", and an unknown
+  `MD_MCP_DEFAULT_LANG` means English with a warning. It made `check_refs` report every
+  localisation key as missing. Values with bare quotes inside are read too. Issue #529.
 - Name-based resolvers report shadowed definitions. Additive on-actions keep
   their source list without logging duplicate warnings. `md://` errors name
   the missing ID or explain why the indexed definition could not be read.

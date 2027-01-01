@@ -301,6 +301,7 @@ def test_manifest_loc_files_cover_every_language(tmp_path):
     root = make_mod_root(tmp_path / "Mod")
     write_loc(root, "localisation/english/MD_focus_USA_l_english.yml", "l_english", "K", "v")
     write_loc(root, "localisation/german/MD_focus_USA_l_german.yml", "l_german", "K", "v")
+    write_loc(root, "localisation/korean/MD_focus_USA_l_korean.yml", "l_korean", "K", "v")
     write_loc(root, "localisation/english/MD_focus_ISR_l_english.yml", "l_english", "K", "v")
     # No language suffix: HOI4 never loads it, so the manifest must not list it.
     write_loc(root, "localisation/english/MD_focus_USA_I_english.yml", "l_english", "K", "v")
@@ -311,6 +312,7 @@ def test_manifest_loc_files_cover_every_language(tmp_path):
     assert result["loc_files"] == [
         "localisation/english/MD_focus_USA_l_english.yml",
         "localisation/german/MD_focus_USA_l_german.yml",
+        "localisation/korean/MD_focus_USA_l_korean.yml",
     ]
     assert _loc_files(None, "USA") == []
 

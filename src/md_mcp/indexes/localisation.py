@@ -13,7 +13,7 @@ the language count. Other languages still resolve through an on-demand scan (see
 `LocalisationIndex._scan_lang`).
 
 Cache layout (sharded, one cache per language set: one JSON file per contributing
-.yml under <cache_dir>/v5/loc-<langs>.data/<name>-<digest>.json; manifest in
+.yml under <cache_dir>/v6/loc-<langs>.data/<name>-<digest>.json; manifest in
 loc-<langs>.manifest.json, e.g. `loc-en`, `loc-de_en`):
     {
         "relpath": "<relpath>",
@@ -44,8 +44,8 @@ from .base import (
 
 logger = logging.getLogger(__name__)
 
-# v5: use the filename language even when the header disagrees.
-LOC_CACHE_VERSION = 5
+# v6: keep values with quotes inside.
+LOC_CACHE_VERSION = 6
 LOC_SUBDIR = "localisation"
 
 # ISO code → file suffix
@@ -59,6 +59,7 @@ LANG_ISO_TO_SUFFIX: dict[str, str] = {
     "ru": "l_russian",
     "ja": "l_japanese",
     "zh-cn": "l_simp_chinese",
+    "ko": "l_korean",
 }
 LANG_SUFFIXES = set(LANG_ISO_TO_SUFFIX.values())
 
@@ -71,6 +72,10 @@ _HEADER_RE = re.compile(r"^\s*(l_[a-z_]+)\s*:\s*$")
 # `  KEY: "value"`  or  `  KEY:0 "value"`  — tolerant of optional version digit.
 # Captures key and quoted value; trailing `# comment` is allowed.
 _ENTRY_RE = re.compile(r"^\s*([^:#\s][^:#]*?)\s*:\s*\d*\s*\"((?:\\.|[^\"\\])*)\"\s*(?:#.*)?$")
+# With bare quotes inside, stop at the quote before a comment or the last quote on the line.
+_BARE_QUOTES_RE = re.compile(
+    r'^\s*([^:#\s][^:#]*?)\s*:\s*\d*\s*"((?:\\.|[^\\])*?)"(?:\s*#.*|[^"]*)$'
+)
 _ESCAPE_RE = re.compile(r'\\([\\n"])')
 
 
@@ -83,6 +88,11 @@ def _file_lang_suffix(path: Path) -> Optional[str]:
 def has_lang_suffix(path: Path) -> bool:
     """True for `*_l_<language>.yml`, the only loc files HOI4 loads."""
     return _file_lang_suffix(path) is not None
+
+
+def unknown_language(code: str) -> str:
+    """The error text for a code that `LANG_ISO_TO_SUFFIX` does not have."""
+    return f"unknown language {code!r}; expected one of {', '.join(LANG_ISO_TO_SUFFIX)}"
 
 
 def cache_name_for(langs: Iterable[str]) -> str:
@@ -123,11 +133,8 @@ def normalise_loc_langs(
     for code in codes:
         if code not in LANG_ISO_TO_SUFFIX:
             if strict:
-                raise ValueError(
-                    f"unknown language {code!r}; expected one of "
-                    f"{', '.join(LANG_ISO_TO_SUFFIX)} or '*'"
-                )
-            logger.warning("loc index: ignoring unknown language %r", code)
+                raise ValueError(f"{unknown_language(code)} or '*'")
+            logger.warning("loc index: ignoring %s", unknown_language(code))
             continue
         if code not in result:
             result.append(code)
@@ -328,7 +335,7 @@ def _parse_loc_file(text: str, relpath: str) -> dict:
             current_lang = hdr.group(1)
             continue
 
-        entry = _ENTRY_RE.match(line)
+        entry = _ENTRY_RE.match(line) or _BARE_QUOTES_RE.match(line)
         if not entry:
             continue
         key = entry.group(1).strip()

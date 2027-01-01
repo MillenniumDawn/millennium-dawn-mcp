@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -246,22 +247,28 @@ def test_shim_runs_in_a_process_group_with_timeout_and_json(monkeypatch, tmp_pat
         observed.update(kwargs)
         return SimpleNamespace(returncode=0, stdout='{"ok": true, "tag": "USA"}', stderr="")
 
-    # run_in_group owns stdin=DEVNULL and output capture; tests/test_process.py pins both.
+    # run_in_group owns the pipes; tests/test_process.py pins them.
     monkeypatch.setattr(upstream_analysis, "run_in_group", fake_run)
 
     result = upstream_analysis.estimate_gdp_tool(tmp_path, "usa")
 
     assert result == {"ok": True, "tag": "USA"}
     assert observed["command"][1].endswith("upstream_analysis_shim.py")
-    assert observed["command"][2:] == [
-        "estimate_gdp",
-        str(tmp_path),
-        json.dumps({"tag": "USA"}),
-    ]
+    assert observed["command"][2:] == ["estimate_gdp", str(tmp_path)]
+    assert json.loads(observed["input"]) == {"tag": "USA"}
     assert observed["timeout"] == upstream_analysis._GDP_TIMEOUT
     assert observed["text"] is True
     source_root = str(Path(upstream_analysis.__file__).resolve().parents[2])
     assert observed["env"]["PYTHONPATH"].split(os.pathsep)[0] == source_root
+
+
+def test_shim_takes_a_payload_too_long_for_a_command_line(tmp_path):
+    # Linux allows 131,072 characters in one argument, Windows 32,767 in the whole command.
+    result = upstream_analysis._run_shim(
+        tmp_path, "teleport", {"files": ["x" * 200_000]}, timeout=60
+    )
+
+    assert result == {"ok": False, "error": "Unknown operation: teleport"}
 
 
 def test_tick_audit_enforces_budget(monkeypatch, tmp_path):
@@ -1047,18 +1054,14 @@ def test_shim_unknown_operation_is_an_error():
 def test_shim_main_writes_json_and_reports_load_failures(tmp_path, monkeypatch, capsys):
     shim = _load_shim()
 
-    monkeypatch.setattr(
-        "sys.argv",
-        ["shim", "teleport", str(tmp_path), json.dumps({})],
-    )
+    monkeypatch.setattr("sys.argv", ["shim", "teleport", str(tmp_path)])
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
     assert shim.main() == 0
     out = capsys.readouterr().out
     assert json.loads(out.strip()) == {"ok": False, "error": "Unknown operation: teleport"}
 
-    monkeypatch.setattr(
-        "sys.argv",
-        ["shim", "tick_audit", str(tmp_path), json.dumps({})],
-    )
+    monkeypatch.setattr("sys.argv", ["shim", "tick_audit", str(tmp_path)])
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
     shim.main()
     payload = json.loads(capsys.readouterr().out.strip())
     assert payload["ok"] is False
@@ -1339,8 +1342,8 @@ def test_shim_game_log_summary_validates_inputs_and_pages_summary_maps(tmp_path)
     ("payload", "error"),
     [
         ({"path": "relative.log"}, "absolute path"),
-        ({"path": "/tmp/session.csv"}, "end in .log or .txt"),
-        ({"path": "/tmp/missing.log"}, "Log file not found"),
+        ({"path": str(Path("session.csv").absolute())}, "end in .log or .txt"),
+        ({"path": str(Path("missing.log").absolute())}, "Log file not found"),
     ],
 )
 def test_shim_game_log_summary_rejects_invalid_paths(tmp_path, payload, error):

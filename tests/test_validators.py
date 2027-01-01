@@ -1122,6 +1122,8 @@ def test_staged_file_environment_empty_list_and_newline_rejection(tmp_path):
 
     subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True)
     assert _staged_files_env(tmp_path) == ""
+    if os.name == "nt":
+        pytest.skip("Windows file names cannot hold a newline")
     path = tmp_path / "events" / "line\nbreak.txt"
     path.parent.mkdir()
     path.write_text("x", encoding="utf-8")

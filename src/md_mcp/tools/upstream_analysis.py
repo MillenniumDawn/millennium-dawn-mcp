@@ -31,10 +31,11 @@ _DAYS_PER_MONTH = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 def _run_shim(mod_root: Path, operation: str, payload: dict, *, timeout: int) -> dict:
     try:
         proc = run_in_group(
-            [sys.executable, str(_SHIM), operation, str(mod_root), json.dumps(payload)],
+            [sys.executable, str(_SHIM), operation, str(mod_root)],
             timeout=timeout,
             text=True,
             env=package_env(),
+            input=json.dumps(payload),
         )
     except subprocess.TimeoutExpired as exc:
         return {"ok": False, "error": f"{operation} timed out after {timeout}s: {exc}"}

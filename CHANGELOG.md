@@ -119,6 +119,9 @@
 - On Windows, country history, order of battle and division template lookups
   no longer include directory names in their IDs. Both history indexes rebuild
   automatically on first use.
+- On Windows, `suggest_focus_position` places a focus under a shared focus, `lookup_docs` finds
+  skill files, and every `file` uses `/`. Names in any alphabet no longer make a tool fail, and
+  `lint` takes more files than fit on one command line. Issue #539.
 - `find_references` and `list_country_content` return paths with `/` separators
   on Windows, just as they do on Linux and macOS. Issue #441.
 - `list_country_content` finds event files named like `05_china.txt` or

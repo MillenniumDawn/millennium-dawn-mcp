@@ -6,6 +6,7 @@ import multiprocessing
 import os
 import shutil
 import sys
+from functools import partialmethod
 from pathlib import Path
 
 import pytest
@@ -48,6 +49,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=os.environ.get("MD_TS_PARSER_ROOT"),
         help="Built MD-VSCode-Utility-Tool checkout",
     )
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _lf_test_files():
+    """Write test files with LF on Windows too. The mod's `.gitattributes` checks them out so."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Path, "write_text", partialmethod(Path.write_text, newline="\n"))
+        yield
 
 
 def _build_fake_mod(root: Path, content_types=CONTENT_TYPES) -> Path:

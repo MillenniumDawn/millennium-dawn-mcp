@@ -240,7 +240,9 @@ def test_atomic_write_temp_names_are_unique_across_concurrent_writers(tmp_path, 
         assert not thread.is_alive()
 
     assert len(set(temp_names)) == len(payloads), f"temp names collided: {temp_names}"
-    assert failures == []
+    # Windows refuses a rename onto a file another thread is replacing. That writer gives up.
+    refused = PermissionError if os.name == "nt" else ()
+    assert [exc for exc in failures if not isinstance(exc, refused)] == []
     assert IndexCache(tmp_path, "shared", 1).load_data() in payloads
     assert not list(tmp_path.rglob("*.tmp"))
 

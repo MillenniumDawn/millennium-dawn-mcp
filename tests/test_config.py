@@ -49,7 +49,7 @@ def test_env_mod_root_wins_over_config_file(tmp_path, monkeypatch):
     env_root = make_mod_root(tmp_path / "EnvMod")
     file_root = make_mod_root(tmp_path / "FileMod")
     cfg = tmp_path / "config.toml"
-    cfg.write_text(f'mod_root = "{file_root}"\n', encoding="utf-8")
+    cfg.write_text(f'mod_root = "{file_root.as_posix()}"\n', encoding="utf-8")
     monkeypatch.setattr(config, "CONFIG_PATH", cfg)
     monkeypatch.setenv("MD_MOD_ROOT", str(env_root))
     assert config.load().mod_root == env_root
@@ -152,7 +152,9 @@ def test_submod_root_loads_from_toml_without_mod_layout(tmp_path, monkeypatch):
     submod = tmp_path / "OverlayOnly"
     submod.mkdir()
     cfg = tmp_path / "config.toml"
-    cfg.write_text(f'mod_root = "{root}"\nsubmod_root = "{submod}"\n', encoding="utf-8")
+    cfg.write_text(
+        f'mod_root = "{root.as_posix()}"\nsubmod_root = "{submod.as_posix()}"\n', encoding="utf-8"
+    )
     monkeypatch.setattr(config, "CONFIG_PATH", cfg)
     monkeypatch.delenv("MD_MCP_SUBMOD_ROOT", raising=False)
     settings = config.load()
@@ -165,7 +167,7 @@ def test_uploads_dir_is_optional_and_env_overrides_toml(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CONFIG_PATH", cfg)
     monkeypatch.delenv("MD_MCP_UPLOADS_DIR", raising=False)
     assert config.load(root).uploads_dir is None
-    cfg.write_text(f'uploads_dir = "{tmp_path}"\n', encoding="utf-8")
+    cfg.write_text(f'uploads_dir = "{tmp_path.as_posix()}"\n', encoding="utf-8")
     assert config.load(root).uploads_dir == tmp_path.resolve()
     uploads = tmp_path / "uploads"
     monkeypatch.setenv("MD_MCP_UPLOADS_DIR", str(uploads))

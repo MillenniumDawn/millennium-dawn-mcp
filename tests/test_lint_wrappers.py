@@ -12,7 +12,11 @@ import json
 from typing import Any, cast
 
 from md_mcp.tools import linting_tools
-from md_mcp.tools.linting_tools import lint_mod_encoding_tool, review_branch_tool
+from md_mcp.tools.linting_tools import (
+    lint_common_mistakes_tool,
+    lint_mod_encoding_tool,
+    review_branch_tool,
+)
 from md_mcp.util.response import (  # pyright: ignore[reportMissingImports]
     BUDGET_BYTES,
     mcp_result_size,
@@ -179,6 +183,66 @@ def test_review_branch_bad_offset_is_an_error(tmp_path):
     out = review_branch_tool(tmp_path, offset="next")
     assert out["ok"] is False
     assert out["error"] == "offset must be an integer, got 'next'"
+
+
+# ---------------------------------------------------------------------------
+# long file lists
+# ---------------------------------------------------------------------------
+
+# Reports every file it was given, with the number of files in that run.
+_REPORT_ARGS = (
+    "import sys\n"
+    "for name in sys.argv[1:]:\n"
+    '    print(f"{name}:1: one of {len(sys.argv) - 1}")\n'
+    "sys.exit(1)\n"
+)
+
+
+def test_file_list_longer_than_a_windows_command_line_is_checked_whole(tmp_path):
+    make_script(tmp_path, "tools/linting/check_common_mistakes.py", _REPORT_ARGS)
+    files = [f"common/decisions/a decision file with a long name {n}.txt" for n in range(1_000)]
+
+    out = lint_common_mistakes_tool(tmp_path, files=files)
+
+    assert out["ok"] is True, out.get("error")
+    assert [issue["file"] for issue in out["issues"]] == files
+    assert out["exit_code"] == 1
+
+
+def test_file_list_runs_in_parts_that_fit(tmp_path, monkeypatch):
+    make_script(tmp_path, "tools/linting/check_common_mistakes.py", _REPORT_ARGS)
+    monkeypatch.setattr(linting_tools, "_ARGS_LIMIT", 40)
+    # "events/a.txt" takes 13 characters with its space, "events/a b.txt" 17 with its quotes.
+    files = ["events/a.txt", "events/b.txt", "events/c.txt", "events/a b.txt", "events/d.txt"]
+    files.append(f"events/{'x' * 60}.txt")
+
+    out = lint_common_mistakes_tool(tmp_path, files=files)
+
+    assert [(issue["file"], issue["message"]) for issue in out["issues"]] == [
+        ("events/a.txt", "one of 3"),
+        ("events/b.txt", "one of 3"),
+        ("events/c.txt", "one of 3"),
+        ("events/a b.txt", "one of 2"),
+        ("events/d.txt", "one of 2"),
+        (files[-1], "one of 1"),
+    ]
+
+
+def test_part_that_fails_fails_the_check(tmp_path, monkeypatch):
+    make_script(
+        tmp_path,
+        "tools/linting/check_common_mistakes.py",
+        "import sys\n"
+        'print("events/a.txt:1: bad")\n'
+        'sys.exit(1 if "events/a.txt" in sys.argv else 3)\n',
+    )
+    monkeypatch.setattr(linting_tools, "_ARGS_LIMIT", 15)
+
+    assert lint_common_mistakes_tool(tmp_path, files=["events/a.txt"])["ok"] is True
+    out = lint_common_mistakes_tool(tmp_path, files=["events/a.txt", "events/b.txt"])
+
+    assert out["ok"] is False
+    assert "unexpected code 3" in out["error"]
 
 
 # ---------------------------------------------------------------------------

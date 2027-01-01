@@ -118,7 +118,7 @@ def _mod(tmp_path: Path, kind: Kind, **files: str) -> Path:
 
 
 def _rel(kind: Kind, name: str) -> str:
-    return str(Path(kind.subdir) / f"{name}{kind.suffix}")
+    return f"{kind.subdir}/{name}{kind.suffix}"
 
 
 def _index(kind: Kind, root: Path, cache: Path) -> GenericTxtIndex:

@@ -141,7 +141,6 @@ def _logging_transform(mod_root: Path, content: str, action: str, content_type: 
         [sys.executable, "-c", code],
         timeout=30,
         text=True,
-        encoding="utf-8",
         env=env,
         input=json.dumps(
             {

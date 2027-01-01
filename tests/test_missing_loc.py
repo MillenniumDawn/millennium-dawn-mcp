@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from md_mcp.config import Settings
@@ -227,7 +229,8 @@ def test_file_route_validates_and_reads_target_paths(fake_mod_root, cache_dir):
         file="common/national_focus/target_path_route.txt",
         target_file="localisation/english/directory_l_english.yml",
     )
-    assert unreadable["error"] == "Could not read target localisation file (IsADirectoryError)."
+    reason = "PermissionError" if os.name == "nt" else "IsADirectoryError"
+    assert unreadable["error"] == f"Could not read target localisation file ({reason})."
 
 
 @pytest.mark.parametrize(

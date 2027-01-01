@@ -80,7 +80,8 @@ call again with `offset=next_offset` for the rest.
 
 Look up a sprite by name (e.g. `GFX_focus_generic_military`). Returns
 `{name, kind, texturefile, file, line}`. `kind` is `spriteType`,
-`corneredTileSpriteType`, etc. With no `HOI4_PATH` configured, a vanilla-only
+`corneredTileSpriteType`, etc., in that spelling even where the file writes
+`SpriteType` or `spritetype`. With no `HOI4_PATH` configured, a vanilla-only
 sprite missing from the mod's `.gfx` index falls back to the committed
 `tools/validation/vanilla_sprites.txt` manifest, returning `{name, source:
 "vanilla_manifest"}` (names only — no file/line/texturefile).

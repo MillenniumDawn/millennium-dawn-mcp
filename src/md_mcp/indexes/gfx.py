@@ -20,17 +20,21 @@ import re
 from ..paradox import parse_string
 from ..paradox.lexer import SYMBOL_PATTERN
 from ..paradox.parser import _unescape_string
-from ..paradox.schema import SPRITE_KINDS, extract_sprite_records
+from ..paradox.schema import SPRITE_KINDS, extract_sprite_records, sprite_kind
 from ..util.encoding import read_text
 from ..util.line_numbers import line_starts, pos_to_line
 from .base import ParsedTxtIndex, ParseResult
 
 logger = logging.getLogger(__name__)
 
-# Match `<kind> = {`. Case-sensitive because HOI4 itself is case-sensitive on identifiers
-# (per general-rules.md).
-_SPRITE_OPEN_RE = re.compile(r"\b(" + "|".join(SPRITE_KINDS) + r")\s*=\s*\{")
-_SPRITE_TYPES_OPEN_RE = re.compile(r"\bspriteTypes\w*\s*=\s*\{", re.IGNORECASE)
+# Match `<kind> = {` in any case: the mod writes `SpriteType` and `spritetype` as well. The
+# lookahead only skips the word ends that `\b` also matches, which saves a quarter of the scan.
+_SPRITE_OPEN_RE = re.compile(
+    r"\b(?=[a-z])(" + "|".join(SPRITE_KINDS) + r")\s*=\s*\{", re.IGNORECASE
+)
+# The root blocks of `schema._iter_sprite_definitions`.
+_SPRITE_CONTAINER_OPEN_RE = re.compile(r"\b(?:spriteTypes|bitmapfonts)\w*\s*=\s*\{", re.IGNORECASE)
+_SPRITE_FILE_RE = re.compile("spriteType|bitmapfonts", re.IGNORECASE)
 
 # Value shapes the AST reads as a name or path: a quoted string, or a bare symbol
 # (the lexer's symbol token, which `_SYMBOL_CHAR` mirrors). Anything else (`{`, a number)
@@ -108,19 +112,19 @@ def _scan_sprite_blocks(text: str) -> list[dict]:
     if stack:
         raise ValueError("unbalanced braces (unclosed `{`)")
 
-    # Collect the `{` positions of real spriteTypes* container blocks (a position missing
-    # from `parent_open` was inside a string/comment).
+    # Collect the `{` positions of the real container blocks (a position missing from
+    # `parent_open` was inside a string/comment).
     sprite_container_opens: set[int] = {
         m.end() - 1
-        for m in _SPRITE_TYPES_OPEN_RE.finditer(text)
+        for m in _SPRITE_CONTAINER_OPEN_RE.finditer(text)
         if parent_open.get(m.end() - 1) == -1
     }
 
     records: list[dict] = []
     for m in _SPRITE_OPEN_RE.finditer(text):
         open_brace = m.end() - 1
-        # Only index sprites that are direct children of a spriteTypes* block,
-        # matching the hierarchy enforced by find_sprite_nodes / extract_sprite_records.
+        # Only index sprites that are direct children of a container block, matching the
+        # hierarchy enforced by find_sprite_nodes / extract_sprite_records.
         # An opener whose `{` sat inside a string/comment has no parent entry; skip it.
         if parent_open.get(open_brace, -1) not in sprite_container_opens:
             continue
@@ -130,7 +134,7 @@ def _scan_sprite_blocks(text: str) -> list[dict]:
         records.append(
             {
                 "name": name,
-                "kind": m.group(1),
+                "kind": sprite_kind(m.group(1)),
                 "texturefile": first_texture.get(open_brace),
                 "line": pos_to_line(m.start(), line_offsets),
             }
@@ -146,7 +150,7 @@ def _parse_gfx_file(abs_path: str, relpath: str, close_blocks_at_eof: bool = Fal
     except OSError as e:
         logger.warning("gfx index: cannot read %s: %s", abs_path, e)
         return ParseResult.failed("read", e)
-    if "spriteType" not in text and "spritetype" not in text:
+    if _SPRITE_FILE_RE.search(text) is None:
         return ParseResult([])
 
     # Fast path: structural scanner. Falls back to the AST parser if anything looks
@@ -169,8 +173,9 @@ def _parse_gfx_file(abs_path: str, relpath: str, close_blocks_at_eof: bool = Fal
 class GfxIndex(ParsedTxtIndex):
     """Sprites by name, from the `.gfx` files under `interface`."""
 
-    # v6: the fast scanner accepts the same symbol values as the parser.
-    cache_version = 6
+    # v7: sprite kinds match in any case, with `textSpriteType` and `circularProgressBarType`
+    # among them, and `bitmapfonts` holds sprites too.
+    cache_version = 7
     cache_name = "gfx"
     subdir = "interface"
     pattern = "*.gfx"

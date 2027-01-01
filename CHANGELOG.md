@@ -140,6 +140,10 @@
 - `md-mcp build-index` reports a file that vanished before parsing as `file not
   found`, as the server does, instead of `parser worker failed`. Issue #436.
 - `parse_string` accepts a leading BOM without shifting source offsets.
+- `resolve_sprite`, `check_refs` and the other sprite lookups find sprites written as `SpriteType`,
+  `spritetype` or `textSpriteType`, and those that `core.gfx` keeps among its fonts. The key had
+  to be spelled exactly `spriteType` before, so 7,203 of Millennium Dawn's 59,277 sprites counted
+  as missing. Issue #510.
 - `check_encoding(files=...)` checks a file once when the list names it more than
   once, for example as `common/a.txt` and `./common/a.txt`. Issue #434.
 - `check_encoding` and `lint` report missing files and fail if none exist.

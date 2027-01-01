@@ -516,38 +516,50 @@ def _looks_like_slot_wrapper(node: Node) -> bool:
 # ---------------------------------------------------------------------------
 
 
-# Canonical list of sprite container kinds — indexes/gfx.py reuses this to build
-# its regex scanner, so order must stay deterministic (a plain tuple, not a set).
+# Canonical spelling of each sprite kind. The game reads these keys in any case, so compare
+# with `sprite_kind`. indexes/gfx.py builds its regex scanner from the list, so order must
+# stay deterministic (a plain tuple, not a set).
 SPRITE_KINDS = (
     "spriteType",
+    "textSpriteType",
     "corneredTileSpriteType",
     "frameAnimatedSpriteType",
     "maskedShieldType",
     "progressbartype",
+    "circularProgressBarType",
     "barChartType",
     "PieChartType",
     "LineChartType",
     "scrollingSprite",
 )
+_SPRITE_KIND_BY_LOWER = {kind.lower(): kind for kind in SPRITE_KINDS}
+# Root blocks that hold sprites. core.gfx, in the base game and the mod, has some among its fonts.
+_SPRITE_CONTAINERS = ("spritetypes", "bitmapfonts")
+
+
+def sprite_kind(key: str | None) -> str | None:
+    """Return the canonical spelling of a sprite kind, or None for any other key."""
+    return _SPRITE_KIND_BY_LOWER.get(key.lower()) if key else None
 
 
 def _iter_sprite_definitions(root: Node) -> Iterator[tuple[Node, str, str]]:
     """Yield `(node, name, parent)` for every node satisfying the sprite hierarchy.
 
-    Walks any `spriteTypes = { ... }` (or `spriteTypes_<x>`) block and pulls
-    `spriteType = { name = "GFX_x" texturefile = "..." }` style entries (plus the
-    other sprite-kind variants enumerated above).
+    Walks any `spriteTypes = { ... }` (or `spriteTypes_<x>`) or `bitmapfonts = { ... }`
+    block and pulls `spriteType = { name = "GFX_x" texturefile = "..." }` style entries
+    (plus the other sprite-kind variants enumerated above).
     """
     for top in root.children():
-        if not (top.name and top.name.lower().startswith("spritetypes")):
+        parent = top.name or ""
+        if not parent.lower().startswith(_SPRITE_CONTAINERS):
             continue
         for sprite in top.children():
-            if sprite.name not in SPRITE_KINDS:
+            if sprite_kind(sprite.name) is None:
                 continue
             name = symbol_or_str(sprite.get("name"))
             if name is None:
                 continue
-            yield sprite, name, top.name
+            yield sprite, name, parent
 
 
 def extract_sprite_records(root: Node, source: str | None = None) -> list[dict]:
@@ -556,7 +568,7 @@ def extract_sprite_records(root: Node, source: str | None = None) -> list[dict]:
     return [
         {
             "name": name,
-            "kind": node.name,
+            "kind": sprite_kind(node.name),
             "texturefile": _scalar(node.get("texturefile")),
             "parent": parent,
             "line": node_line(node, starts),

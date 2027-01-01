@@ -1044,6 +1044,24 @@ def test_run_validators_resolves_basename_only_issues(mod_with_files):
     assert issues[0]["line"] == 2
 
 
+def test_run_validators_keeps_an_issue_with_a_second_place_in_scope(mod_with_files):
+    duplicate = _issue(
+        "events/Algeria.txt", "ID defined twice, also at events/Brazil.txt:7", line=3
+    )
+    runner = FakeRunner(
+        mod_root=mod_with_files, results={"events": {"ok": True, "issues": [duplicate]}}
+    )
+    entries, issues = run_validators_for_lint(
+        runner,
+        ["events"],
+        staged_only=False,
+        relevant_set={"events/Brazil.txt"},
+        mod_root=mod_with_files,
+    )
+    assert entries[0]["total"] == 1
+    assert [(i["file"], i["line"]) for i in issues] == [("events/Algeria.txt", 3)]
+
+
 def test_run_validators_caps_unattributable_issues(mod_with_files):
     # The flood half: 762 fileless `events` issues used to merge wholesale at
     # 137 KB regardless of scope. Report the count, sample the detail.

@@ -30,13 +30,13 @@ import sys
 import threading
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterator, Optional, Sequence
+from typing import Any, Collection, Iterator, Optional, Sequence
 
 from ..analysis.suppressions import SUPPRESSION_SOURCE, suppressed_count
 from ..util.encoding import read_text
 from ..util.git import GitError, run_git
 from ..validators import IMPLICIT_RUN_ALL_EXCLUDED, SLOW_VALIDATORS, ValidatorRunner
-from ..validators.attribution import IssueAttributor
+from ..validators.attribution import BARE_NAME_FOLDERS, IssueAttributor
 
 # How many unattributable issues carry their detail into the response. The rest
 # survive as a count on the check entry.
@@ -592,19 +592,22 @@ def run_validators_for_lint(
 
         raw = list(result.get("issues", []) or [])
         suppressed = suppressed_count(result)
-        prefixes = SCAN_PREFIXES.get(name, ())
+        folders = BARE_NAME_FOLDERS.get(name) or SCAN_PREFIXES.get(name, ())
+        read = wanted if wanted and result.get("scoped") else ()
         on_scope: list[dict] = []
         related: list[dict] = []
         unattributed: list[dict] = []
         if wanted is not None:
             for i in raw:
-                resolved = _resolve(i, attributor, prefixes)
+                resolved = _resolve(i, attributor, folders, read)
                 if resolved is None:
                     unattributed.append(i)
                 elif os.path.normpath(resolved) in wanted:
                     on_scope.append(dict(i, file=resolved))
                 elif name == "equipment_variants" and context_changed:
                     related.append(dict(i, file=resolved))
+                elif attributor and wanted.intersection(attributor.files(i, folders, read)):
+                    on_scope.append(dict(i, file=resolved))
         else:
             on_scope = raw
 
@@ -635,10 +638,13 @@ def run_validators_for_lint(
 
 
 def _resolve(
-    issue: dict, attributor: Optional[IssueAttributor], prefixes: Sequence[str]
+    issue: dict,
+    attributor: Optional[IssueAttributor],
+    folders: Sequence[str],
+    read: Collection[str],
 ) -> Optional[str]:
     if attributor is not None:
-        return attributor.resolve(issue, scan_prefixes=prefixes)
+        return attributor.resolve(issue, folders, read)
     f = (issue.get("file") or "").strip()
     return f or None
 

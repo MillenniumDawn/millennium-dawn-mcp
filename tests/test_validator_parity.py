@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from md_mcp.validators import ValidatorRunner
-from md_mcp.validators.attribution import IssueAttributor
+from md_mcp.validators.attribution import BARE_NAME_FOLDERS, IssueAttributor
 from tests.support.real_mod import script_file
 
 pytestmark = pytest.mark.integration
@@ -33,10 +33,10 @@ def _compare_scope(root: Path, validator: str, target: str) -> list[dict]:
     expected = []
     unattributed = 0
     for issue in full["issues"]:
-        path = attributor.resolve(issue)
-        if path == target:
-            expected.append(dict(issue, file=target))
-        elif path is None:
+        paths = attributor.files(issue, BARE_NAME_FOLDERS.get(validator, ()), [target])
+        if target in paths:
+            expected.append(dict(issue, file=paths[0]))
+        elif not paths:
             unattributed += 1
     # Fileless warnings such as orphaned tooltips never reach the filtered list.
     assert scoped.get("unattributed", 0) <= unattributed
@@ -152,3 +152,75 @@ def test_scope_keeps_cross_file_findings(
     expected = _compare_scope(tmp_path, validator, target)
     messages = [i["message"] for i in expected if i["category"] == category]
     assert len(messages) == 1 and missing in messages[0], expected
+
+
+@pytest.mark.parametrize(
+    ("validator", "category", "target", "source"),
+    [
+        (
+            "events",
+            "event-option-log-id",
+            "events/Testland.txt",
+            "country_event = {\n\tid = tst.1\n\toption = {\n\t\tname = tst.1.a\n"
+            '\t\tlog = "[GetDateText]: [This.GetTag]: tst.2.a executed"\n'
+            "\t\tadd_stability = 0.1\n\t}\n}\n",
+        ),
+        (
+            "decisions",
+            "Decision AI factor issues",
+            "common/decisions/Testland.txt",
+            "TST_category = {\n\tTST_decision = {\n\t\tcost = 10\n\t}\n}\n",
+        ),
+        (
+            "ideas",
+            "undefined-idea-ref",
+            "events/Testland.txt",
+            "country_event = {\n\tid = tst.1\n\timmediate = { add_ideas = TST_missing }\n}\n",
+        ),
+    ],
+)
+def test_a_finding_survives_another_file_of_the_same_name(
+    real_mod_root, tmp_path, validator, category, target, source
+):
+    (tmp_path / "tools").symlink_to(real_mod_root / "tools", target_is_directory=True)
+    (tmp_path / "validation_config.json").symlink_to(real_mod_root / "validation_config.json")
+    for path, text in ((target, source), ("common/countries/Testland.txt", "color = { 1 2 3 }\n")):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text, encoding="utf-8")
+
+    found = [i["category"] for i in _compare_scope(tmp_path, validator, target)]
+    assert category in found, found
+
+
+@pytest.mark.parametrize(
+    ("validator", "category", "name", "source"),
+    [
+        (
+            "focus_tree",
+            "duplicate-focus-id",
+            "common/national_focus/{}.txt",
+            "focus_tree = {{\n id = {}_tree\n focus = {{\n  id = TST_twice\n }}\n}}\n",
+        ),
+        (
+            "gfx_references",
+            "duplicate-sprite",
+            "interface/{}.gfx",
+            'spriteTypes = {{\n spriteType = {{\n  name = "GFX_twice"\n'
+            '  texturefile = "gfx/{}.dds"\n }}\n}}\n',
+        ),
+    ],
+)
+def test_a_duplicate_shows_up_for_each_of_its_files(
+    real_mod_root, tmp_path, validator, category, name, source
+):
+    (tmp_path / "tools").symlink_to(real_mod_root / "tools", target_is_directory=True)
+    (tmp_path / "validation_config.json").symlink_to(real_mod_root / "validation_config.json")
+    targets = [name.format(stem) for stem in ("first", "new file")]
+    for target, stem in zip(targets, ("first", "second"), strict=True):
+        path = tmp_path / target
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source.format(stem), encoding="utf-8")
+
+    for target in targets:
+        found = [i["category"] for i in _compare_scope(tmp_path, validator, target)]
+        assert found.count(category) == 1, (target, found)

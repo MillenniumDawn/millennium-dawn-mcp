@@ -182,6 +182,38 @@ def test_scope_limits_primary_inputs_and_keeps_full_definition_lookups(tmp_path)
         _assert_primary_scope(tmp_path / mode / "Mod", mode)
 
 
+@pytest.mark.parametrize(
+    ("name", "source", "scope", "found"),
+    [
+        ("bare_names", _SCOPED_VALIDATOR, ["events/Brazil.txt"], ["events/Brazil.txt"]),
+        # Both can be meant, so the name stays as it is.
+        (
+            "bare_names",
+            _SCOPED_VALIDATOR,
+            ["common/countries/Brazil.txt", "events/Brazil.txt"],
+            ["Brazil.txt"],
+        ),
+        # This one reads the whole mod, but its names are known to be event files.
+        ("events", _LEGACY_VALIDATOR, ["events/Brazil.txt"], ["events/Brazil.txt"]),
+        ("events", _LEGACY_VALIDATOR, ["common/countries/Brazil.txt"], []),
+    ],
+)
+def test_a_name_without_its_folder_finds_the_file_in_scope(tmp_path, name, source, scope, found):
+    path = "file=path.relative_to(self.mod_path).as_posix()"
+    _write_fixture(tmp_path, name, source.replace(path, "file=path.name"))
+    (tmp_path / "common" / "countries").mkdir()
+    (tmp_path / "common" / "countries" / "Brazil.txt").write_text("color = {}", encoding="utf-8")
+    runner = ValidatorRunner(tmp_path)
+
+    validated = runner.run(name, files=scope)
+    _, linted = run_validators_for_lint(
+        runner, [name], staged_only=False, relevant_set=set(scope), mod_root=tmp_path
+    )
+
+    assert [issue["file"] for issue in validated["issues"]] == found
+    assert [issue["file"] for issue in linted if "scope" not in issue] == found
+
+
 @pytest.mark.parametrize("mode", ["isolated", "in_process"])
 def test_explicit_scope_can_only_narrow_staged_inputs(tmp_path, mode):
     _write_fixture(tmp_path, "staged_scope", _SCOPED_VALIDATOR)

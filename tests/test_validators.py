@@ -424,6 +424,12 @@ class Validator:
             _Issue(severity="warning", category="x", message="bad", file="test_events.txt"),
             _Issue(severity="warning", category="x", message="other", file="test.txt"),
             _Issue(severity="info", category="x", message="nowhere", file="unknown"),
+            _Issue(
+                severity="error",
+                category="x",
+                message="defined twice, also at test_events.txt:9",
+                file="common/national_focus/test.txt",
+            ),
         ]
 """
 )
@@ -475,11 +481,15 @@ def test_files_filter_resolves_nonuniform_issue_paths(fake_mod_root):
     plant_validator(fake_mod_root, "basenames", _BASENAMES)
     result = ValidatorRunner(fake_mod_root).run("basenames", files=["events/test_events.txt"])
     assert result["ok"] is True
-    assert [i["file"] for i in result["issues"]] == ["events/test_events.txt"]
+    # The second issue has a place in the file too. It keeps the file it is reported at.
+    assert [i["file"] for i in result["issues"]] == [
+        "events/test_events.txt",
+        "common/national_focus/test.txt",
+    ]
     # "test.txt" resolves to common/national_focus/test.txt — attributed but out
     # of scope. "unknown" with no filename in the message stays unattributed.
     assert result["unattributed"] == 1
-    assert result["counts"] == {"error": 0, "warning": 1, "info": 0}
+    assert result["counts"] == {"error": 1, "warning": 1, "info": 0}
 
 
 def test_available_validators_empty_for_fake_mod(fake_mod_root):

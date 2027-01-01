@@ -98,6 +98,25 @@ def test_resolve_focus_returns_parsed_details_for_unique_focus(tmp_path):
     assert result["parsed"]["y"] == 5
 
 
+def test_resolve_focus_lists_the_icons_of_a_block(tmp_path):
+    settings, index = _focus_mod(
+        tmp_path,
+        "focus_tree = {\n"
+        "\tfocus = {\n\t\tid = TST_a\n\t\ticon = GFX_one\n\t}\n"
+        "\tfocus = {\n\t\tid = TST_b\n"
+        "\t\ticon = { GFX_one = { has_war = yes } GFX_two = yes }\n\t}\n"
+        "}\n",
+    )
+
+    plain = resolve_focus_tool("TST_a", settings, index)["parsed"]
+    block = resolve_focus_tool("TST_b", settings, index)["parsed"]
+
+    assert plain["icon"] == "GFX_one"
+    assert "icons" not in plain
+    assert block["icon"] is None
+    assert block["icons"] == ["GFX_one", "GFX_two"]
+
+
 @pytest.mark.parametrize("shared", [False, True])
 def test_resolve_focus_anchors_duplicate_to_the_indexed_later_record(tmp_path, shared):
     container = ("shared_focus", "}\n") if shared else ("focus_tree", "}\n")

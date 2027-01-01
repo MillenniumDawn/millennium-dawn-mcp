@@ -338,6 +338,44 @@ def test_duplicate_icons_ignores_repeated_nested_equipment_icons(audit_mod):
     assert result["counts"]["duplicate_icons"] == {"checked": 2, "unresolved": 0}
 
 
+def test_duplicate_icons_reads_every_icon_of_a_block(audit_mod):
+    root, cache = audit_mod
+    path = "common/national_focus/TST_audit.txt"
+    (root / path).write_text(
+        """focus_tree = {
+    focus = {
+        id = TST_icon_one
+        icon = {
+            GFX_first = { tag = TST }
+            GFX_shared = { has_war = yes }
+            GFX_shared = yes
+        }
+    }
+    focus = {
+        id = TST_icon_two
+        icon = GFX_shared
+    }
+}
+""",
+        encoding="utf-8",
+    )
+
+    result = check_refs(
+        root, files=[path], kinds=["duplicate_icons"], indexes=_indexes(root, cache)
+    )
+
+    assert result["counts"]["duplicate_icons"] == {"checked": 2, "unresolved": 1}
+    assert result["duplicate_icons"] == [
+        {
+            "icon": "GFX_shared",
+            "focuses": [
+                {"id": "TST_icon_one", "file": path, "line": 6},
+                {"id": "TST_icon_two", "file": path, "line": 12},
+            ],
+        }
+    ]
+
+
 def test_duplicate_icons_is_opt_in(audit_mod):
     root, cache = audit_mod
     (root / "common" / "national_focus" / "AAA.txt").write_text(
@@ -410,6 +448,10 @@ def test_duplicate_icons_matches_upstream_script_on_fixture(audit_mod, tmp_path,
 
 def _focus_icon_duplicate_occurrences(source: str) -> Counter[str]:
     """Project duplicate icon values from direct focus definitions only."""
+
+    def text(node):
+        return node.value.name if isinstance(node.value, SymbolNode) else node.value
+
     counts: Counter[str] = Counter()
     root = parse_string(source)
     for tree in root.children():
@@ -421,13 +463,12 @@ def _focus_icon_duplicate_occurrences(source: str) -> Counter[str]:
             icon = focus.get("icon")
             if icon is None:
                 continue
-            if isinstance(icon.value, SymbolNode):
-                icon_name = icon.value.name
-            elif isinstance(icon.value, str):
-                icon_name = icon.value
+            if isinstance(icon.value, list):
+                lines = [line for line in icon.value if line.name != "trigger"]
+                names = {text(line) if line.name == "value" else line.name for line in lines}
             else:
-                continue
-            counts[icon_name.casefold()] += 1
+                names = {text(icon)}
+            counts.update(name.casefold() for name in names)
     return Counter({icon: count - 1 for icon, count in counts.items() if count > 1})
 
 
@@ -762,6 +803,76 @@ def test_idea_picture_resolves_as_gfx_idea(fake_mod_root, cache_dir):
     unresolved = {(e["kind"], e["ref"]) for e in out["unresolved"]}
     assert ("sprite", "generic_foo") not in unresolved  # resolved as GFX_idea_generic_foo
     assert ("sprite", "generic_missing") in unresolved
+
+
+def test_every_sprite_in_an_icon_block_is_checked(fake_mod_root, cache_dir):
+    focus_file = "common/national_focus/TST_icon_blocks.txt"
+    (fake_mod_root / focus_file).write_text(
+        """focus_tree = {
+    focus = {
+        id = TST_icon_block
+        icon = {
+            GFX_typo_one = { has_government = democratic }
+            GFX_test_sprite_one = { tag = TST }
+            GFX_typo_two = yes
+        }
+    }
+    focus = {
+        id = TST_icon_value
+        icon = {
+            trigger = { tag = TST }
+            value = GFX_typo_three
+        }
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    decision_file = "common/decisions/TST_icon_blocks.txt"
+    (fake_mod_root / "common" / "decisions").mkdir(exist_ok=True)
+    (fake_mod_root / decision_file).write_text(
+        """TST_category = {
+    TST_decision = {
+        icon = {
+            key = GFX_typo_four
+            trigger = { FROM = { tag = TST } }
+        }
+    }
+}
+""",
+        encoding="utf-8",
+    )
+
+    out = check_refs(
+        fake_mod_root,
+        files=[focus_file, decision_file],
+        kinds=["sprite"],
+        indexes=_indexes(fake_mod_root, cache_dir),
+    )
+
+    assert out["counts"]["sprite"] == {"checked": 5, "unresolved": 4}
+    sites = {entry["ref"]: entry["sites"][0] for entry in out["unresolved"]}
+    assert {ref: (site["file"], site["line"]) for ref, site in sites.items()} == {
+        "GFX_typo_one": (focus_file, 5),
+        "GFX_typo_two": (focus_file, 7),
+        "GFX_typo_three": (focus_file, 14),
+        "GFX_typo_four": (decision_file, 4),
+    }
+
+
+def test_blocks_named_icon_outside_focuses_and_decisions_hold_no_sprites(fake_mod_root, cache_dir):
+    path = "gfx/army_icons/army_icons.txt"
+    (fake_mod_root / path).parent.mkdir(parents=True)
+    (fake_mod_root / path).write_text(
+        "army_icons = { icon = { color_override = no available = { tag = TST } } }",
+        encoding="utf-8",
+    )
+
+    out = check_refs(
+        fake_mod_root, files=[path], kinds=["sprite"], indexes=_indexes(fake_mod_root, cache_dir)
+    )
+
+    assert out["counts"]["sprite"] == {"checked": 0, "unresolved": 0}
 
 
 def test_texture_paths_not_sprite_refs(fake_mod_root, cache_dir):

@@ -58,6 +58,7 @@ from ..content_registry import (
 )
 from ..indexes.base import collect_files
 from ..indexes.mio import MioIndex
+from ..paradox import schema
 from ..paradox.nodes import Node, node_line, symbol_or_str
 from ..util.line_numbers import line_starts
 from ..util.pathing import roots_for
@@ -408,7 +409,7 @@ def check_refs(
     if "duplicate_icons" in selected_set:
         page = [] if counts_only else duplicate_icons[offset:end]
         result["counts"]["duplicate_icons"] = {
-            "checked": len(focus_icons),
+            "checked": len({(entry["file"], entry["id"]) for entry in focus_icons}),
             "unresolved": len(duplicate_icons),
         }
         result["total_duplicate_icons"] = len(duplicate_icons)
@@ -504,16 +505,10 @@ def _walk(
             if fid:
                 ctx = fid
                 focus_defs.append({"id": fid, "file": relpath, "line": node_line(child, starts)})
-                icon_node = _child_get(child, "icon") if "duplicate_icons" in kinds else None
-                icon = _symbol_or_str(icon_node)
-                if icon and icon_node is not None:
-                    focus_icons.append(
-                        {
-                            "id": fid,
-                            "icon": icon,
-                            "file": relpath,
-                            "line": node_line(icon_node, starts),
-                        }
+                if "duplicate_icons" in kinds:
+                    focus_icons.extend(
+                        {"id": fid, "icon": icon, "file": relpath, "line": node_line(line, starts)}
+                        for icon, line in schema.focus_icons(child).items()
                     )
 
         if mio_traits := _mio_trait_targets(child, node, rules.mio):
@@ -557,8 +552,8 @@ def _walk(
             ref = _symbol_or_str(child)
             if ref is None and isinstance(child.value, list):
                 for m in child.children():
-                    if m.name == "value":
-                        v = _symbol_or_str(m)
+                    if m.name in ("value", "key") or node.name in _FOCUS_DEF_NODES:
+                        v = schema.icon_in_block(m)
                         if v and not _is_texture_path(v):
                             refs.append(_ref("sprite", v, name, relpath, m, starts, ctx, lookup))
             elif ref and not _is_texture_path(ref):

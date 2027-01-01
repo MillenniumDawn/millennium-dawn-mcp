@@ -58,7 +58,8 @@ def resolve_focus_tool(focus_id: str, settings: Settings, focus_index: FocusInde
 
     Returns a record with the cached `id, file, line, kind`, plus a freshly-parsed
     detailed projection (`prerequisites`, `mutually_exclusive`, `x`, `y`, `cost`,
-    `icon`, `relative_position_id`) from the file on disk.
+    `icon`, `relative_position_id`) from the file on disk. A focus whose icon depends
+    on triggers has `icon: None` and lists every possible one in `icons`.
     """
     cached = focus_index.resolve(focus_id)
     if cached is None:
@@ -119,6 +120,7 @@ def resolve_focus_tool(focus_id: str, settings: Settings, focus_index: FocusInde
                 "y": detail["y"],
                 "cost": detail["cost"],
                 "icon": detail["icon"],
+                **({"icons": detail["icons"]} if "icons" in detail else {}),
                 "prerequisites": detail["prerequisites"],
                 "mutually_exclusive": detail["mutually_exclusive"],
                 "relative_position_id": detail["relative_position_id"],

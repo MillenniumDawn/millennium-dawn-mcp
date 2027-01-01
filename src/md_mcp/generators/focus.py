@@ -4,7 +4,7 @@ Output follows the Millennium Dawn focus tree reference:
   * Tab-indented
   * Property order: id, icon, x, y, relative_position_id, cost, prerequisite,
     mutually_exclusive, search_filters, available, completion_reward, ai_will_do
-  * Always emits `log = ...` inside `completion_reward`
+  * Logs in `completion_reward`, and leaves the block out when there is no reward
   * Returns plain text content — no BOM (per general-rules.md)
 
 Returns `{txt: str, loc_yml_keys: [{key, value}]}`. The agent uses Edit/Write to
@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ..util.response import enforce_budget
-from ._blocks import block, check_identifiers, check_scripts, indent
+from ._blocks import block, check_identifiers, check_scripts, logged, placeholder_title
 
 
 def generate_focus(
@@ -42,13 +42,13 @@ def generate_focus(
 
     Args:
       id                    — focus ID (e.g. `ISR_idf_modernization`); TAG must be uppercase
-      tag                   — country tag (used for the auto search filter + log target)
+      tag                   — country tag, left out of the placeholder title
       x, y                  — grid coordinates. Keep trees tight: siblings sit 2
                               apart on x (focus frames are wide), each tier sits 1
                               below its parent on y. Default (0, 1) places a child
                               directly under `relative_position_id`. Use wider gaps
                               only when the user asks for them.
-      cost                  — political-power cost in 70-day chunks (default 10 = 1 month)
+      cost                  — how long the focus takes, in weeks (default 10 = 70 days)
       icon                  — sprite id. A full `GFX_...` id is kept as is; a bare suffix gets
                               `GFX_` prepended. Omit and a placeholder is inserted
       relative_position_id  — anchor focus id (recommended for non-root focuses)
@@ -56,12 +56,12 @@ def generate_focus(
                               groups themselves are AND'd. e.g. [["A"], ["B", "C"]]
                               means `A AND (B OR C)`
       mutually_exclusive    — list of mutex focus ids
-      search_filters        — full filter list; omit and a default of
-                              `FOCUS_FILTER_<TAG>` (country) + a generic one is suggested
+      search_filters        — full filter list, `FOCUS_FILTER_POLITICAL` if omitted. Only some
+                              countries have filters of their own, such as `FOCUS_FILTER_ISRPOLIT`
       available             — raw paradox-script content for the `available` block
                               (no surrounding braces)
       completion_reward     — raw paradox-script content for the reward block
-                              (no surrounding braces, log is auto-prepended)
+                              (no surrounding braces, log is auto-prepended). No block if omitted
       ai_base               — `ai_will_do.base` weight (1 = default)
       title, description    — loc values; default to placeholder strings
     """
@@ -102,7 +102,7 @@ def generate_focus(
     if prerequisites or mutually_exclusive:
         parts.append("")
 
-    filters = search_filters or [f"FOCUS_FILTER_{tag.upper()}POLIT", "FOCUS_FILTER_POLITICAL"]
+    filters = search_filters or ["FOCUS_FILTER_POLITICAL"]
     parts.append(f"\t\tsearch_filters = {{ {' '.join(filters)} }}")
     parts.append("")
 
@@ -110,14 +110,10 @@ def generate_focus(
         parts.extend(block("available", available, 2))
         parts.append("")
 
-    parts.append("\t\tcompletion_reward = {")
-    parts.append(f'\t\t\tlog = "[GetDateText]: [Root.GetTag]: Focus {id}"')
     if completion_reward:
-        parts.extend(indent(completion_reward, 3))
-    else:
-        parts.append("\t\t\t# add_political_power = 50")
-    parts.append("\t\t}")
-    parts.append("")
+        reward = logged(f"[GetDateText]: [Root.GetTag]: Focus {id}", completion_reward)
+        parts.extend(block("completion_reward", reward, 2))
+        parts.append("")
 
     parts.append("\t\tai_will_do = {")
     parts.append(f"\t\t\tbase = {ai_base}")
@@ -126,7 +122,7 @@ def generate_focus(
 
     txt = "\n".join(parts)
 
-    title_default = title or _humanise(id, tag)
+    title_default = title or placeholder_title(id, tag)
     desc_default = description or "TODO: focus description."
     loc_yml_keys = [
         {"key": id, "value": title_default},
@@ -137,10 +133,3 @@ def generate_focus(
         {"txt": txt, "loc_yml_keys": loc_yml_keys},
         heavy_keys=("txt", "loc_yml_keys"),
     )
-
-
-def _humanise(focus_id: str, tag: str) -> str:
-    """Strip the tag prefix and Title-Case the rest as a placeholder title."""
-    prefix = tag.upper() + "_"
-    body = focus_id[len(prefix) :] if focus_id.upper().startswith(prefix) else focus_id
-    return body.replace("_", " ").title()

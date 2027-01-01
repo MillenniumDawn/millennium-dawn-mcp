@@ -153,7 +153,7 @@ TOOL_SIGNATURES = {
         "id, tag=None, icon=None, cost=25, days_remove=None, days_re_enable=None, "
         "allowed=None, visible=None, available=None, complete_effect=None, "
         "remove_effect=None, cancel_trigger=None, state_target=False, "
-        "target_root_trigger=None, target_trigger=None, title=None, description=None"
+        "target_root_trigger=None, target_trigger=None, ai_base=1, title=None, description=None"
     ),
     "generate_idea": (
         "id, tag=None, picture=None, modifier=None, research_bonus=None, "
@@ -550,7 +550,7 @@ TOOL_CALLS: dict[str, tuple[dict, dict]] = {
     ),
     "generate_idea": (
         {"id": "TST_new_idea"},
-        {"txt": "\t\tTST_new_idea = {\n\t\t\tpicture = generic_idea\n\t\t}"},
+        {"txt": "\t\tTST_new_idea = {\n\t\t\tpicture = WIP_idea\n\t\t}"},
     ),
     "generate_gfx_entry": (
         {"name": "GFX_new", "texturefile": "gfx/new.dds"},

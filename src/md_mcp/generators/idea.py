@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ..util.response import enforce_budget
-from ._blocks import block, check_identifiers, check_scripts, indent
+from ._blocks import block, check_identifiers, check_scripts, placeholder_title
 
 
 def generate_idea(
@@ -35,15 +35,16 @@ def generate_idea(
 
     Args:
       id                   — idea id (typically `TAG_<thing>_idea`)
-      tag                  — country tag for the auto-allowed `original_tag = TAG`
-      picture              — idea picture, emitted verbatim; generic_idea if omitted
+      tag                  — country tag, left out of the placeholder title
+      picture              — idea picture, emitted verbatim. WIP_idea if omitted, the mod's
+                             own picture for missing art
       modifier             — raw script for `modifier = { ... }`
       research_bonus       — raw script for `research_bonus = { ... }`
       equipment_bonus      — raw script for `equipment_bonus = { ... }`
       targeted_modifier    — raw script for `targeted_modifier = { ... }`
-      allowed              — raw script for `allowed = { ... }`; auto-builds
-                             `original_tag = TAG` if omitted and `tag` is supplied
-      available            — raw script for `available = { ... }`
+      allowed              — raw script for `allowed = { ... }`
+      available            — raw script for `available = { ... }`. Give this and `allowed` only
+                             in a category that has a slot: the mod rejects them in `country`
       cancel               — raw script for `cancel = { ... }` (rarely useful)
       cost                 — political-power cost (only relevant for some categories)
       removal_cost         — `removal_cost = N` (default -1 = unremovable)
@@ -60,15 +61,10 @@ def generate_idea(
         cancel=cancel,
     )
     parts: list[str] = [f"\t\t{id} = {{"]
-    parts.append(f"\t\t\tpicture = {picture or 'generic_idea'}")
+    parts.append(f"\t\t\tpicture = {picture or 'WIP_idea'}")
 
-    if allowed or tag:
-        parts.append("\t\t\tallowed = {")
-        if allowed:
-            parts.extend(indent(allowed, 4))
-        else:
-            parts.append(f"\t\t\t\toriginal_tag = {tag}")
-        parts.append("\t\t\t}")
+    if allowed:
+        parts.extend(block("allowed", allowed, 3))
 
     if available:
         parts.extend(block("available", available, 3))
@@ -99,7 +95,7 @@ def generate_idea(
         {
             "txt": "\n".join(parts),
             "loc_yml_keys": [
-                {"key": id, "value": title or id.replace("_", " ").title()},
+                {"key": id, "value": title or placeholder_title(id, tag)},
                 {"key": f"{id}_desc", "value": description or "TODO: idea description."},
             ],
         },

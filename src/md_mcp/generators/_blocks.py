@@ -9,6 +9,9 @@ from ..paradox import Node, ParseError, parse_string
 
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_.\-]+")
 
+# What an effect block may hold without running anything. Same list as the mod's check.
+_NOT_EFFECTS = frozenset({"name", "log", "trigger", "ai_chance"})
+
 
 def indent(body: str, tabs: int) -> list[str]:
     """Indent each non-blank line of `body` by `tabs` tabs; blank lines are left as they are."""
@@ -20,6 +23,20 @@ def block(name: str, body: str, tabs: int) -> list[str]:
     """Return `name = { body }` with the braces at `tabs` tabs and the body one deeper."""
     pad = "\t" * tabs
     return [f"{pad}{name} = {{", *indent(body, tabs + 1), f"{pad}}}"]
+
+
+def logged(message: str, effects: str) -> str:
+    """Put a log line before `effects` when they run something. The mod rejects a log on its own."""
+    if all(node.name in _NOT_EFFECTS for node in parse_string(effects).children()):
+        return effects
+    return f'log = "{message}"\n{effects}'
+
+
+def placeholder_title(id: str, tag: Optional[str]) -> str:
+    """Return the id in Title Case, without the country tag in front."""
+    if tag and id.upper().startswith(f"{tag}_".upper()):
+        id = id[len(tag) + 1 :]
+    return id.replace("_", " ").title()
 
 
 def check_identifiers(**values: Union[str, list[str], list[list[str]], None]) -> None:

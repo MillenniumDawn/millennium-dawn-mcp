@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Any, Iterable, Optional
 
 from ..analysis.issue_delta import DeltaResult, new_issue_dicts, prepare_baseline
 from ..analysis.suppressions import SUPPRESSION_SOURCE, suppressed_count
@@ -23,6 +23,7 @@ from ..validators import (
     available_validators,
     count_severities,
 )
+from .lint_validators import _upstream_args
 
 
 def validate_list_tool(
@@ -188,8 +189,15 @@ def validate_tool(
                 skipped["issues"] = []
             return enforce_budget(skipped, heavy_keys=("issues",))
 
+    # The mod's CI gives some validators arguments that switch on further checks.
+    mod_args = _upstream_args(settings.mod_root)
+
+    def run(name: str, scope: Optional[list[str]]) -> dict:
+        options: dict[str, Any] = {"args": mod_args[name]} if name in mod_args else {}
+        return runner.run(name, staged_only=staged_only, files=scope, **options)
+
     if validator is not None:
-        result = runner.run(validator, staged_only=staged_only, files=files)
+        result = run(validator, files)
         if not result.get("ok"):
             return result
         issues = result.get("issues", [])
@@ -234,11 +242,9 @@ def validate_tool(
 
     results: Iterable[dict]
     if files is None and not staged_only and not delta and runner.mode == "isolated":
-        results = runner.run_many([v.name for v in targets])
+        results = runner.run_many([v.name for v in targets], args=mod_args)
     else:
-        results = (
-            runner.run(v.name, staged_only=staged_only, files=validation_files) for v in targets
-        )
+        results = (run(v.name, validation_files) for v in targets)
 
     for v, result in zip(targets, results, strict=True):
         per_validator.append(

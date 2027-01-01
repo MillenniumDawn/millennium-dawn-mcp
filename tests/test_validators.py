@@ -21,6 +21,7 @@ from mcp import ClientSession
 from mcp.client.stdio import stdio_client
 from mcp.types import TextContent
 
+from md_mcp.tools.lint_validators import _upstream_args
 from md_mcp.validators import SLOW_VALIDATORS, ValidatorRunner, available_validators
 from md_mcp.validators import runner as runner_module
 from md_mcp.validators.runner import _collect
@@ -146,7 +147,7 @@ def test_run_many_pairs_large_ast_with_streaming_scan(fake_mod_root, monkeypatch
     started = []
     runner = ValidatorRunner(fake_mod_root)
 
-    def run(name):
+    def run(name, **_kwargs):
         started.append(name)
         if len(started) <= 2:
             pair.wait(timeout=5)
@@ -190,7 +191,7 @@ def test_run_many_resets_worker_budget_after_override_failure(fake_mod_root, mon
     runner = ValidatorRunner(fake_mod_root)
     monkeypatch.setattr(runner_module, "_validator_cpu_budget", lambda: 1)
 
-    def fail(name):
+    def fail(name, **_kwargs):
         assert runner._worker_budget.get() == 1
         raise RuntimeError("override failed")
 
@@ -214,8 +215,9 @@ def test_run_many_empty_and_mode_fallback_do_not_allocate_threads(fake_mod_root,
     monkeypatch.setattr(runner, "run", run)
 
     assert runner.run_many([]) == []
-    assert runner.run_many(["alpha", "beta"]) == [{"ok": True}, {"ok": True}]
-    assert calls == [("alpha", {}), ("beta", {})]
+    args = {"beta": ("--more",)}
+    assert runner.run_many(["alpha", "beta"], args=args) == [{"ok": True}, {"ok": True}]
+    assert calls == [("alpha", {"args": None}), ("beta", {"args": ("--more",)})]
 
 
 def test_validator_cpu_budget_defaults_to_two_and_respects_caps(monkeypatch):
@@ -851,11 +853,9 @@ def test_isolated_survives_a_forking_validator(fake_mod_root):
     assert result["issues"][0]["message"] == "sum=380"
 
 
-@pytest.mark.parametrize("mode", _MODES)
-def test_validator_args_reach_instance(fake_mod_root, mode):
-    source = (
-        ISSUE_CLASS
-        + """
+_ARG_AWARE = (
+    ISSUE_CLASS
+    + """
 import argparse
 
 def _add_extra_args(parser):
@@ -871,8 +871,13 @@ class Validator:
     def run_all_validations(self):
         self._issues = [_Issue(severity="info", message=str(self.enabled))]
 """
-    )
-    plant_validator(fake_mod_root, "arg_aware", source)
+)
+
+
+@pytest.mark.parametrize("mode", _MODES)
+@pytest.mark.parametrize("adder", ["_add_extra_args", "_extra_args", "add_extra_args"])
+def test_validator_args_reach_instance(fake_mod_root, mode, adder):
+    plant_validator(fake_mod_root, "arg_aware", _ARG_AWARE.replace("_add_extra_args", adder))
 
     result = ValidatorRunner(fake_mod_root, mode=mode).run(
         "arg_aware", args=["--enable-extra-check"]
@@ -880,6 +885,18 @@ class Validator:
 
     assert result["ok"] is True
     assert result["issues"][0]["message"] == "True"
+
+
+def test_run_many_gives_each_validator_its_own_args(fake_mod_root):
+    names = ["alpha", "beta", "gamma"]
+    for name in names:
+        plant_validator(fake_mod_root, name, _ARG_AWARE)
+
+    results = ValidatorRunner(fake_mod_root).run_many(
+        names, args={"beta": ("--enable-extra-check",)}
+    )
+
+    assert [r["issues"][0]["message"] for r in results] == ["False", "True", "False"]
 
 
 @pytest.mark.parametrize("mode", _MODES)
@@ -974,10 +991,11 @@ def test_validator_list_against_real_mod(real_mod_root):
 def test_run_all_fast_validators(real_mod_root):
     runner = ValidatorRunner(real_mod_root)
     names = [v.name for v in available_validators(real_mod_root) if v.name not in SLOW_VALIDATORS]
+    args = _upstream_args(real_mod_root)
     failures = []
     for name in names:
         try:
-            result = runner.run(name)
+            result = runner.run(name, args=args.get(name))
         except Exception as e:
             failures.append(f"{name}: raised {type(e).__name__}: {e}")
             continue

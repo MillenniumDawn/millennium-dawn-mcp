@@ -142,6 +142,11 @@
 - `check_encoding` and `lint` report missing files and fail if none exist.
   `focus_layout` and `check_refs` count only files they parsed and report an
   error if they could not parse any of the requested files.
+- `lint` checks the remaining files when one was deleted or renamed. Before, the style check and
+  many other validators failed on the missing file and reported nothing. Issue #523.
+- `validate` gives each validator the arguments Millennium Dawn's CI gives it, as `lint` does, and
+  both can now run `ai_equipment` with its buildability check. `lint` failed on it before, and
+  `validate` skipped the extra checks. Issue #522.
 - `fix_lint(path=...)` returns `{ok: false, error}` when the file cannot be read,
   instead of failing the call. Issue #435.
 - `find_references` and `check_refs` recognize character recruitment, retirement,

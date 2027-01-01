@@ -378,7 +378,8 @@ Returns `{ok, valid, issues_total, returned, truncated, issues}`. Each issue is
 ### `validate(validator?, staged_only?, files?, strict?, severity_min?, limit?, counts_only?, delta?, baseline?) -> dict`
 
 Run one validator or the full fast suite. Set `delta=True` to return only new
-issues compared with a baseline snapshot.
+issues compared with a baseline snapshot. Each validator gets the arguments the
+mod's CI gives it, such as `--check-buildability` for `ai_equipment`.
 
 - **`validator`** — name from `validate_list` (`localisation`, `focus_id`,
   etc.). Omit to run implicit run-all validators. This skips slow
@@ -534,6 +535,9 @@ for "check this code's quality."
   - `["*"]` — every implicit run-all validator (same exclusions as `validate`).
   - Explicit names run exactly those; sentinels and names union. For example,
     `["history"]` runs `history`, not `history` plus the default `style`.
+
+  A deleted file, or the old name of a renamed one, is not passed to a
+  validator. The other files in scope are checked as usual.
 
   Validator issues are attributed back to real mod paths, then post-filtered to
   the file scope. Each `validator:<name>` entry reports the on-scope `total`

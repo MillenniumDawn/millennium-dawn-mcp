@@ -17,7 +17,10 @@ from md_mcp.tools.lint_validators import (
     run_validators_for_lint,
     select_validators,
 )
+from md_mcp.tools.validation_tools import validate_tool
 from md_mcp.validators import ValidatorRunner
+from tests.support.mod import mod_settings
+from tests.support.upstream import ISSUE_CLASS, plant_validator
 
 _BATCHES = """
 class Spec:
@@ -179,6 +182,35 @@ def test_tool_routes_and_validator_args_use_upstream_specs(tmp_path):
     assert runner.calls == [("alpha", {"staged_only": False, "args": ("--alpha-mode",)})]
     assert entries[0]["ok"] is True
     assert issues == []
+
+
+@pytest.mark.parametrize("arguments", [{"validator": "alpha"}, {}, {"files": ["events/a.txt"]}])
+def test_validate_gives_a_validator_the_arguments_of_the_mods_ci(fake_mod_root, arguments):
+    _install_routing(fake_mod_root)
+    event = fake_mod_root / "events" / "a.txt"
+    event.parent.mkdir(exist_ok=True)
+    event.write_text("x\n", encoding="utf-8")
+    source = """
+def _extra_args(parser):
+    parser.add_argument("--alpha-mode", action="store_true")
+
+class Validator:
+    TITLE = "Reports its arguments"
+
+    def __init__(self, alpha_mode=False, **_kwargs):
+        self._issues = [
+            _Issue(severity="info", message=f"alpha mode {alpha_mode}", file="events/a.txt")
+        ]
+
+    def run_all_validations(self):
+        pass
+"""
+    plant_validator(fake_mod_root, "alpha", ISSUE_CLASS + source)
+
+    result = validate_tool(mod_settings(fake_mod_root), ValidatorRunner(fake_mod_root), **arguments)
+
+    assert result["ok"] is True, result
+    assert [issue["message"] for issue in result["issues"]] == ["alpha mode True"]
 
 
 def test_upstream_args_without_mod_root_and_run_all_exclusions(tmp_path):

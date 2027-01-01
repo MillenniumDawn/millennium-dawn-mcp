@@ -1064,8 +1064,8 @@ def test_validate_dispatches_only_default_isolated_run_all_to_run_many(
             self.mode = mode
             self.calls = []
 
-        def run_many(self, names):
-            self.calls.append(("many", names))
+        def run_many(self, names, *, args):
+            self.calls.append(("many", names, args))
             return [self.result(name) for name in names]
 
         def run(self, name, *, _worker_budget=None, **kwargs):
@@ -1086,7 +1086,7 @@ def test_validate_dispatches_only_default_isolated_run_all_to_run_many(
     validate_tool(mod_settings(fake_mod_root), runner, **arguments)
 
     if parallel:
-        assert runner.calls == [("many", ["ordinary"])]
+        assert runner.calls == [("many", ["ordinary"], {})]
     elif arguments.get("validator"):
         assert runner.calls == [("one", "ordinary", {"staged_only": False, "files": None})]
     else:

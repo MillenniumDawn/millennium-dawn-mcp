@@ -33,7 +33,7 @@ from md_mcp.validators import attribution as attribution_module
 from md_mcp.validators import runner as runner_module
 from tests.support.mod import git, init_repo
 from tests.support.real_mod import note_drift
-from tests.support.upstream import seed_all_scripts
+from tests.support.upstream import ISSUE_CLASS, plant_validator, seed_all_scripts
 
 _ALL_NAMES = sorted(
     {v for _, vals in VALIDATOR_AUTO_MAP for v in vals}
@@ -850,6 +850,85 @@ def test_deleted_country_context_reports_related_warning(tmp_path, mode):
     assert out["issues"][0]["file"] == consumer
     assert out["issues"][0]["scope"] == "related"
     assert all(check["skipped"] == "no files in scope" for check in out["checks"][:3])
+
+
+# Opens every file in its scope, as the mod's checks do.
+_OPENS_ITS_FILES = (
+    ISSUE_CLASS
+    + """
+from pathlib import Path
+
+class Validator:
+    TITLE = "Opens its files"
+
+    def __init__(self, mod_path, staged_only=False, **_kwargs):
+        self.mod_path, self.staged_only, self.staged_files = mod_path, staged_only, None
+        self._issues = []
+
+    def _collect_files(self, ignore_staged=False):
+        return self.staged_files if self.staged_only and not ignore_staged else []
+
+    def run_all_validations(self):
+        for file in self._collect_files():
+            if "bad" in (Path(self.mod_path) / file).read_text(encoding="utf-8"):
+                self._issues.append(_Issue(severity="error", message="bad", file=file, line=1))
+"""
+)
+
+
+@pytest.mark.parametrize("validators", [None, ["auto"]])
+@pytest.mark.parametrize(
+    "change", ["deleted", "renamed", "added then deleted", "edited then deleted"]
+)
+def test_lint_checks_the_files_next_to_a_deleted_one(tmp_path, validators, change):
+    init_repo(tmp_path)
+    hooks = tmp_path / "test-hooks"
+    hooks.mkdir()
+    git(tmp_path, "config", "core.hooksPath", str(hooks))
+    seed_all_scripts(tmp_path, {})
+    (tmp_path / "tools" / "validation").mkdir()
+    plant_validator(tmp_path, "style", _OPENS_ITS_FILES)
+    events = tmp_path / "events"
+    events.mkdir()
+    gone, kept = events / "gone.txt", events / "kept.txt"
+    kept.write_text("good\n", encoding="utf-8")
+    if change != "added then deleted":
+        gone.write_text("good\n", encoding="utf-8")
+    git(tmp_path, "add", "events", "tools")
+    git(tmp_path, "commit", "-qm", "seed")
+
+    if change == "deleted":
+        git(tmp_path, "rm", "-q", "events/gone.txt")
+    elif change == "renamed":
+        git(tmp_path, "mv", "events/gone.txt", "events/moved.txt")
+    else:
+        gone.write_text("new\n", encoding="utf-8")
+        git(tmp_path, "add", "events/gone.txt")
+        gone.unlink()
+    kept.write_text("bad\n", encoding="utf-8")
+
+    out = lint_tool(tmp_path, mode="changed", validators=validators)
+
+    assert out["ok"] is True, out["checks"]
+    assert [(i["check"], i["file"], i["message"]) for i in out["issues"]] == [
+        ("validator:style", "events/kept.txt", "bad")
+    ]
+
+
+def test_a_scope_of_deleted_files_alone_checks_nothing(tmp_path):
+    runner = FakeRunner(names=["ideas"])
+
+    entries, issues = run_validators_for_lint(
+        runner,
+        ["ideas"],
+        staged_only=False,
+        relevant_set={"common/ideas/gone.txt"},
+        mod_root=tmp_path,
+    )
+
+    assert runner.scope_calls == [{"name": "ideas", "files": [], "post_filter": False}]
+    assert entries[0]["ok"] is True
+    assert issues == []
 
 
 @pytest.mark.parametrize("mode", ["changed", "staged"])

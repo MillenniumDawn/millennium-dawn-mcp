@@ -220,6 +220,11 @@
   minute: the reference loop skips files and lines that cannot hold a reference
   and matches whole tokens instead of an alternation of every idea name. Counts
   stay the checkout finder's.
+- `find_unreferenced` no longer calls names unused that are in use: scripted localisation after a
+  scope, such as `[ROOT.GetName]`, or inside other scripted localisation, and ideas used as
+  `token:NAME`. It also lists the names it skipped before, those written on one line or with a
+  comment after the brace. Unused ideas that a player can still pick, such as companies and
+  military spirits, are listed apart under `allowlisted`. Issue #527.
 - `lint(validators=["auto"])` routes the `dynamic_tokens` validator to the paths it
   scans (`.txt` under `common/`, `events/`, `history/`, `.gui` under `interface/`,
   `.yml` under `localisation/english/`).

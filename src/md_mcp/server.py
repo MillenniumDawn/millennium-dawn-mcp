@@ -476,6 +476,7 @@ def build_server(settings: Settings):
             file,
             submod_root=settings.submod_root,
             indexes={
+                "idea": idea_index,
                 "scripted_effect": scripted_effect_index,
                 "scripted_trigger": scripted_trigger_index,
             },
